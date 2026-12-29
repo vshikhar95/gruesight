@@ -24,3 +24,15 @@ whole process group (run-child.sh still copies the rollout and cleans up), then 
 - Tokens: the usage of the last `turn.completed` event of `codex.jsonl`, which is cumulative over the thread, resumes included (`usage.input_tokens` includes the cached part, `usage.output_tokens`).
 - Real codex 0.163 samples (trimmed, redacted) are in `fixtures/`. Tests: `uv run pytest players/codex`.
 
+
+## After the run
+
+A note method or a probe asks for one of two calls (`scripts/stage_c/note_method.py`). Both need `PLAYTRACE_RECORD` (`<run>/cycle/note` or `<run>/cycle/probe`), run under
+`PLAYTRACE_WALL_SECS`, and exit 1 when the call failed.
+
+- `relay-child.sh <max-turns> <prompt> --resume <thread id>` continues the player's own session with the tools of the role it now has (`PLAYTRACE_ROLE=reflect`: the notes). Each launch has
+  a fresh `CODEX_HOME`, so `session.py` puts the session's file together again from the rollouts the run kept.
+- `RUN_MODE=writer relay-child.sh ...` is a fresh question, with no game server. Codex cannot be started without its built-in tools (`apply_patch`, `clock__curr_time`, the MCP resource
+  tools), so it is not strictly free of tools: the sandbox is read-only and the folder empty, and the trace check rejects a run in which it called one other than the clock.
+
+The record holds `codex.jsonl` (all calls) and one `rollout-NNN-*.jsonl` per call with only what that call added, so no reader counts the play's calls again.

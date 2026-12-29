@@ -1,14 +1,23 @@
 #!/usr/bin/env bash
 # Run one built-in tool-loop player (`playtrace play`) and print ONE Claude-shaped result JSON on stdout, whatever happens to play.
-# usage: run-child.sh <max-turns> <prompt> --output-format json      (extra args after the prompt are ignored)
+# usage: run-child.sh <max-turns> <prompt> --output-format json [--resume <session id>]      (other args after the prompt are ignored)
+# --resume continues the session of the run's player (its transcript in PLAYTRACE_RUN); RUN_MODE=writer is a fresh question with no tools and no run. Both are what a note method
+# or probe asks for after a run: they record into PLAYTRACE_RECORD (<run>/cycle/note or probe), and exit 1 when the call failed. A player's own launch always exits 0.
 # env: PLAYTRACE_BIN, PLAYTRACE_RUN (+ the binding play reads itself: PLAYTRACE_GAME, ROLE, NOTEBOOK, MEMORY_WRITE, ...), PLAYTRACE_MODEL,
 #      PLAYTRACE_PROVIDER (openrouter|local), PLAYTRACE_BASE_URL (optional), PLAYTRACE_MAX_COST_USD, PLAYTRACE_ALLOW_PAID (1 or empty),
 #      PLAYTRACE_KEY_ENV=OPENROUTER_API_KEY + PLAYTRACE_KEY_FD=<fd> (openrouter: the key's value is read from that fd, exported for play, never echoed or logged;
 #      an already-exported OPENROUTER_API_KEY still works for direct use).
 set -u
 [ $# -ge 2 ] || { echo "usage: run-child.sh <max-turns> <prompt> --output-format json" >&2; exit 2; }
-HERE=$(cd "$(dirname "$0")" && pwd); TURNS=$1 PROMPT=$2
+HERE=$(cd "$(dirname "$0")" && pwd); TURNS=$1 PROMPT=$2; shift 2
+SID=""; while [ $# -gt 0 ]; do case $1 in --resume) SID=${2:-}; [ -n "$SID" ] || { echo "run-child.sh: --resume needs a session id" >&2; exit 2; }; shift;; esac; shift; done
+AFTER=(); [ -z "$SID" ] || AFTER=(--resume "$SID"); [ "${RUN_MODE:-}" != writer ] || AFTER=(--ask)
 [ -x "${PLAYTRACE_BIN:-}" ] || { echo "run-child.sh: PLAYTRACE_BIN must name the playtrace binary" >&2; exit 2; }
+if [ ${#AFTER[@]} -gt 0 ]; then
+  [ -n "${PLAYTRACE_RECORD:-}" ] || { echo "run-child.sh: PLAYTRACE_RECORD is not set" >&2; exit 2; }
+  mkdir -p "$PLAYTRACE_RECORD" && PLAYTRACE_RECORD=$(cd "$PLAYTRACE_RECORD" && pwd -P) || exit 2; export PLAYTRACE_RECORD; AFTER+=(--record "$PLAYTRACE_RECORD")
+  [ "${RUN_MODE:-}" != writer ] || PLAYTRACE_RUN=$(dirname "$(dirname "$PLAYTRACE_RECORD")")   # only for the run's settings: the model is told nothing of the run
+else unset PLAYTRACE_RECORD; fi
 for v in PLAYTRACE_BIN PLAYTRACE_RUN PLAYTRACE_MODEL PLAYTRACE_PROVIDER PLAYTRACE_MAX_COST_USD; do
   [ -n "${!v:-}" ] || { echo "run-child.sh: $v is not set" >&2; exit 2; }
 done
@@ -28,14 +37,15 @@ OWNER=$(stat -c %u "$PRIV" 2> /dev/null || stat -f %u "$PRIV" 2> /dev/null)   # 
 { [ -d "$PRIV" ] && [ ! -L "$PRIV" ] && [ "$OWNER" = "$ME" ]; } || { echo "run-child.sh: $PRIV is not a real directory owned by uid $ME: refusing" >&2; exit 2; }
 chmod 700 "$PRIV" || exit 2
 CWD=$(mktemp -d "$PRIV/toolloop.XXXXXX") || exit 2
-RUN=$(cd "$PLAYTRACE_RUN" && pwd -P) || exit 2; export PLAYTRACE_RUN=$RUN; mkdir -p "$RUN/cycle"
+RUN=$(cd "$PLAYTRACE_RUN" && pwd -P) || exit 2; export PLAYTRACE_RUN=$RUN; OUT=${PLAYTRACE_RECORD:-$RUN/cycle}; mkdir -p "$OUT"
 BEFORE=$(python3 -I "$HERE/result.py" count "$RUN"); RC=1
-emit() { python3 -I "$HERE/result.py" result "$RUN" "$PLAYTRACE_PROVIDER" "$RC" "$BEFORE"; rm -rf "$CWD"; }
+emit() { python3 -I "$HERE/result.py" result "$RUN" "$PLAYTRACE_PROVIDER" "$RC" "$BEFORE" "$OUT/play.out"; rm -rf "$CWD"; }
 trap emit EXIT
 ARGS=(play --provider "$PLAYTRACE_PROVIDER" --model "$PLAYTRACE_MODEL" --max-turns "$TURNS" --max-acts "$(python3 -I "$HERE/result.py" budget "$RUN")" --max-cost-usd "$PLAYTRACE_MAX_COST_USD")
 [ -z "${PLAYTRACE_BASE_URL:-}" ] || ARGS+=(--base-url "$PLAYTRACE_BASE_URL")
 [ "${PLAYTRACE_ALLOW_PAID:-}" != 1 ] || ARGS+=(--allow-paid)
-ARGS+=(--prompt "$PROMPT")
-cd "$CWD" && "$PLAYTRACE_BIN" "${ARGS[@]}" > "$RUN/cycle/play.out" 2> "$RUN/cycle/play.err"
+ARGS+=(--prompt "$PROMPT" ${AFTER[@]+"${AFTER[@]}"})   # bash 3.2 calls an empty array unset
+cd "$CWD" && "$PLAYTRACE_BIN" "${ARGS[@]}" > "$OUT/play.out" 2>> "$OUT/play.err"
 RC=$?
+[ ${#AFTER[@]} -eq 0 ] || [ "$RC" = 0 ] || exit 1
 exit 0

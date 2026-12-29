@@ -110,7 +110,7 @@ pub struct Opts {
 
 impl Default for Opts {
     fn default() -> Self {
-        Opts { timeout: Duration::from_secs(120), max_attempts: 5, base_delay: Duration::from_secs(2), max_delay: Duration::from_secs(60) }
+        Opts { timeout: Duration::from_secs(120), max_attempts: 10, base_delay: Duration::from_secs(2), max_delay: Duration::from_secs(120) }
     }
 }
 
@@ -126,8 +126,8 @@ impl Client {
         Ok(Client { endpoint, opts, rt: tokio::runtime::Builder::new_current_thread().enable_all().build()? })
     }
 
-    /// One reply and the attempts it took beyond the first. A 429, a 5xx and a failed connection are tried again with exponential
-    /// backoff, or after the wait the provider asks for. That is safe: nothing has reached the game before a reply is read.
+    /// One reply and the attempts it took beyond the first. A 429, a 5xx and a failed connection are tried again after a wait
+    /// that doubles (`wait`), so ten tries last longer than a limit counted per minute. That is safe: nothing has reached the game before a reply is read.
     /// Errors are `LlmError` inside the `anyhow::Error` (use `downcast_ref`).
     pub fn complete(&self, model: &str, mut req: CompletionRequest) -> Result<(CompletionResponse, u32)> {
         let key = self.endpoint.key()?;
@@ -141,7 +141,7 @@ impl Client {
         let attempts = self.opts.max_attempts.max(1);
         let mut attempt = 0;
         loop {
-            let (error, again, wait) = match self.rt.block_on(async { tokio::time::timeout(self.opts.timeout, m.call(req.clone())).await }) {
+            let (error, again, asked) = match self.rt.block_on(async { tokio::time::timeout(self.opts.timeout, m.call(req.clone())).await }) {
                 Ok(Ok(r)) => return Ok((r, attempt)),
                 Ok(Err(e)) => {
                     let r = e.report();
@@ -153,9 +153,25 @@ impl Client {
             if !again || attempt >= attempts {
                 return Err(error.into());
             }
-            std::thread::sleep(wait.unwrap_or(self.opts.base_delay.saturating_mul(1u32 << (attempt - 1).min(16))).min(self.opts.max_delay));
+            let wait = wait(&self.opts, attempt, asked, random());
+            eprintln!("{error}; try {} of {attempts} in {:.0} s", attempt + 1, wait.as_secs_f64());
+            std::thread::sleep(wait);
         }
     }
+}
+
+/// The wait before retry number `retry` (from 1): `base_delay`, doubled each time, or what the provider asked for if that is longer. A short
+/// wait it asks for again and again would use up the tries in seconds. Both stop at `max_delay`. Up to a quarter is added at `random` (0 to 1),
+/// so that players started together do not all come back together.
+fn wait(o: &Opts, retry: u32, asked: Option<Duration>, random: f64) -> Duration {
+    let grown = o.base_delay.saturating_mul(1 << (retry - 1).min(16));
+    grown.max(asked.unwrap_or_default()).min(o.max_delay).mul_f64(1.0 + random / 4.0)
+}
+
+/// From 0 to 1. The standard library seeds each `RandomState` differently; enough to spread waits, not for secrets.
+fn random() -> f64 {
+    use std::hash::{BuildHasher, Hasher};
+    std::hash::RandomState::new().build_hasher().finish() as f64 / u64::MAX as f64
 }
 
 fn classify(e: &ProviderError, key: &str) -> LlmError {
@@ -176,7 +192,7 @@ fn is_no_tools(body: &str) -> bool {
     b.contains("support tool use") || b.contains("does not support tools") || b.contains("support tools")
 }
 
-/// The HTTP client of the plain GETs (OpenRouter's model list and endpoint facts); Rig has its own for the model calls. It trusts the system's certificates (on Linux `SSL_CERT_FILE` / `SSL_CERT_DIR` if set), not ureq's
+/// The HTTP client of the plain GET (OpenRouter's model list); Rig has its own for the model calls. It trusts the system's certificates (on Linux `SSL_CERT_FILE` / `SSL_CERT_DIR` if set), not ureq's
 /// built-in list, so it works behind a proxy whose certificate the machine trusts.
 pub fn http_agent(timeout: Duration) -> ureq::Agent {
     let tls = ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build();
@@ -308,10 +324,23 @@ pub(crate) mod tests {
         let (r, retries) = ask(Endpoint::local(&base)).unwrap();
         assert_eq!((seen.lock().unwrap().len(), retries), (3, 2));
         assert_eq!(r.tool_calls().next().unwrap().function.name, "act");
-        let (base, seen) = mock((0..9).map(|_| http("429 Too Many Requests", "", "{}")).collect());
+        let (base, seen) = mock((0..12).map(|_| http("429 Too Many Requests", "", "{}")).collect());
         let e = ask(Endpoint::local(&base)).unwrap_err();
         assert!(matches!(e.downcast_ref(), Some(LlmError::Status { status: 429, .. })), "{e}");
-        assert_eq!(seen.lock().unwrap().len(), 5, "and then it gives up");
+        assert_eq!(seen.lock().unwrap().len(), 10, "and then it gives up");
+    }
+
+    #[test]
+    fn the_wait_grows_whatever_the_provider_asks_for() {
+        let o = Opts::default();
+        let secs = |asked: Option<u64>, random: f64| (1..10).map(|n| wait(&o, n, asked.map(Duration::from_secs), random).as_secs_f64()).collect::<Vec<_>>();
+        assert_eq!(secs(None, 0.0), [2.0, 4.0, 8.0, 16.0, 32.0, 64.0, 120.0, 120.0, 120.0]);
+        assert_eq!(secs(Some(1), 0.0), secs(None, 0.0), "a short wait asked for each time does not use up the tries");
+        assert_eq!(secs(Some(20), 0.0)[..5], [20.0, 20.0, 20.0, 20.0, 32.0], "never sooner than asked");
+        assert_eq!(secs(Some(9999), 0.0), [120.0; 9], "but no longer than the longest wait");
+        assert_eq!(secs(None, 1.0)[..2], [2.5, 5.0]);
+        let r: Vec<f64> = (0..20).map(|_| random()).collect();
+        assert!(r.iter().all(|x| (0.0..=1.0).contains(x)) && r.iter().any(|x| *x != r[0]), "{r:?}");
     }
 
     #[test]

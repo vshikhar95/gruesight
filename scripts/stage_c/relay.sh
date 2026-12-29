@@ -173,7 +173,7 @@ recover_leftovers() {
 nowdiff() { "$PY" -I -c 'import sys;print(round(float(sys.argv[1])-float(sys.argv[2]),2))' "$(lib now)" "$1"; }
 
 OTEL_ENV=(CLAUDE_CODE_ENABLE_TELEMETRY=1 OTEL_LOGS_EXPORTER=otlp OTEL_METRICS_EXPORTER=none OTEL_EXPORTER_OTLP_PROTOCOL=http/json
-  OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 OTEL_LOGS_EXPORT_INTERVAL=1000 OTEL_LOG_TOOL_DETAILS=1)   # and OTEL_LOG_ASSISTANT_RESPONSES, per run: see `session`
+  OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 OTEL_LOGS_EXPORT_INTERVAL=1000 OTEL_LOG_TOOL_DETAILS=1 OTEL_LOG_ASSISTANT_RESPONSES=1)   # what the model says is recorded, its hidden reasoning never is
 # collector DIR: start the collector for one phase of a session; it writes DIR/agent-otel.jsonl. stop_collector ends it (it flushes first).
 collector() {
   mkdir -p "$1" || die "cannot make $1"
@@ -201,9 +201,9 @@ unreadable_abort() {
 }
 
 # after KIND RUN NB: the arm's note method or probe on the closed run (relay_lib `after`), its model calls recorded by the collector of that phase; after_trace KIND RUN ends that
-# collector and keeps its file as <run>/cycle/KIND-otel.jsonl. $arm, $keep and $SCR are the session's.
+# collector and keeps its file as <run>/cycle/KIND-otel.jsonl. $arm and $SCR are the session's.
 after() (
-  [ -n "${RELAY_NO_OTEL:-}" ] || export "${OTEL_ENV[@]}" OTEL_LOG_ASSISTANT_RESPONSES="$keep"
+  [ -n "${RELAY_NO_OTEL:-}" ] || export "${OTEL_ENV[@]}"
   lib after "$LEDGER" "$arm" "$1" "$2" "$3" "$2/cycle/claude.json"
 )
 after_trace() { [ -n "${RELAY_NO_OTEL:-}" ] || { stop_collector; cp "$SCR/$1/agent-otel.jsonl" "$2/cycle/$1-otel.jsonl" 2> /dev/null; }; }
@@ -289,9 +289,7 @@ session() {
   # the play turn: an env -i child (isolated profile) through the launcher; the connector gets everything it needs as explicit variables
   local ev=() cenv=()
   local SJ=$RUN/cycle/claude.json   # the child's result JSON is written straight into the run's cycle directory: a relay that dies later can still read what the session cost
-  # what the model says is recorded unless the run's data policy says otherwise (its hidden reasoning never is)
-  local keep; keep=$(lib keepreplies "$SCR/run.toml") || die "cannot read the data policy of $SCR/run.toml"
-  [ -z "${RELAY_NO_OTEL:-}" ] && ev=("${OTEL_ENV[@]}" OTEL_LOG_ASSISTANT_RESPONSES="$keep")
+  [ -z "${RELAY_NO_OTEL:-}" ] && ev=("${OTEL_ENV[@]}")
   { [ "$READ" = on ] || [ "$WRITE" = free ]; } && cenv+=(PLAYTRACE_NOTEBOOK="$nb")
   cenv+=(PLAYTRACE_MEMORY_WRITE="$([ "$WRITE" = free ] && echo free || echo off)")
   [ "$WINDOW" = fork ] && cenv+=(PLAYTRACE_EXPERIENCE_SINCE_FORK=1)

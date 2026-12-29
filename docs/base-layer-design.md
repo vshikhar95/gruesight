@@ -1373,7 +1373,7 @@ Verdict: D7 option 3 stands and Task 2.5 is off. The check must be repeated if t
 - **The plumbing record for a real manifest is automated now** (`plumbing_run.sh`, see "Final wave and structural pass"). Its limits are listed there.
 - **The last fix wave is done** (a session counted twice, two relays on one experiment, structural clean-ups; see "Final wave and structural pass").
 - **Relay edge cases that fail closed:** a SIGKILL between the fork and the `relay.session` marker leaves a directory the next start does not recognise (it stops and names it); a SIGKILL just before the child starts records an unknown cost for a session that may have spent nothing; a SIGTERM to the relay alone waits for the child and records the session with its cost, while a signal to the whole group kills the child and leaves the cost unknown.
-- **`src/api/` is unused code** (about 4,400 lines, the read API behind the owner's roadmap item "view B3") awaiting the owner's decision to keep or remove it.
+- **`src/api/` is unused code** (about 4,400 lines, the read API behind the owner's roadmap item "view B3"). *Since then `playtrace view` uses part of it; the owner keeps the rest as work in progress (2026-12-29).*
 - **Structural follow-ups the final review proposed (all done except the lazy-import cycles and the relay money logic; see "Final wave and structural pass"):** move the step command language out of `src/main.rs` into `src/command.rs`; split `src/daemon.rs` (about 880 lines) into `daemon/{proto,client,server,ops,socket}.rs`; the store depends upward (`read_knobs`, `import.rs`); move the workspace functions out of `run_store.rs`; move dead scripts to `scripts/legacy`; remove lazy-import cycles in the Python layer; add drift tests for constants shared between Rust and Python; move the relay's money logic from `relay.sh` into Python; add one test command (a `Makefile`).
 - **Not built, by decision:** Task 5.6 (G5 commit hook), Task 2.5, a CLI front end, review tables, notebooks in the database. See the plan's can-wait table.
 - **The full-size rehearsal was never run on a real manifest.** Tests use reduced simulation counts that production input cannot reach (a re-review confirmed it).
@@ -1408,7 +1408,7 @@ The last fix wave (commits `752e858`, `54361cc`, `7e94c32`, `d32e3e6`) was revie
 - `src/daemon/`: `mod.rs` (the request and command types, the socket path), `client.rs` (calling a daemon and waiting for it), `start.rs` (starting one), `server.rs` (the serve loop with its idle timeout, and the lock holder), `ops.rs` (the step, look and close operations and replies).
 - `src/workspace.rs`: finding the workspace and a run by id or directory, moved out of `src/run_store.rs`.
 - `src/import.rs` is the import orchestration (reading a legacy run directory and writing it out); `src/store/import.rs` keeps the part that writes legacy rows into the database.
-- `scripts/legacy/`: the old driver and cycle scripts and their tests, with a short README. Nothing current calls them.
+- `scripts/legacy/`: the note judge and the recognition coder, which published reports rely on. The old driver and cycle scripts were removed on 2026-12-29.
 
 **Known limits and follow-ups from the last reviews.**
 

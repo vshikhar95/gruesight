@@ -1,6 +1,8 @@
 # playtrace UI for humans (spec, draft 2.7, 2026-11-28)
 
-**Status:** spec only, no code. Additive: v1 behaviour, recorded runs and replay stay as they are.
+**Status (2026-12-29): Phase 1 is built** (`playtrace view`, with the labeling page). Phases 2 to 4 (`playtrace serve`, playtest reports, regressions) are not. The text below is the design of 2026-11-28.
+
+Additive: v1 behaviour, recorded runs and replay stay as they are.
 
 **Scope:** what a person uses to see what happened in a run and in a study. Later, also to start runs and read playtest reports.
 
@@ -116,6 +118,8 @@ The table can be filtered and sorted in the page, with plain JS over embedded JS
   - *Model turns:* the group's visible assistant text and tool calls, gated by the data policy (§2.3a).
 
 ### 2.3a Data policy: model turns in the run view
+
+**Superseded, 2026-12-29:** the owner removed `view` and `store`. The viewer shows all visible text, and, folded, the reasoning a provider returned. Only `train` is left (`docs/run-settings-and-memory-0.md`). The rest of this section is the plan as it was.
 
 **The rule.** The run config carries a per-model data policy (core spec 0; confirmed by the owner 2026-11-28). It grants each provider and model three permissions:
 - `view`: visible assistant text and tool calls may be shown in the viewer;

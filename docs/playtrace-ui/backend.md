@@ -1,6 +1,8 @@
 # playtrace backend: one data and command layer for the viewer, the server and the operator (spec 0, draft 2, 2026-11-28)
 
-**Status:** spec only, no code. It is experimental and additive: no v1 output, recorded run or replay changes. Draft 2 applies a two-lens review (why-auditor; security and concurrency, §11) and adds human playtest feedback.
+**Status (2026-12-29): partly built, work in progress.** Built in `src/api/`: the Tier 1 reads and the run timeline. `playtrace view` uses some of them; the others, the role registry and the schemas in `schema/api/` wait for `playtrace serve` and the operator role, which are not built. The text below is the design of 2026-11-28.
+
+It is experimental and additive: no v1 output, recorded run or replay changes. Draft 2 applies a two-lens review (why-auditor; security and concurrency, §11) and adds human playtest feedback.
 
 **Owner direction (2026-11-28):** spec it now; it may be built in parallel once agreed; it must be **one backend shared with the human UI**.
 
@@ -349,6 +351,8 @@ Each registered study, with `state` and `spend` from §3.5.
 Data-policy hiding is never an error: it is `hidden_reason`, so pages still render.
 
 ### 5.3 The data-policy gate (core §1.8)
+
+**Superseded, 2026-12-29:** the owner removed `view` and `store`. Model-written text goes to the owner and the operator alike, labelled with its author (`src/api/author.rs`). Only `train` is left (`docs/run-settings-and-memory-0.md`). The rest of this section is the plan as it was.
 
 `policy::visible(role, author_model, run_policy) -> Visible`.
 - It is called **once per model-written string**, keyed to the model that wrote it. That means model turns and tool calls, plus note `fact`s and every other model-authored field listed below, not the reader's model.

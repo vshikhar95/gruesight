@@ -60,12 +60,21 @@ def versions():
     return have
 
 
+def returned_reasoning(response):
+    """The reasoning text of a Chat Completions reply (`reasoning_content`, or OpenRouter's `reasoning`), or None."""
+    r = response if isinstance(response, dict) else response.model_dump()
+    m = ((r.get("choices") or [{}])[0] or {}).get("message") or {}
+    return next((t for t in (m.get("reasoning_content"), m.get("reasoning")) if isinstance(t, str) and t.strip()), None)
+
+
 class Model(ChatOpenAI):
-    """ChatOpenAI that says which model answered. The base class fills in the requested name when a reply has none, and the relay must be able to tell the two apart."""
+    """ChatOpenAI that says which model answered, and keeps the reasoning it returned. The base class fills in the requested name when a reply has none, and the relay must
+    be able to tell the two apart; it drops the reasoning. That goes into `response_metadata`, which is never sent back."""
 
     def _create_chat_result(self, response, generation_info=None):
         out = super()._create_chat_result(response, generation_info)
         out.llm_output["model_name"] = response.get("model") if isinstance(response, dict) else getattr(response, "model", None)
+        out.generations[0].message.response_metadata["reasoning"] = returned_reasoning(response)
         return out
 
 
@@ -90,9 +99,9 @@ def last_rounds(messages, keep):
 class Referee(AgentMiddleware):
     """The limits, the order of the tool calls and the record of one session."""
 
-    def __init__(self, dir, model, max_turns, max_cost, unknown_cost, keep=None, store=True, playing=True, fresh=False):
+    def __init__(self, dir, model, max_turns, max_cost, unknown_cost, keep=None, playing=True, fresh=False):
         super().__init__()
-        self.model, self.max_turns, self.max_cost, self.unknown_cost, self.keep, self.store = model, max_turns, max_cost, unknown_cost, keep, store
+        self.model, self.max_turns, self.max_cost, self.unknown_cost, self.keep = model, max_turns, max_cost, unknown_cost, keep
         self.fresh = fresh   # an --ask: its record says so, because it is no part of the session (`load_session`)
         self.playing = playing   # false after the run: its tools then answer that it is closed, which ends nothing
         self.stop = self.open = self.envelope = None
@@ -143,12 +152,11 @@ class Referee(AgentMiddleware):
             seen = self.models.setdefault(answered, {"inputTokens": 0, "outputTokens": 0})
             seen["inputTokens"] += tokens[0] or 0
             seen["outputTokens"] += tokens[1] or 0
-        # the calls that could not be read come first, as `aafter_model` answers them before the others run; only visible text and calls are kept, never reasoning
+        # the calls that could not be read come first, as `aafter_model` answers them before the others run; the reasoning goes into the log only: a later call is built from the transcript
         calls = [{"id": c["id"], "name": c["name"], "args": {"invalid_json": c["args"]}} for c in m.invalid_tool_calls] + [{"id": c["id"], "name": c["name"], "args": c["args"]} for c in m.tool_calls]
-        if self.store:
-            self.say(role="assistant", text=m.text, calls=calls)
+        self.say(role="assistant", text=m.text, calls=calls)
         self.open = {"turn": t["requests"], "t_wall": now(), "writer": WRITER, "model_requested": self.model, "model": answered, "usage": {"input_tokens": tokens[0], "output_tokens": tokens[1]},
-                     "cost_usd": cost, "finish": meta.get("finish_reason"), "latency_ms": latency_ms, "retries": self.attempts - 1, "calls": []}
+                     "cost_usd": cost, "finish": meta.get("finish_reason"), "latency_ms": latency_ms, "retries": self.attempts - 1, "reasoning": meta.get("reasoning"), "calls": []}
         self.attempts, self.order, self.done = 0, [c["id"] for c in m.tool_calls], 0
 
     @hook_config(can_jump_to=["model"])
@@ -338,11 +346,9 @@ def main():
     run = record.parents[1] if record else Path(os.environ["PLAYTRACE_RUN"]).resolve()
     record = record or run / "play"
     info, cfg, started = {"versions": versions()}, run_config(run), now()
-    # as in the relay (`keepreplies`): any policy entry that forbids storing counts, whichever model it names
-    store = not any(d.get("store") is False for d in (cfg.get("data_policy") or {}).values())
     folders = earlier(run, record) if a.resume else []
     segments = {d: json.loads((d / "config.json").read_text())["segments"] if (d / "config.json").exists() else [] for d in {record, *folders}}
-    ref = Referee(record, a.model, a.max_turns, a.max_cost_usd, PROVIDERS[a.provider][3], keep=(cfg.get("store") or {}).get("history_steps"), store=store, playing=not (a.resume or a.ask), fresh=a.ask)
+    ref = Referee(record, a.model, a.max_turns, a.max_cost_usd, PROVIDERS[a.provider][3], keep=(cfg.get("store") or {}).get("history_steps"), playing=not (a.resume or a.ask), fresh=a.ask)
     answer = None
     try:
         if a.ask:

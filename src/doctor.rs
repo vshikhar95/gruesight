@@ -1,6 +1,7 @@
 //! `playtrace doctor`: what this machine has and lacks for each thing playtrace does, with the command that fixes each gap.
 //! It only looks: it creates no database, starts no player and never prints a key. A missing optional part is not a failure.
 
+use crate::overlay::{self, Needs};
 use crate::store;
 use anyhow::{Result, ensure};
 use serde::Serialize;
@@ -8,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+const READY: &str = "ready to build and play";
 const OLLAMA: &str = "http://localhost:11434";
 
 #[derive(clap::Args)]
@@ -30,7 +32,7 @@ enum Status {
 #[derive(Serialize)]
 struct Check {
     group: &'static str,
-    name: &'static str,
+    name: String,
     status: Status,
     detail: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -90,12 +92,12 @@ fn checks() -> Vec<Check> {
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
     let clone = clone_root();
     let mut out = Vec::new();
-    let mut add = |group, name, found: Found| {
+    let mut add = |group, name: &str, found: Found| {
         let (status, detail, fix) = match found {
             Ok(detail) => (Status::Ok, detail, None),
             Err((status, detail, fix)) => (status, detail, Some(fix)),
         };
-        out.push(Check { group, name, status, detail, fix });
+        out.push(Check { group, name: name.to_owned(), status, detail, fix });
     };
 
     add(PLAY, "playtrace", Ok(env!("CARGO_PKG_VERSION").into()));
@@ -123,18 +125,14 @@ fn checks() -> Vec<Check> {
     add(PLAYERS, "openrouter", if std::env::var_os("OPENROUTER_API_KEY").is_some_and(|v| !v.is_empty()) { Ok("OPENROUTER_API_KEY is set (not tried)".into()) } else { missing("OPENROUTER_API_KEY is not set", "export OPENROUTER_API_KEY; models ending in `:free` cost nothing") });
     add(PLAYERS, "ollama", ollama());
 
-    let sdl = install("pkg-config sdl2 sdl2_image", "pkg-config libsdl2-dev libsdl2-image-dev");
-    add(GAMES, "sdlpop", needs(&["cc"], &["sdl2", "SDL2_image"], &sdl));
-    add(GAMES, "mari0", needs(&["luajit"], &[], &install("luajit", "luajit zlib1g-dev")));
-    add(GAMES, "hawkthorne", needs(&["luajit", "python3"], &[], &install("luajit python3", "luajit python3")));
-    add(GAMES, "nxengine", {
-        let libs = install("cmake pkg-config sdl2 sdl2_image sdl2_mixer libpng jpeg", "build-essential cmake pkg-config libsdl2-dev libsdl2-image-dev libsdl2-mixer-dev libpng-dev libjpeg-dev");
-        let data = std::env::var_os("NXENGINE_DATA").map_or_else(|| home.join(".local/share/nxengine-data"), PathBuf::from);
-        needs(&["cmake", "c++"], &["sdl2", "SDL2_image", "SDL2_mixer", "libpng"], &libs).and_then(|d| {
-            if data.join("data/stage.dat").exists() { Ok(d) } else { missing(format!("no Cave Story data at {}", data.display()), "set NXENGINE_DATA to the folder that holds data/stage.dat (adapters/README.md)") }
-        })
-    });
-    add(GAMES, "JavaScript games", needs(&["node"], &[], &install("node", "nodejs")));
+    for (game, found) in clone.iter().flat_map(|root| overlay::needs(&root.join("adapters"))) {
+        add(GAMES, &game, match found {
+            Err(e) => missing(format!("{e:#}"), format!("correct adapters/{game}/adapter.toml")),
+            Ok(None) => missing("its adapter does not say what it needs", format!("add [needs] to adapters/{game}/adapter.toml (PROTOCOL.md, \"Fetched games\")")),
+            Ok(Some(n)) => needs(&n, &home),
+        });
+    }
+    add(GAMES, "JavaScript games", on_path("node").map_or_else(|| missing("needs node", install("node", "nodejs")), |_| Ok(READY.into())));
     out
 }
 
@@ -194,15 +192,31 @@ fn ollama() -> Found {
     }
 }
 
-/// Programs on the PATH and libraries `pkg-config` knows; `fix` installs all of them.
-fn needs(programs: &[&str], libs: &[&str], fix: &str) -> Found {
-    let mut absent: Vec<&str> = programs.iter().copied().filter(|p| on_path(p).is_none()).collect();
-    if !libs.is_empty() && on_path("pkg-config").is_none() {
+/// What an adapter's `[needs]` lists. Libraries are asked for with `--modversion`, since `--exists` also wants the private dependencies, which Homebrew's SDL2_mixer lacks.
+fn needs(n: &Needs, home: &Path) -> Found {
+    let known = |l: &str| Command::new("pkg-config").args(["--modversion", l]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
+    let mut absent: Vec<&str> = n.programs.iter().map(String::as_str).filter(|p| on_path(p).is_none()).collect();
+    // without pkg-config nothing can be said about the libraries
+    if on_path("pkg-config").is_some() {
+        absent.extend(n.libraries.iter().map(String::as_str).filter(|l| !known(l)));
+    } else if !n.libraries.is_empty() && !absent.contains(&"pkg-config") {
         absent.push("pkg-config");
-    } else {
-        absent.extend(libs.iter().filter(|l| !Command::new("pkg-config").args(["--exists", l]).stdin(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())));
     }
-    if absent.is_empty() { Ok("ready to build or play".into()) } else { missing(format!("needs {}", absent.join(", ")), fix) }
+    if !absent.is_empty() {
+        let fix = match (cfg!(target_os = "macos"), &n.brew, &n.apt) {
+            (true, Some(brew), _) => install(brew, ""),
+            (false, _, Some(apt)) => install("", apt),
+            _ => format!("install {}", absent.join(", ")),
+        };
+        return missing(format!("needs {}", absent.join(", ")), fix);
+    }
+    if let Some(d) = &n.data {
+        let dir = std::env::var_os(&d.env).filter(|v| !v.is_empty()).map_or_else(|| d.default.strip_prefix("~/").map_or_else(|| PathBuf::from(&d.default), |rest| home.join(rest)), PathBuf::from);
+        if !dir.join(&d.file).exists() {
+            return missing(format!("no game data at {}", dir.display()), format!("set {} to the folder that holds {} (adapters/README.md)", d.env, d.file));
+        }
+    }
+    Ok(READY.into())
 }
 
 fn install(brew: &str, apt: &str) -> String {

@@ -122,6 +122,13 @@ impl Command {
 
 impl Until {
     pub(crate) fn parse(s: &str, hello: &Hello) -> Result<Until> {
+        let u = Until::split(s)?;
+        known_kind(hello, &u.kind)?;
+        Ok(Until { mapped: std_mapped(hello, &u.kind), ..u })
+    }
+
+    /// `kind` or `kind[key=value]`, with the kind taken as written: not checked against a game, and no standard kind.
+    pub(crate) fn split(s: &str) -> Result<Until> {
         let (kind, cond) = match s.split_once('[') {
             None => (s, None),
             Some((k, rest)) => {
@@ -130,8 +137,7 @@ impl Until {
                 (k, Some((key.to_string(), value.to_string())))
             }
         };
-        known_kind(hello, kind)?;
-        Ok(Until { raw: s.to_string(), kind: kind.to_string(), cond, mapped: std_mapped(hello, kind) })
+        Ok(Until { raw: s.to_string(), kind: kind.to_string(), cond, mapped: vec![] })
     }
 
     pub fn matches(&self, e: &protocol::Event) -> bool {
@@ -326,7 +332,10 @@ pub(crate) fn tap_loop(run: &mut Run, spec: &TapSpec) -> Result<TapOut> {
 /// The perception as the agent reads it: told and strict filtering, the EXPERIENCE lines and, with
 /// `--notes`, the NOTES block.
 fn observe(run: &mut Run, show: &Show) -> Result<String> {
-    let p = run.perceive()?;
+    let mut p = run.perceive()?;
+    if crate::settings::play_settings(&run.dir)?.picture {
+        (p.text, p.lines) = (crate::player_text::PICTURE_BELOW.as_str().into(), None); // `playtrace play` adds the picture
+    }
     let exp = experience::lines_since(&run.dir, &run.header, show.view.facts, run.tick, show.exp_since_fork)?;
     let mut text = provenance::view_text(&p, &show.view, &exp);
     if let Some(r) = &show.notes

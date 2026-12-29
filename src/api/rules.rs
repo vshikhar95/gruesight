@@ -3,8 +3,8 @@
 //! human runs and feedback lines. Command grouping lives in `timeline.rs`.
 
 use super::envelope::{ApiError, Untrusted, UntrustedJson};
-use super::ids::{Role, RunRef, lines, numbered};
-use super::policy::{Author, Gated, Policy, gate};
+use super::ids::{RunRef, lines, numbered};
+use super::author::{Author, Authored, authored};
 use crate::protocol::{AgentEvent, AgentKind, CoreKind, EventKind, Header, InputRecord, StandardKind, TraceEvent, TraceRecord, WallStamp};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -252,28 +252,24 @@ pub struct Feedback {
     /// The human's words, never changed.
     pub raw: Untrusted,
     pub created: Option<String>,
-    /// Advisory LLM structuring (its JSON as text), gated by the structurer `model`'s data policy: it is
-    /// model output, unlike `raw`.
-    pub structured: Option<Gated>,
+    /// Advisory LLM structuring (its JSON as text), with the structurer `model` as its author: it is model output, unlike `raw`.
+    pub structured: Option<Authored>,
     pub corrected: Option<UntrustedJson>,
     /// `spec` or `recorder`.
     pub format: String,
 }
 
-/// The structurer's output gated by its model's policy; the run's policy is read once, on first use.
-fn gate_structured(run: &RunRef, role: Role, policy: &mut Option<Policy>, st: &Value) -> Gated {
-    let policy = policy.get_or_insert_with(|| trace(run).map(|t| Policy::of(run, &t.header)).unwrap_or_else(|_| Policy::broken()));
-    let author = st.get("model").and_then(Value::as_str).map_or(Author::Unknown, Author::Model);
-    gate(role, author, policy, st.to_string())
+/// The structurer's output, with its model as the author.
+fn structuring(st: &Value) -> Authored {
+    authored(st.get("model").and_then(Value::as_str).map_or(Author::Unknown, Author::Model), st.to_string())
 }
 
 /// Feedback lines in file order. Ids are the full `game/run/fb-<x>`: a recorder line's `x` is the first 8 hex of
 /// sha256 of `{tick}|{time}|{text}` (content, so stable under appends); a spec line's is its `id` field. A spec
 /// line whose `id` was already seen and that has no `raw` is a later correction or structuring of the first line:
 /// its `corrected` and `structured` replace the first line's (the last one wins) and it is not counted.
-pub fn feedback(run: &RunRef, role: Role) -> Result<Vec<Feedback>, ApiError> {
+pub fn feedback(run: &RunRef) -> Result<Vec<Feedback>, ApiError> {
     let mut out: Vec<Feedback> = vec![];
-    let mut policy: Option<Policy> = None;
     for rel in ["feedback.jsonl", "private/feedback.jsonl"] {
         let Some(text) = run.read(rel)? else { continue };
         for (i, l) in numbered(&text) {
@@ -290,7 +286,7 @@ pub fn feedback(run: &RunRef, role: Role) -> Result<Vec<Feedback>, ApiError> {
                     first.corrected = Some(c);
                 }
                 if let Some(st) = st {
-                    first.structured = Some(gate_structured(run, role, &mut policy, st));
+                    first.structured = Some(structuring(st));
                 }
                 continue;
             }
@@ -313,7 +309,7 @@ pub fn feedback(run: &RunRef, role: Role) -> Result<Vec<Feedback>, ApiError> {
                 question: s("question").map(Untrusted),
                 raw: Untrusted(raw),
                 created,
-                structured: st.map(|st| gate_structured(run, role, &mut policy, st)),
+                structured: st.map(structuring),
                 corrected: j("corrected"),
                 format: if spec { "spec" } else { "recorder" }.into(),
             });

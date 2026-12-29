@@ -187,7 +187,7 @@ The database is the record; files are made from it on demand:
 
 - **Run export** (`playtrace workspace export RUN OUT`): today's run-dir shape (`header`, `inputs.jsonl`, `trace.jsonl`, `hashes.jsonl`, `wall.jsonl`). Export replays the run and refuses to publish if the replay differs (Codex's export already does). `bundle`, the viewer and imitation export read this. A projection is the same thing written to a temporary dir.
 - **Experiment export** (§6.2): the canonical export of a sealed experiment.
-- **MLflow** (when needed, `docs/study-gates.md` §10): reads only a sealed experiment, from the canonical export, and applies each model's data-policy `store` permission before sending anything. Never point MLflow at `playtrace.db`.
+- **MLflow** (when needed, `docs/study-gates.md` §10): reads only a sealed experiment, from the canonical export. Never point MLflow at `playtrace.db`.
 
 Exports go outside the repo. `export` refuses a target inside a git work tree.
 

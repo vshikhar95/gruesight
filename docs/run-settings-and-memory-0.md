@@ -1,10 +1,10 @@
 # Run settings, memory, disguise and the first SDLPoP study (spec 0, draft 4, 2026-11-28)
 
-**Draft 4** applies the owner's answers to draft 3's questions, and two consistency fixes from the agent-UX review (§8). Earlier drafts' decisions are also in §8. **No code until the owner says build.**
+**Draft 4** applies the owner's answers to draft 3's questions, and two consistency fixes from the agent-UX review (§8). Earlier drafts' decisions are also in §8. **Built since:** all of Phase A (settings, presets, the config file, the notebook, reflection, the disguise). Phase B is marked where it comes up and is not built.
 
 **Player connectors.** `playtrace mcp`, `playtrace play` and an isolated Codex headless player are being built separately, in the connectors session on its own branch. This spec uses the existing relay (`claude -p`). Switching a study to another connector is a new condition with a new prompt sha, and the connectors aren't duplicated here.
 
-**Status:** spec only; no code. It is experimental and additive. v1 behaviour, recorded runs and replay are unchanged unless a new setting is used.
+**Status:** the design as written on 2026-11-28; Phase A is built. It is additive. v1 behaviour, recorded runs and replay are unchanged unless a new setting is used.
 
 **Marking:**
 - **[owner to confirm]** marks proposals the owner hasn't approved.
@@ -250,8 +250,7 @@ filter = {}               # e.g. { source = "reflect-self", model = "claude-haik
 player_model = "claude-haiku-5-5"
 [lexicon]
 file = "lexicon-sdlpop.toml"
-[limits]                  # values that are hard-coded today
-experience_window_flights = 6   # EXPERIENCE caps (experience.rs)
+[limits]
 recap_last_turns = 10
 ```
 
@@ -310,31 +309,17 @@ writer_config = "arms/lmgame-writer.toml"
 
   Defaults equal today's constants, so nothing changes until a config sets them.
 
-**Data policy per model** (confirmed by the owner, 2026-11-28). The run config carries a `[data_policy]` table keyed by provider and model, with three permissions for **visible** model output (assistant text and tool calls):
-
-| permission | meaning |
-|---|---|
-| `view` | may be shown in the local viewer |
-| `store` | may be kept in the run dir |
-| `train` | may be used as training data (e.g. the System 1 fine-tune) |
+**Permission to train, per model.** `export-imitation` turns runs into training data, which some providers' terms forbid. It exports a run that has a config only when the config's `[data_policy]` says `train = true` for the run's player model; unlisted means no.
 
 ```toml
-[data_policy."anthropic/claude-haiku-5-5"]
-view = true
-store = true
-train = false        # until that provider's terms are checked
 [data_policy."local/<open-weight model>"]
-view = true
-store = true
 train = true         # only if its licence permits
 ```
 
-- **A key is the exact model.** `anthropic/claude-haiku-5-5` and `other/claude-haiku-5-5` are two models, and a table that names one model twice is refused. (Until 2026-12-28 the part after the last `/` was enough, so two providers' models could share one policy.) Only a name that comes without a provider, as Claude Code reports it, is compared by its model part, and then the most restrictive matching key wins.
-- **The database keeps the text of every model** (owner, 2026-12-02): `store = false` stops the tool-loop and the notes from keeping a model's words, and Claude Code from logging its replies, but nothing removes text from the database afterwards.
-- **Conservative defaults** for closed models: `view` and `store` yes for visible text, `train` no until that provider's terms are checked. Open-weight models with permissive terms may allow `train`.
-- **Hidden reasoning is never extracted** from any model whose provider doesn't return it as normal output. No permission covers it.
-- **Recorded:** the policy is part of the config, so its sha goes into the header and the ledger. Exports such as `export-imitation` refuse data whose model lacks `train`.
-- **It replaces today's blanket "no transcript text" rule** with a per-model rule (owner, 2026-11-28).
+- **A key is the exact model.** `anthropic/claude-haiku-5-5` and `other/claude-haiku-5-5` are two models, and a table that names one model twice is refused. Only a name that comes without a provider, as Claude Code reports it, is compared by its model part, and then every matching key must allow training.
+- **`view` and `store` are gone** (owner, 2026-12-29). From 2026-11-28 the table could also forbid showing or keeping a model's visible output; no real config ever did. Visible text is always kept and shown. A config that still has the two keys parses, with the same hash as before, and `new` prints a note when one of them is `false`.
+- **Hidden reasoning is never extracted** from any model whose provider doesn't return it as normal output. That is a rule of the code, not a setting.
+- **Reasoning a provider does return is kept** (owner, 2026-12-29), as readable text in the player's `log.jsonl`. The viewer shows it folded. No note method, probe or judge is given it.
 
 ### 1.9 Frames: the SDLPoP renderer's follow-ups
 
@@ -361,7 +346,7 @@ The adapter proposes these core items (sdlpop `PLAYTRACE_NOTES.md` §8), all **P
 | **Player-facing privacy** | Human-only files (`feedback.jsonl`, `frames/`, `human.json`, `live.jsonl`) go under `<run>/private/` (§1.9). No player-role command reads them. |
 | **Pause-note and end-question UI in the core** (optional) | So every game gets it. The question set comes from the human-UX spec §3.4a. |
 
-**Metrics and the viewer** treat human runs exactly like agent runs, except that the policy and model fields are absent: deaths, progress, the lmgame-compatible metric and recap all work unchanged. The data policy (§1.8) doesn't apply to human input, and human feedback text is stored only under `private/`.
+**Metrics and the viewer** treat human runs exactly like agent runs, except that the policy and model fields are absent: deaths, progress, the lmgame-compatible metric and recap all work unchanged. The training permission (§1.8) is about models, not human input, and human feedback text is stored only under `private/`.
 
 ---
 
@@ -530,7 +515,7 @@ The harness may schedule a reflect turn whose prompt asks for notes, while writi
 
 **Static rules live in the profile folder** (owner direction, after the resume spike).
 - **The spike's finding:** a resume without the flags lost the allow rule (`playtrace act look` was denied).
-- **Where the rules move:** Claude Code reads `players/claude/.claude/settings.json` and `.mcp.json` on every launch, including a resume. So the static rules go there:
+- **Where the rules move:** Claude Code reads `players/claude/.claude/settings.json` (not published) and `.mcp.json` on every launch, including a resume. So the static rules go there:
   - the allow rule `Bash(playtrace:*)`;
   - the existing denies (Read, Write, Edit);
   - the MCP config, once MCP lands.
@@ -934,7 +919,7 @@ The notes shown to readers are recorded verbatim.
 - (a) `--at` is optional on closed reflect runs, with evidence defaulting to `run_end`. §4.1 and §4.5 now agree.
 - (b) `PLAYTRACE_ROLE` is in the §1.4 environment table.
 
-**Confirmed (2026-11-28):** the data policy per model (§1.8).
+**Confirmed (2026-11-28):** the data policy per model (§1.8); reduced to `train` on 2026-12-29.
 
 **Build:** the owner said build Phase A.
 - Order: §0, except that the pilots (§0.4) run after steps 5-9, because they need the lexicon and the reflect turn.

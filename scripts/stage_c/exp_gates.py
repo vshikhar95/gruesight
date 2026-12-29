@@ -311,7 +311,7 @@ def _nonempty(path):
 
 def _play_flags_problems(exp):
     """`$BIN play --help` must list every flag the tool-loop launcher passes (the binary the relay will use)."""
-    flags = ["--provider", "--model", "--max-turns", "--max-acts", "--max-cost-usd", "--base-url", "--allow-paid"]
+    flags = ["--provider", "--model", "--max-turns", "--max-acts", "--max-cost-usd", "--base-url", "--allow-paid", "--resume", "--ask", "--record"]
     bin = exp_runstore.resolve_bin(exp)
     try:
         r = subprocess.run([bin, "play", "--help"], capture_output=True, text=True, timeout=60)

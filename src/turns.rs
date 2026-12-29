@@ -6,12 +6,12 @@
 //! | `play/log.jsonl`, `play/transcript.jsonl` | the built-in tool loop, and players/langchain, which writes the same files | the call's own envelope |
 //! | `cycle/codex/rollout-*.jsonl` | Codex | the call's own envelope |
 //! | `cycle/agent-otel.jsonl` (OTLP logs; else `agent.jsonl`) | Claude Code | the call's id stored with the step, else wall times |
-//! | `cycle/note/`, `cycle/probe/` (files as in `play/`) | the note method's and the probe's calls to a player of players/langchain | none |
+//! | `cycle/note/`, `cycle/probe/` (files as in `play/` or `cycle/codex/`) | the note method's and the probe's calls to the built-in loop, players/langchain or Codex | none |
 //! | `cycle/note-otel.jsonl`, `cycle/probe-otel.jsonl` | the note method's and the probe's calls to Claude | none |
 //! | `autoplay/turns.jsonl` | planner and policy plugins | the step after the decision |
 //!
-//! The raw files are never changed or removed: they are what a corrected reader is run on. Hidden reasoning is never read:
-//! every field taken is named here. A file that cannot be read in full is an error, not a partial result.
+//! The raw files are never changed or removed: they are what a corrected reader is run on. Every field taken is
+//! named here; the reasoning a provider returned stays in `log.jsonl`, where the viewer reads it. A file that cannot be read in full is an error, not a partial result.
 
 use crate::agent::{Attrs, otel_events, wall_ms};
 use crate::store::turns::{Call, Link, Turn, micro_usd};
@@ -129,7 +129,7 @@ pub fn ingest(dir: &Path, o: &Opts) -> Result<(usize, String)> {
         turns.extend(tool_loop(&dir.join("play"), "player", &steps)?);
     }
     if dir.join("cycle/codex").is_dir() {
-        turns.extend(codex(&dir.join("cycle/codex"), &steps)?);
+        turns.extend(codex(&dir.join("cycle/codex"), "player", &steps)?);
     }
     if let Some(f) = file("cycle/agent-otel.jsonl") {
         let mut want: BTreeSet<String> = o.sessions.iter().cloned().collect();
@@ -147,6 +147,8 @@ pub fn ingest(dir: &Path, o: &Opts) -> Result<(usize, String)> {
     for (d, role) in [("cycle/note", "note_writer"), ("cycle/probe", "probe")] {
         if dir.join(d).join("log.jsonl").is_file() {
             turns.extend(tool_loop(&dir.join(d), role, &[])?);
+        } else if dir.join(d).join("codex.jsonl").is_file() {
+            turns.extend(codex(&dir.join(d), role, &[])?);
         }
     }
     for (f, role) in [("cycle/note-otel.jsonl", "note_writer"), ("cycle/probe-otel.jsonl", "probe")] {
@@ -212,7 +214,7 @@ fn envelope_step(tool: &str, env: &Value, steps: &[Step]) -> Result<Option<(u64,
 // ---------------------------------------------------------------- the tool loop
 
 /// `log.jsonl` has a line per turn (and event lines, without calls); `transcript.jsonl` has the messages. A transcript holds no assistant message for a
-/// model whose data policy forbade storing it, so each turn looks for the next message with its call ids instead of counting.
+/// model whose replies the run was told not to keep (possible until 2026-12-29), so each turn looks for the next message with its call ids instead of counting.
 fn tool_loop(dir: &Path, role: &str, steps: &[Step]) -> Result<Vec<Turn>> {
     let log = lines(&dir.join("log.jsonl"))?;
     let tr = lines(&dir.join("transcript.jsonl"))?;
@@ -280,7 +282,7 @@ struct Script {
 /// One turn per model response (`token_usage_record`). Codex reaches every tool through one `exec` call that runs JavaScript: the calls stored are the MCP calls
 /// that script made; an `exec` that made none, and any other tool item, is stored under its own name. The records are written by several tasks at once: a call
 /// of a fast game is often finished before the usage of the response that made it is written, so a call goes to the response of its script, not to the last one counted.
-fn codex(dir: &Path, steps: &[Step]) -> Result<Vec<Turn>> {
+fn codex(dir: &Path, role: &str, steps: &[Step]) -> Result<Vec<Turn>> {
     let mut files: Vec<PathBuf> = std::fs::read_dir(dir)?.filter_map(|e| Some(e.ok()?.path())).filter(|p| p.file_name().is_some_and(|n| { let n = n.to_string_lossy(); n.starts_with("rollout-") && n.ends_with(".jsonl") })).collect();
     files.sort();
     ensure!(!files.is_empty(), "{}: no rollout-*.jsonl, so the Codex session's turns are not known", dir.display());
@@ -328,7 +330,7 @@ fn codex(dir: &Path, steps: &[Step]) -> Result<Vec<Turn>> {
                     }
                     let u = &p["usage"];
                     out.push(Turn {
-                        role: "player".into(),
+                        role: role.into(),
                         source: "codex_rollout".into(),
                         parser: version(&parser)?,
                         model_reported: model.clone(),
@@ -373,7 +375,7 @@ fn codex(dir: &Path, steps: &[Step]) -> Result<Vec<Turn>> {
         // a session stopped (its time was up) before the last response's usage was written: what it did is known, its tokens are not
         let known = |c: &Call| c.call_id.is_some() && out.iter().flat_map(|t| &t.calls).any(|k| k.call_id == c.call_id);
         if !made.is_empty() && !made.iter().all(known) {
-            out.push(Turn { role: "player".into(), source: "codex_rollout".into(), parser: version(&parser)?, model_reported: model, reply: Some(said.join("\n")), calls: made, ..Turn::default() });
+            out.push(Turn { role: role.into(), source: "codex_rollout".into(), parser: version(&parser)?, model_reported: model, reply: Some(said.join("\n")), calls: made, ..Turn::default() });
         }
     }
     Ok(out)
@@ -602,7 +604,7 @@ mod tests {
     fn codex_calls_are_the_game_calls_its_scripts_made() {
         let steps = [step(1, 0, 10), step(2, 10, 15)];
         let d = rollout(|t| t);
-        let t = codex(d.path(), &steps).unwrap();
+        let t = codex(d.path(), "player", &steps).unwrap();
         assert_eq!(t.len(), 5, "one per model response");
         assert_eq!(tools(&t[0]), [("look", None)]);
         assert_eq!(tools(&t[1]), [("step", Some((1, Link::Envelope))), ("step", Some((2, Link::Envelope)))]);
@@ -616,7 +618,8 @@ mod tests {
         assert_eq!((t[4].reply.as_deref(), t[4].cost_micro_usd, t[4].parser.as_str()), (Some("done"), None, "codex-rollout/2 codex-0.163.0"));
         // a resumed session writes a second file that repeats the first: each response counts once
         std::fs::copy(d.path().join("rollout-1.jsonl"), d.path().join("rollout-2.jsonl")).unwrap();
-        assert_eq!(codex(d.path(), &steps).unwrap(), t);
+        assert_eq!(codex(d.path(), "player", &steps).unwrap(), t);
+        assert!(codex(d.path(), "note_writer", &steps).unwrap().iter().all(|t| t.role == "note_writer"));
     }
 
     /// In a fast game most calls finish before the usage of their own response is written (seen in every real run).
@@ -641,28 +644,28 @@ mod tests {
             }
         };
         let plain = rollout(|t| t);
-        let want = codex(plain.path(), &steps).unwrap();
+        let want = codex(plain.path(), "player", &steps).unwrap();
         for last in [false, true] {
             let d = rollout(late(last));
             assert_ne!(std::fs::read(d.path().join("rollout-1.jsonl")).unwrap(), std::fs::read(plain.path().join("rollout-1.jsonl")).unwrap());
-            assert_eq!(codex(d.path(), &steps).unwrap(), want);
+            assert_eq!(codex(d.path(), "player", &steps).unwrap(), want);
             std::fs::copy(d.path().join("rollout-1.jsonl"), d.path().join("rollout-2.jsonl")).unwrap();
-            assert_eq!(codex(d.path(), &steps).unwrap(), want, "a resumed session's file repeats the first");
+            assert_eq!(codex(d.path(), "player", &steps).unwrap(), want, "a resumed session's file repeats the first");
         }
         // two scripts in one response: the one that only listed the tools stays, before the calls of the other
         let list = r#"{"type":"response_item","payload":{"type":"custom_tool_call","name":"exec","input":"text(ALL_TOOLS)","call_id":"list"}}"#;
         let d = rollout(|t| late(false)(t).lines().flat_map(|l| [if l.contains("\"call_1\"") && l.contains("\"exec\"") { format!("{list}\n") } else { String::new() }, format!("{l}\n")]).collect());
-        assert_eq!(tools(&codex(d.path(), &steps).unwrap()[1]), [("exec", None), ("step", Some((1, Link::Envelope))), ("step", Some((2, Link::Envelope)))]);
+        assert_eq!(tools(&codex(d.path(), "player", &steps).unwrap()[1]), [("exec", None), ("step", Some((1, Link::Envelope))), ("step", Some((2, Link::Envelope)))]);
         // stopped before the usage of the second response: its steps are known all the same
         let d = rollout(|t| late(true)(t).lines().take_while(|l| !l.contains("resp_0011")).map(|l| format!("{l}\n")).collect());
-        let t = codex(d.path(), &steps).unwrap();
+        let t = codex(d.path(), "player", &steps).unwrap();
         assert_eq!((t.len(), tools(&t[1]), t[1].input_tokens), (2, tools(&want[1]), None));
     }
 
     #[test]
     fn a_codex_file_that_cannot_be_trusted_is_refused() {
         let steps = [step(1, 0, 10), step(2, 10, 15)];
-        let e = |d: tempfile::TempDir, s: &[Step]| format!("{:#}", codex(d.path(), s).unwrap_err());
+        let e = |d: tempfile::TempDir, s: &[Step]| format!("{:#}", codex(d.path(), "player", s).unwrap_err());
         assert!(e(rollout(|t| t.replace("0.163.0", "0.164.0")), &steps).contains("has not been tested on"));
         assert!(e(rollout(|t| t[..t.len() - 40].to_owned()), &steps).contains("line "));
         assert!(e(rollout(|t| t), &steps[..1]).contains("step 2, which this run did not play"));

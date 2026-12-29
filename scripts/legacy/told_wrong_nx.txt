@@ -1,2 +1,0 @@
-Quote has momentum: holding left or right reaches walking speed (about 1.5 px per frame, 4.6 tiles/s) after about 23 frames, and he skids briefly when you let go or turn.
-Jumping: a tap rises about 0.5 tiles; holding jump until the top (about 8 frames) rises about 1.2 tiles (19 px), so a full jump just clears a wall 1 tiles high. Hold left or right during the jump to move onto the ledge.

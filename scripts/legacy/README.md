@@ -1,3 +1,2 @@
-Tools of finished experiments (the Stage C cycles and drivers, Block A, the note judge, the recognition coder) and their tests.
-Nothing current calls them; they stay so the finished experiments can be re-read and re-run. Git history has the originals.
-The tests still run in the Python suite; they reach the current `cycle_status.py` and `analyze.py` in `scripts/stage_c/`.
+Two tools of finished experiments that published reports rely on, and the note judge's test: `note_judge.py` (the note-kind judge; `playtrace view --label` writes the labels it reads) and `recognition_code.py` (sorts the answers to "which game is this?").
+The relay does not call them. The Stage C cycle scripts, their drivers and metrics, and the Block A tables were here until 2026-12-29; git history has them.

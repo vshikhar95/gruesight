@@ -71,6 +71,49 @@ def test_a_planted_call_in_the_tool_loop(tmp_path):
     assert check(tmp_path, "tool-loop")["problems"] == ["player: bash"]
 
 
+def test_codex_calls_after_the_run_are_read_from_their_own_folder(tmp_path):
+    codex(tmp_path)
+    for f in ("rollout-1.jsonl", "codex.jsonl"):
+        write(tmp_path / "cycle/note" / f, rows(tmp_path / "cycle/codex" / f))
+    assert "note: step" in check(tmp_path, "codex-cli")["problems"], "the game's tools are not the note phase's"
+    assert check(tmp_path, "codex-cli", after_calls={"probe": 1})["problems"][-1].startswith("probe: no usable trace")
+
+
+LISTS = {"list_mcp_resources": '{"resources":[]}', "list_mcp_resource_templates": '{"resourceTemplates":[]}'}
+
+
+@pytest.mark.parametrize("change,problems", [
+    ({}, []),
+    ({"text": '{"resources":[{"uri":"file:///x"}]}'}, ["player: list_mcp_resources", "player: mcp__codex__list_mcp_resources"]),
+    ({"isError": True}, ["player: list_mcp_resources", "player: mcp__codex__list_mcp_resources"]),
+    ({"server": "other"}, ["player: list_mcp_resources", "player: mcp__other__list_mcp_resources"]),
+    ({"lost": True}, ["player: list_mcp_resources"]),   # named in a script, with no answer on record
+    ({"again": True}, ["player: list_mcp_resources"]),   # asked twice, one answer on record
+    ({"tool": "read_mcp_resource"}, ["player: list_mcp_resources", "player: mcp__codex__read_mcp_resource"])])
+def test_codex_may_ask_for_resources_only_while_there_are_none(tmp_path, change, problems):
+    """The shape is that of a real run (codex 0.163, 2026-12-29): one script calls both, each answer is an item of its own in both files."""
+    codex(tmp_path)
+    d = tmp_path / "cycle/codex"
+    script = "const r = await Promise.allSettled([tools.list_mcp_resources({}), tools.list_mcp_resource_templates({})]); text(JSON.stringify(r));"
+    rollout = [{"type": "response_item", "payload": {"type": "custom_tool_call", "call_id": "l", "name": "exec", "input": script}}]
+    if change.get("again"):
+        rollout.append({"type": "response_item", "payload": {"type": "custom_tool_call", "call_id": "l2", "name": "exec", "input": "text(await tools.list_mcp_resources({}));"}})
+    stream = []
+    for tool, answer in LISTS.items():
+        c = change if tool == "list_mcp_resources" else {}
+        if c.get("lost"):
+            continue
+        item = {"id": "l-" + tool, "server": c.get("server", "codex"), "tool": c.get("tool", tool), "arguments": {}, "status": "completed"}
+        content = [{"type": "text", "text": c.get("text", answer)}]
+        rollout.append({"type": "event_msg", "payload": {"type": "item_completed", "item": {**item, "type": "McpToolCall", "result": {"content": content, "isError": c.get("isError", False)}}}})
+        stream.append({"type": "item.completed", "item": {**item, "type": "mcp_tool_call", "result": {"content": content, "structured_content": None}, "error": None}})
+    write(d / "rollout-1.jsonl", rows(d / "rollout-1.jsonl") + rollout)
+    write(d / "codex.jsonl", rows(d / "codex.jsonl") + stream)
+    got = check(tmp_path, "codex-cli")
+    assert got["problems"] == problems
+    assert got["calls"]["list_mcp_resource_templates (nothing listed)"] == 1, "a call that passes is still on record"
+
+
 def test_the_recorded_codex_attempt_to_write_a_file(tmp_path):
     codex(tmp_path)
     shutil.copy(FIX / "codex-rollout.jsonl", tmp_path / "cycle/codex/rollout-1.jsonl")   # with the turn whose script calls apply_patch, which the sandbox refused

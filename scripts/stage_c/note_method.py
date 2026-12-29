@@ -409,12 +409,15 @@ def _run(decl, kind, mid, cmd, sha_decl, run_id, notebook, exp, bin, run_dir, ga
 
 
 def _provider_env(player, bin, run_dir, kind, decl):
-    """What the launcher of a player that calls its provider itself needs for every call: the provider, the cost limit, and where to record the call (Claude's are recorded by the relay's
+    """What the launcher of a player other than Claude needs for every call: the provider, the limit, and where to record the call (Claude's are recorded by the relay's
     collector instead). It goes to the launcher, never to the model."""
-    if player["connector"] not in ("langchain",):
+    record = {"PLAYTRACE_BIN": bin, "PLAYTRACE_RECORD": str(Path(run_dir) / "cycle" / kind)}
+    if player["connector"] == "codex-cli":   # it has no cost limit: the wall time ends it
+        return {**record, "PLAYTRACE_WALL_SECS": str(player["wall_secs"])}
+    if player["connector"] not in ("langchain", "tool-loop"):
         return {}
-    return {"PLAYTRACE_BIN": bin, "PLAYTRACE_PROVIDER": player["provider"], "PLAYTRACE_BASE_URL": player["base_url"] or "", "PLAYTRACE_ALLOW_PAID": "1" if player["allow_paid"] else "",
-            "PLAYTRACE_MAX_COST_USD": str(decl["ceiling_usd"]), "PLAYTRACE_RECORD": str(Path(run_dir) / "cycle" / kind)}
+    return {**record, "PLAYTRACE_PROVIDER": player["provider"], "PLAYTRACE_BASE_URL": player["base_url"] or "", "PLAYTRACE_ALLOW_PAID": "1" if player["allow_paid"] else "",
+            "PLAYTRACE_MAX_COST_USD": str(decl["ceiling_usd"])}
 
 
 def _read_output(path):

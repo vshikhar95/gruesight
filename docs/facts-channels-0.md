@@ -1,8 +1,8 @@
-# Fact channels and the notebook (experimental)
+# Fact channels and the notebook
 
-Frozen 2026-11-25: no build until Phase 0 reports.
+**Status (2026-12-29): built**, except the `oracle` channel: `told`, `experience` and the genre primer (`src/facts.rs`, `src/experience.rs`), and the notebook (`src/notebook.rs`; since schema 2 its notes are in the database and the file is written from them, see `docs/player-data-design.md`). The text below is the design of 2026-11-25; where it differs, the code and `PROTOCOL.md` are right.
 
-Status: spec only, nothing built. Sections 11 and 12 moved here from `docs/view-platformer-1.md` (the section numbers are kept so every "11.x" and "12.x" reference in that doc still points here). Revised 2026-11-25 after a three-lens review (why-auditor, agent-UX, deterministic replay); the review log is at the end. The view spec keeps the A/B arms (its 9.1), the measured constants (8.4) and the open questions.
+Sections 11 and 12 moved here from `docs/view-platformer-1.md` (not published) (the section numbers are kept so every "11.x" and "12.x" reference in that doc still points here). Revised 2026-11-25 after a three-lens review (why-auditor, agent-UX, deterministic replay); the review log is at the end. The view spec keeps the A/B arms (its 9.1), the measured constants (8.4) and the open questions.
 
 ## 11. How a fact reaches the player
 

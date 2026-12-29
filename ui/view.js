@@ -52,7 +52,7 @@ function copyRow(label, text) {
 
 function footer() {
   const f = D.footer;
-  return el("div", "foot", `generated ${f.generated_at} - playtrace core ${f.core_sha || "unknown"} - data policy hash ${f.policy_sha || "none recorded"}`);
+  return el("div", "foot", `generated ${f.generated_at} - playtrace core ${f.core_sha || "unknown"}`);
 }
 
 // run ids "game/run" generated into this root, by bare run name
@@ -78,9 +78,8 @@ function linkified(text) {
   return pre;
 }
 
-// why a text is not shown: the policy forbids it, or it was never there
-const why = (g) => (/^(data policy|operator:)/.test(g.hidden_reason || "") ? "hidden by data policy: " : "") + (g.hidden_reason || "hidden by data policy");
-// a model-written string after the data-policy gate
+// a string with its author, or why there is none
+const why = (g) => g.hidden_reason || "not recorded";
 function gated(g, cls) {
   if (g.text != null) {
     return el("span", cls, g.text, g.author ? tag(g.author) : g.author_unknown ? tag("author unknown") : null);
@@ -172,7 +171,7 @@ function runPage() {
   const rows = G.map((g, i) => {
     const s = g.summary, cost = s.model_requests.reduce((a, r) => a + (r.cost_usd || 0), 0);
     const died = T.marks.some((m) => (m.kind === "death" || m.kind === "setback") && groupAt(m.tick) === i);
-    const cmd = s.command.text != null ? el("code", "cmd", s.command.text) : el("span", "cmd hidden", "hidden by data policy");
+    const cmd = s.command.text != null ? el("code", "cmd", s.command.text) : el("span", "cmd hidden", why(s.command));
     const r = el("div", "grp", el("span", "mute mono", "#" + i), cmd,
       el("span", "sub", `ticks ${s.tick_from}-${s.tick_to} - ${s.steps} step${s.steps === 1 ? "" : "s"}`, s.model_requests.length ? ` - ${usd(cost)}` : "", died ? el("span", "red", " - death") : null));
     r.onclick = () => select(i, false);
@@ -241,13 +240,14 @@ function runPage() {
   const LINK = { envelope: "", tool_use_id: "", wall_window: ", matched by clock time" };
   function callBlock(c) {
     const made = c.step != null ? ` made step ${c.step}${LINK[c.step_link] || ""}` : c.is_error ? " failed" : "";
-    return el("div", null, el("div", null, el("code", null, c.tool.text != null ? c.tool.text : "tool name hidden by data policy"), el("span", c.is_error ? "red" : "mute", made)), c.args ? gatedPre(c.args) : el("div", "mute", "arguments not captured by this player"), c.result ? gatedPre(c.result) : null);
+    return el("div", null, el("div", null, el("code", null, c.tool.text), el("span", c.is_error ? "red" : "mute", made)), c.args ? gatedPre(c.args) : el("div", "mute", "arguments not captured by this player"), c.result ? gatedPre(c.result) : null);
   }
   function turnBlock(t) {
     const who = t.role && t.role !== "player" ? tag(t.role.replace("_", " ")) : null;
     return el("div", "item", el("div", null, t.n != null ? el("b", null, `turn ${t.n} `) : null, who, tag(t.model || "model unknown"),
       el("span", "mute", ` ${num(t.input_tokens)} in / ${num(t.output_tokens)} out tokens - ${usd(t.cost_usd)} - ${t.latency_ms != null ? t.latency_ms + " ms" : "latency n/a"}${t.finish_reason ? " - ended: " + t.finish_reason : ""}`)),
-    gatedPre(t.text), ...t.calls.map(callBlock), el("div", "mute", t.reasoning.text != null ? t.reasoning.text : t.reasoning.hidden_reason || "reasoning not returned by provider"));
+    t.reasoning.text != null ? el("details", null, el("summary", null, "Reasoning the provider returned"), gatedPre(t.reasoning, true)) : null,
+    gatedPre(t.text), ...t.calls.map(callBlock));
   }
   function turnsTab(g) {
     const d = el("div");

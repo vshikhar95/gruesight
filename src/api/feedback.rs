@@ -26,7 +26,7 @@ pub struct List {
 
 pub fn list(ctx: &Ctx, req: ListReq) -> Result<List, ApiError> {
     let run = ctx.roots.run(&req.run)?;
-    let feedback = rules::feedback(&run, ctx.role)?;
+    let feedback = rules::feedback(&run)?;
     Ok(List { run: run.id(), count: feedback.len(), feedback })
 }
 

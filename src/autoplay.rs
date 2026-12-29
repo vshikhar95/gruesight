@@ -185,7 +185,7 @@ fn record_turn(dir: &Path, role: &str, tick: u64, jc: &JudgeConfig, ms: u64, raw
     let mut v: Value = serde_json::from_str(raw).unwrap_or_default();
     let usage = v.as_object_mut().and_then(|m| m.remove("usage")).unwrap_or_default();
     let mut line = json!({"role": role, "tick": tick, "t_wall": humantime::format_rfc3339_millis(std::time::SystemTime::now()).to_string(), "model_requested": jc.model, "latency_ms": ms, "usage": usage});
-    if usable && crate::settings::may_store(dir, jc.model.as_deref())? {
+    if usable {
         line["reply"] = json!(v.to_string());
     }
     use std::io::Write;

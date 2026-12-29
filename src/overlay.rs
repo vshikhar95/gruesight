@@ -59,6 +59,50 @@ struct Manifest {
     /// Files or folders copied from `sdk/<key>` to `<value>` in the game.
     #[serde(default)]
     sdk: BTreeMap<String, String>,
+    /// What the machine must have; no part of the build, so the tree hash does not cover it.
+    needs: Option<Needs>,
+}
+
+/// `[needs]`: what a machine must have to build and play the game. `playtrace doctor` checks it.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Needs {
+    /// Programs on the PATH.
+    #[serde(default)]
+    pub programs: Vec<String>,
+    /// Libraries, by the name `pkg-config` knows.
+    #[serde(default)]
+    pub libraries: Vec<String>,
+    /// Homebrew packages that provide all of it.
+    pub brew: Option<String>,
+    /// The same for Ubuntu.
+    pub apt: Option<String>,
+    pub data: Option<Data>,
+}
+
+/// Game data that the user supplies.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Data {
+    /// The environment variable that names its folder.
+    pub env: String,
+    /// The folder when the variable is not set; `~/` is the home folder.
+    pub default: String,
+    /// A file in that folder that shows the data is there.
+    pub file: String,
+}
+
+/// Every adapter in the `adapters` folder, by name, with what its manifest says it needs.
+pub fn needs(adapters: &Path) -> Vec<(String, Result<Option<Needs>>)> {
+    let mut all: Vec<_> = std::fs::read_dir(adapters)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().join(MANIFEST).is_file())
+        .map(|e| (e.file_name().to_string_lossy().into_owned(), manifest(&e.path()).map(|(m, ..)| m.needs)))
+        .collect();
+    all.sort_by(|a, b| a.0.cmp(&b.0));
+    all
 }
 
 /// Copied next to the game but left out of the commit: tests of the build, not part of it.

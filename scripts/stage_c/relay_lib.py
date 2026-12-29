@@ -27,7 +27,6 @@ usage: relay_lib.py <cmd> args
   tracecheck MANIFEST ARM RUN  the trace check of a closed RUN (trace_check.py): writes <run>/cycle/trace-check.json, says each problem on stderr; exits 1 when there is one
   errorof RESULT_JSON          what the player's client said went wrong (": <first 200 characters>"), nothing when it reports no error
   sessionof RESULT_JSON        the player's own session id in its result JSON (cycle/claude.json); nothing when it gives none
-  keepreplies CONFIG           1 when the run config lets the player's visible replies be kept (the default), 0 when a `[data_policy]` entry has store = false
   setting RUN write            the run header's memory.write ("" when the header has no memory field); `read` likewise; `lexicon` = its file ("" when none)
   player MANIFEST ARM          shell assignments of the arm's resolved player (experiment.player_of) for relay.sh: P_CONNECTOR P_MODEL P_PROVIDER P_BASEURL P_ALLOWPAID P_WALL P_PTRANSPORT
                                (the prompt's --transport: mcp or api) P_LAUNCHER (absolute) P_KEYENV (the variable the relay passes through by name, or empty)
@@ -110,7 +109,7 @@ def lines(p):
 
 
 # `row` arguments and their one declared type each (s str, i int, f number, b bool; a trailing ? also takes the word null)
-CHILD_FIELDS = ("tokens_in", "tokens_out", "data_policy")   # read from the child's result JSON by `row_for` (the harness stamps the player fields itself: exp_row.PLAYER_FIELDS)
+CHILD_FIELDS = ("tokens_in", "tokens_out")   # read from the child's result JSON by `row_for` (the harness stamps the player fields itself: exp_row.PLAYER_FIELDS)
 ROW_ARGS = {"plan_idx": "i", "idx": "i", "run_id": "s?", "run": "s", "arm": "s", "ingest_rc": "i", "replay_rc": "i", "trace_rc": "i", "player": "s",
             "binary_sha256": "s", "launcher_sha256": "s", "wall_start": "s", "wall_end": "s", "leak_hits": "i", "chain_try": "i", "replaces": "i",
             "nb_name": "s", "nb_pre": "s", "surface_sha256": "s", "prompt_sha256": "s",
@@ -142,14 +141,12 @@ def row_for(kv, g, exp):
     # `model` is what the child's result says ran (every model in its modelUsage, joined by commas), not the model the relay asked for: `player` is only what the status is judged against. A result
     # with no readable model gives None and the status `unknown_model`, which the relay aborts on (exit 3).
     g.update(status=st["status"], cost=st["cost"], model=",".join(st["models"]) or None)
-    child = cycle_status.claude_json(kv["run"]) or {}   # what only the child says: tokens (summed over its modelUsage) and, for the tool loop, the data policy of the model's visible output
+    child = cycle_status.claude_json(kv["run"]) or {}   # what only the child says: tokens (summed over its modelUsage)
     usage = [u for u in (child.get("modelUsage") or {}).values() if isinstance(u, dict)] if isinstance(child.get("modelUsage"), dict) else []
     for k, name in (("tokens_in", "inputTokens"), ("tokens_out", "outputTokens")):
         n = [u[name] for u in usage if type(u.get(name)) is int]
         if n:
             g[k] = sum(n)
-    if isinstance(child.get("data_policy"), dict):
-        g["data_policy"] = child["data_policy"]
     for k in ("note_fields", "probe_fields"):   # what note_method.run_after returned: the harness's fields, the same for every method
         if isinstance(kv.get(k), dict):
             g.update(kv[k])
@@ -257,9 +254,6 @@ def run(a):
         print(": " + " ".join(str(j.get("result") or "").split())[:200] if j.get("is_error") and j.get("result") else "")
     elif c == "sessionof":
         print((cycle_status.claude_json(r[0]) or {}).get("session_id") or "")
-    elif c == "keepreplies":   # 0 when the run config forbids storing any model's output: whether that entry is this player's is the binary's rule, so any such entry counts
-        pol = tomllib.loads(open(r[0], encoding="utf-8").read()).get("data_policy") or {}
-        print(int(not any(isinstance(p, dict) and p.get("store") is False for p in pol.values())))
     elif c == "runconfig":
         exp = ledger_exp(r[0])
         row = next((x for x in exp.plan_rows() if x["idx"] == int(r[1])), None)

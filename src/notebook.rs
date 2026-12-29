@@ -425,10 +425,6 @@ pub fn build_entry(dir: &Path, fact: &str, by: &str, replaces: Option<&str>, ret
         (_, MemWrite::ReflectSelf) => (Some("reflect-self"), who.and_then(|w| w.player_model.clone())),
         (_, MemWrite::ReflectWriter) => (Some("reflect-writer"), who.and_then(|w| w.writer_model.clone())),
     };
-    // a model's note is model output: the run's data_policy must allow storing it (checked where it is written)
-    if source.is_some() && !crate::settings::may_store(dir, model.as_deref())? {
-        return Err(crate::outcome::coded("note_not_stored", t::NOTE_NOT_STORED));
-    }
     let source = source_stamp.or(source);
     let (level, room) = scene_keys(dir, &o.header, tick)?;
     let mut e = Entry {

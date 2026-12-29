@@ -28,7 +28,8 @@ OPTIONAL = {
     "leak_hits": _I, "model": _S, "note_model": _S, "wall_start": _S, "wall_end": _S,
     # who played and under which settings (exp_row.PLAYER_FIELDS, SETTING_FIELDS and relay_lib.CHILD_FIELDS name them; test_player_choice diffs the lists). `provider` is who served the model
     # (anthropic, openai, openrouter, local), `connector` the launcher; cost_basis is reported, local or subscription (a subscription's 0 USD is not money spent).
-    "connector": _S, "provider": _S, "player_model": _S, "cost_basis": _S, "preset": _S, "tokens_in": _I, "tokens_out": _I, "data_policy": _D, "run_config_sha256": _S,
+    "data_policy": _D,   # only in rows written until 2026-12-29
+    "connector": _S, "provider": _S, "player_model": _S, "cost_basis": _S, "preset": _S, "tokens_in": _I, "tokens_out": _I, "run_config_sha256": _S,
     "budget_shown": _S, "claims_told": _B, "note_limit": _I, "turn_cap": _I, "step_deadline_secs": _I, "rebuild_secs": _I,
     "continue_until_budget": _B, "max_resumes": _I, "told_placement": _S, "why": _B, "history_steps": _I,
     "transport": _S, "exploratory": _B, "plumbing": _B,   # exploratory and plumbing are stamped by the layer from the manifest (exp_row), never passed by a caller

@@ -93,7 +93,7 @@ impl Fail {
 
 /// Codes of the note tools: nothing is written.
 fn is_note_code(code: &str) -> bool {
-    matches!(code, "note_empty" | "note_not_stored" | "note_bad_text" | "note_too_long" | "bad_claim" | "no_such_note")
+    matches!(code, "note_empty" | "note_bad_text" | "note_too_long" | "bad_claim" | "no_such_note")
 }
 
 /// The three-line error an agent reads: `error[code]: message` / what ran / `fix: ...`. The words are in `player_text`.

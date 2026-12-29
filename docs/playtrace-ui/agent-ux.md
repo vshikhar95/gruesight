@@ -1,6 +1,8 @@
 # playtrace agent UX: one contract for every agent-facing surface (spec 0, draft 3, 2026-11-28)
 
-**Status:** spec only, no code. Draft 2 applies a five-lens review (§9). Draft 3 applies the owner's answers (§7): `frame` (§3.5) and the data policy (§3.6). Everything here is experimental and additive: v1 (`v1-freeze`) output, recorded runs and replay are unchanged unless stated, and every exception is named.
+**Status (2026-12-29): partly built.** Built: the player's tools over MCP and in the built-in tool loop, errors, help and the surface record. Not built: the operator role (§4.9), `expect_tick` and `frame`. The text below is the design of 2026-11-28; where it differs, the code and `PROTOCOL.md` are right.
+
+Draft 2 applies a five-lens review (§9). Draft 3 applies the owner's answers (§7): `frame` (§3.5) and the data policy (§3.6). Everything here is experimental and additive: v1 (`v1-freeze`) output, recorded runs and replay are unchanged unless stated, and every exception is named.
 
 **Scope.** This spec defines what each kind of agent sees, which tools it gets, what it must never see, and the shapes of tool inputs, outputs and errors. Three transports must meet it:
 1. the Bash CLI under the relay (today);
@@ -11,7 +13,7 @@ The connectors session builds 2 and 3.
 
 **It does not restate:**
 - run settings, presets, `PLAYTRACE_RUN`, the reading rule, reflection or the lexicon. These are in the core spec, `playtrace/docs/run-settings-and-memory-0.md` (draft 2, f6fb288), cited as **core §n**;
-- the screen format, in `playtrace/docs/view-platformer-1.md`, cited as **view §n**;
+- the screen format, in `playtrace/docs/view-platformer-1.md` (not published), cited as **view §n**;
 - the human UI, in the sibling spec in `docs/playtrace-ui/` (no file yet). §4.9 says which backend both must use.
 
 **Non-goal:** score compatibility with external benchmarks (BALROG, TALES, TextArena). `act(command) → text` already has the shape of TextArena's `step(action: str)`. A Gym-style export wrapper stays in core §7.
@@ -224,6 +226,8 @@ A coding agent following `skills/write-playtrace-adapter/SKILL.md`.
 - **Backend:** `playtrace frame --json <run> <tick>` writes the PNG and prints its path, per the §4.9 table.
 
 ### 3.6 Data policy per model (confirmed: core §1.8, 2f722c0)
+
+**Superseded, 2026-12-29:** the owner removed `view` and `store`. Visible text is always kept and shown. Only `train` is left (`docs/run-settings-and-memory-0.md`). The rest of this section is the plan as it was.
 
 The core spec now owns the policy. It lives in the run config's `[data_policy]` table. For closed models, `view` and `store` default to true for visible text and `train` to false. Where the paragraphs below differ, core §1.8 wins. In particular, the "every flag false" default below is superseded. backend.md §5.3 enforces the policy in the backend.
 

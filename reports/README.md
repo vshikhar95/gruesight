@@ -6,6 +6,7 @@ Finished experiments and measurements, kept as they were written. A report's REA
 - [sdlpop-memory-1-owed-2026-12-08](sdlpop-memory-1-owed-2026-12-08)
 - [sdlpop-move-checks-2026-12-07](sdlpop-move-checks-2026-12-07)
 - [sdlpop-luna-ceiling-2026-12-08](sdlpop-luna-ceiling-2026-12-08)
+- [brogue-text-vs-screenshot-2026-12-29](brogue-text-vs-screenshot-2026-12-29)
 
 Private paths and names were replaced in the files below before publication (home folders read `/Users/owner/`). Hashes recorded in the reports are those of the original files, so these files no longer match theirs.
 

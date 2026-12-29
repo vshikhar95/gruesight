@@ -21,7 +21,7 @@ sys.exit(int(os.environ.get("FAKE_RC", "0")))
 
 
 def seg(stop="model_done", unknown=0, cost=0.01, reported="r/m", used="u/m"):
-    return {"model_requested": "q/m", "model_used": used, "model_reported": reported, "stop_reason": stop, "data_policy": {"view": True, "store": True, "train": False, "derived": "default-open"},
+    return {"model_requested": "q/m", "model_used": used, "model_reported": reported, "stop_reason": stop,
             "totals": {"requests": 7, "acts": 3, "input_tokens": 100, "output_tokens": 20, "cost_usd": cost, "cost_unknown_requests": unknown}}
 
 
@@ -47,7 +47,7 @@ def flag(argv, name):
 def test_success_and_argv(tmp_path):
     out, argv = launch(tmp_path, s=seg())
     assert out == {"type": "result", "subtype": "success", "total_cost_usd": 0.01, "modelUsage": {"r/m": {"inputTokens": 100, "outputTokens": 20}}, "num_turns": 7, "stop_reason": "model_done",
-                   "data_policy": {"view": True, "store": True, "train": False, "derived": "default-open"}, "is_error": False}
+                   "is_error": False}
     a = argv["argv"]
     assert a[0] == "play" and flag(argv, "--max-turns") == "25" and int(flag(argv, "--max-acts")) >= 12 and flag(argv, "--max-cost-usd") == "0.5" and flag(argv, "--prompt") == "Play."
     assert "--allow-paid" not in a and "--base-url" not in a
@@ -128,3 +128,31 @@ def test_empty_key_or_unknown_name_is_refused(tmp_path):
     for kw in ({"value": ""}, {"env_name": "PATH"}):
         p, run = launch_key(tmp_path, **kw)
         assert p.returncode == 2 and p.stdout == "" and not (run / "argv.json").exists(), kw
+
+
+def after(tmp_path, s, *args, provider="openrouter", rc=0, folder="note", **env):
+    """A call after the run, against a fake play that adds segment `s` to the folder it is told to record in and answers "42"."""
+    run = tmp_path / "run"
+    fake = tmp_path / "playtrace"
+    fake.write_text(FAKE.replace('p = run + "/play/config.json"', 'p = sys.argv[sys.argv.index("--record") + 1] + "/config.json"').replace("sys.exit", "print(42)\nsys.exit"))
+    e = {"PATH": os.environ["PATH"], "TMPDIR": str(tmp_path), "PLAYTRACE_BIN": str(fake), "PLAYTRACE_MODEL": "q/m:free", "PLAYTRACE_PROVIDER": provider, "PLAYTRACE_MAX_COST_USD": "0.5",
+         "PLAYTRACE_RECORD": str(run / "cycle" / folder), "FAKE_RC": str(rc), "FAKE_SEG": json.dumps(s) if s else "", **env}
+    p = subprocess.run(["bash", str(HERE / "run-child.sh"), "6", "Learnt?", "--output-format", "json", *args], env=e, capture_output=True, text=True)
+    assert p.returncode == (1 if rc else 0), p.stderr
+    return json.loads(p.stdout), json.loads((run / "argv.json").read_text())
+
+
+def test_calls_after_the_run_and_their_cumulative_cost(tmp_path):
+    run = {"PLAYTRACE_RUN": str(tmp_path / "run")}
+    s = {"session_id": "tool-loop-r1"}
+    assert launch(tmp_path, s={**seg(cost=0.1), **s})[0]["session_id"] == "tool-loop-r1", "the relay keeps it for the note method"
+    out, argv = after(tmp_path, {**seg(cost=0.1), **s}, "--resume", "tool-loop-r1", **run)
+    assert (flag(argv, "--resume"), flag(argv, "--record"), "--ask" in argv["argv"]) == ("tool-loop-r1", str(tmp_path / "run/cycle/note"), False)
+    assert (out["total_cost_usd"], out["session_id"], "result" in out) == (0.2, "tool-loop-r1", False)
+    out, argv = after(tmp_path, {**seg(cost=0.1), "fresh": True}, RUN_MODE="writer")
+    assert "--ask" in argv["argv"] and "--resume" not in argv["argv"] and (out["total_cost_usd"], out["result"], "session_id" in out) == (0.1, "42", False)
+    assert after(tmp_path, {**seg(cost=0.1), **s}, "--resume", "tool-loop-r1", **run)[0]["total_cost_usd"] == 0.3, "the fresh question is no part of the session"
+    assert after(tmp_path, {**seg(cost=0.1), **s}, "--resume", "tool-loop-r1", folder="probe", **run)[0]["total_cost_usd"] == 0.4
+    out, _ = after(tmp_path, None, "--resume", "tool-loop-r1", rc=1, **run)
+    assert out["is_error"] and out["total_cost_usd"] is None
+    assert after(tmp_path, {**seg(unknown=1), **s}, "--resume", "tool-loop-r1", **run)[0]["total_cost_usd"] is None

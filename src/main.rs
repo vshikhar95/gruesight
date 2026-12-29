@@ -233,7 +233,7 @@ enum WorkspaceCmd {
 #[derive(Subcommand)]
 #[allow(clippy::large_enum_variant)] // parsed once; boxing would touch every arm
 enum Cmd {
-    /// Experimental: fill `tool_names_seen` (and extra `client` fields) in a surface.json from the launcher.
+    /// For launchers: fill `tool_names_seen` (and extra `client` fields) in a surface.json.
     #[command(hide = true)]
     SurfaceFill {
         file: PathBuf,
@@ -269,7 +269,7 @@ enum Cmd {
         #[arg(long)]
         game: Option<PathBuf>,
     },
-    /// Serve this run's player tools (step, look, help, and note/notes with --notebook) as a stdio MCP server; experimental.
+    /// Serve this run's player tools (step, look, help, and note/notes with --notebook) as a stdio MCP server.
     Mcp(mcp::McpArgs),
     /// Print the nested timeouts of a run: the connector's wait, and the client's tool timeout in ms (for `MCP_TOOL_TIMEOUT`).
     McpTimeouts {
@@ -287,7 +287,7 @@ enum Cmd {
     },
     /// Print the filled player prompts (templates compiled in): relay-0 is today's relay prompt, player-1 the spec template.
     Prompt(prompt::PromptArgs),
-    /// Experimental: an LLM plays one run through a tool loop (see PROTOCOL.md).
+    /// An LLM plays one run through a tool loop (see PROTOCOL.md).
     Play(play::PlayArgs),
     /// Start a run and read commands from stdin (EOF detaches, `quit` closes the run).
     Session(NewArgs),
@@ -344,13 +344,13 @@ enum Cmd {
         /// Game directory (default: nearest ancestor of the run with playtrace.toml).
         #[arg(long)]
         game: Option<PathBuf>,
-        /// [experimental] Tighten: the child is strict (a fork cannot loosen it).
+        /// Tighten: the child is strict (a fork cannot loosen it).
         #[arg(long)]
         strict: bool,
-        /// [experimental] Tighten: fact channels, a subset of the parent's (see `new --facts`).
+        /// Tighten: fact channels, a subset of the parent's (see `new --facts`).
         #[arg(long)]
         facts: Option<String>,
-        /// [experimental] Notebook file the child reads (memory.notebook).
+        /// Notebook file the child reads (memory.notebook).
         #[arg(long)]
         notebook: Option<PathBuf>,
         #[command(flatten)]
@@ -492,12 +492,12 @@ enum Cmd {
         #[command(subcommand)]
         cmd: WorkspaceCmd,
     },
-    /// [experimental] Store what the models of a run said and did (its model turns) in the workspace database, from the files the players left.
+    /// Store what the models of a run said and did (its model turns) in the workspace database, from the files the players left.
     Turns {
         #[command(subcommand)]
         cmd: turns::Cmd,
     },
-    /// [experimental] The notes of a notebook in the workspace database (the notebook file is written from it).
+    /// The notes of a notebook in the workspace database (the notebook file is written from it).
     Notebook {
         #[command(subcommand)]
         cmd: notebook::NotebookCmd,
@@ -507,10 +507,10 @@ enum Cmd {
         #[command(subcommand)]
         cmd: daemon::Cmd,
     },
-    /// [experimental] Count what a disguised run (`--lexicon`) leaked: each `from`, each `forbid`, the game id and
+    /// Count what a disguised run (`--lexicon`) leaked: each `from`, each `forbid`, the game id and
     /// the game directory's name in `<run>/private/view.log` (and `--also` files). Counts only; exits 1 on any hit.
     LeakCheck(leakcheck::Args),
-    /// [experimental] Read-only account of a session for the reflect writer: deaths, or `--last-turns N` acts
+    /// Read-only account of a session for the reflect writer: deaths, or `--last-turns N` acts
     /// with their regenerated observations.
     Recap(recap::Args),
     /// Write a static HTML page for a run, a study or a game into a cache folder and open it (read-only; takes no run settings).

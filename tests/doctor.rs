@@ -95,3 +95,45 @@ fn outside_a_clone_only_git_is_required() {
     let v = checks(&Command::new(&copy).args(["doctor", "--json"]).current_dir(ROOT).env_clear().env("HOME", d.path()).env("PATH", &bin).output().unwrap());
     assert_eq!(check(&v, "clone")["status"], "ok");
 }
+
+/// What a game needs comes from its adapter, so an adapter that `doctor` has never heard of is checked too.
+#[test]
+fn each_adapter_says_what_it_needs() {
+    let d = tempfile::tempdir().unwrap();
+    let clone = d.path().join("clone");
+    fs::create_dir_all(clone.join("scripts/stage_c")).unwrap();
+    fs::write(clone.join("scripts/stage_c/relay.sh"), "").unwrap();
+    let adapter = |name: &str, needs: &str| {
+        fs::create_dir_all(clone.join("adapters").join(name)).unwrap();
+        fs::write(clone.join("adapters").join(name).join("adapter.toml"), format!("upstream = \"u\"\ncommit = \"{}\"\ntree = \"t\"\n{needs}", "a".repeat(40))).unwrap();
+    };
+    adapter("ready", "[needs]\nprograms = [\"git\"]\n");
+    adapter("lacking", "[needs]\nprograms = [\"git\", \"zork\"]\nbrew = \"zork-kit\"\napt = \"zork-kit\"\n");
+    adapter("library", "[needs]\nlibraries = [\"zorklib\"]\n");
+    adapter("data", "[needs]\ndata = { env = \"ZORK_DATA\", default = \"~/zork\", file = \"a.dat\" }\n");
+    adapter("silent", "");
+    adapter("broken", "[needs]\nprogram = [\"git\"]\n");
+    let look = |env: &[(&str, &str)]| checks(&doctor(d.path(), &clone, &["git"], env, &["--json"]));
+    let v = look(&[]);
+    assert_eq!(check(&v, "ready")["status"], "ok");
+    assert_eq!(check(&v, "lacking")["detail"], "needs zork");
+    assert!(check(&v, "lacking")["fix"].as_str().unwrap().contains("zork-kit"));
+    assert_eq!(check(&v, "library")["detail"], "needs pkg-config");
+    assert!(check(&v, "data")["detail"].as_str().unwrap().ends_with("/zork"), "{v}");
+    assert!(check(&v, "silent")["fix"].as_str().unwrap().contains("[needs]"));
+    assert!(check(&v, "broken")["detail"].as_str().unwrap().contains("unknown field"), "{v}");
+    fs::create_dir(d.path().join("elsewhere")).unwrap();
+    fs::write(d.path().join("elsewhere/a.dat"), "").unwrap();
+    assert_eq!(check(&look(&[("ZORK_DATA", d.path().join("elsewhere").to_str().unwrap())]), "data")["status"], "ok");
+}
+
+/// The adapters in this repository all say what they need.
+#[test]
+fn the_shipped_adapters_are_checked() {
+    let d = tempfile::tempdir().unwrap();
+    let v = checks(&doctor(d.path(), Path::new(ROOT), &["git"], &[], &["--json"]));
+    for a in fs::read_dir(Path::new(ROOT).join("adapters")).unwrap().flatten().filter(|e| e.path().join("adapter.toml").exists()) {
+        let c = check(&v, a.file_name().to_str().unwrap()).clone();
+        assert!(c["detail"].as_str().unwrap().starts_with("needs "), "{c}");
+    }
+}

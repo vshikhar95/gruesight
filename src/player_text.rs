@@ -181,6 +181,7 @@ player_text! {
     // ---- tools: the wording around the three-line errors (draft)
     STEP_ACTION_PROP = "one input, or several separated by ';', e.g. `hold <button> 10`";
     STEP_HINT = r#"step takes only {"action": "<game action>"}, e.g. {"action": "hold <button> 30"}. The run is fixed for this session."#;
+    PICTURE_BELOW = "The game's screen at this tick is the picture that follows.";
     NO_ARGS_HINT = "look and help take no arguments. The run is fixed for this session.";
     NOTE_HINT = r#"note takes only {"text": "..."}. The run is fixed for this session."#;
     REPLACE_NOTE_HINT = r#"replace_note takes only {"id": "<8-hex note id>", "text": "..."}. Run notes to see the ids."#;
@@ -207,6 +208,8 @@ player_text! {
     NUDGE = "Use the step tool for every action.";
     /// `playtrace play` with `[store] continue_until_budget`: the player stopped with steps left.
     CONTINUE = "The run continues: {left} steps left. Keep playing.";
+    /// The answer to a call the player's session ended before, when that session is continued after the run.
+    SESSION_OVER = "nothing ran: the session is over";
 
     // ---- the connector's errors and notices
     /// Design section 7.1, accepted in section 11: the owner's draft wording.
@@ -308,7 +311,6 @@ player_text! {
     FIX_ADAPTER_FAILED = "the game crashed and this run is over; tell the operator";
     FIX_DAEMON_UNAVAILABLE = "tell the operator; the game server is not running";
     FIX_NOTE_EMPTY = "say what you learned in one or two sentences";
-    FIX_NOTE_NOT_STORED = "tell the operator; the policy for this model forbids stored output";
     FIX_NOTE_BAD_TEXT = "write one line of plain text about the game, with no email address";
     FIX_NOTE_TOO_LONG = "shorten the note to its one key fact";
     FIX_BAD_CLAIM = "give the claim as key=value in tiles, with one of the keys listed";
@@ -350,7 +352,6 @@ player_text! {
     NOTE_CONTROL_CHAR = "a note is one line of plain text: no newline, tab or other control character";
     NOTE_EMAIL = "a note may not contain an email address; say what you learned about the game";
     NOTE_EMPTY = "an empty note: say what you learned";
-    NOTE_NOT_STORED = "this run's data policy does not allow storing the model's output; nothing written";
     CLAIM_WANTS_PAIR = "--claim wants key=value, got {got}";
     CLAIM_UNKNOWN_KEY = "unknown claim key {key}; keys: {keys}";
     CLAIM_BAD_VALUE = "claim value {value}: say tiles, like 3.0";
@@ -414,7 +415,6 @@ pub fn fix_of(code: &str) -> Tpl {
         "adapter_failed" => FIX_ADAPTER_FAILED,
         "daemon_unavailable" => FIX_DAEMON_UNAVAILABLE,
         "note_empty" => FIX_NOTE_EMPTY,
-        "note_not_stored" => FIX_NOTE_NOT_STORED,
         "note_bad_text" => FIX_NOTE_BAD_TEXT,
         "note_too_long" => FIX_NOTE_TOO_LONG,
         "bad_claim" => FIX_BAD_CLAIM,

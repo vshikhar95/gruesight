@@ -5,3 +5,8 @@ tree = "e61c667e466112d377b9ef21ea76ad1236b9a402"
 
 [sdk]
 "lua/playtrace" = "tools/playtrace/sdk/playtrace"
+
+[needs]   # on the machine that builds and plays it; `playtrace doctor` checks this
+programs = ["luajit"]
+brew = "luajit"
+apt = "luajit zlib1g-dev"

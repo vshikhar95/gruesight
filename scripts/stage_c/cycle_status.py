@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Per-cycle integrity verdict and cost (stdlib only), shared by cycle.sh, cycle2.sh and metrics.py.
+"""Per-cycle integrity verdict and cost (stdlib only), used by the relay's ledger row.
 usage: cycle_status.py <run> <arm> <cid> <ingest_rc> <replay_rc> <player>   -> one JSON line (what the driver ledger holds)
         python3 cycle_status.py --test
 

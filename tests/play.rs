@@ -69,11 +69,11 @@ fn mock(script: Vec<Value>) -> (String, Arc<Mutex<Vec<Value>>>) {
                     break vec![];
                 }
             };
-            // GETs are OpenRouter's model list and endpoint facts: answered from fixtures, not from the script
+            // a GET is OpenRouter's model list, not a line of the script
             let first = String::from_utf8_lossy(&buf).lines().next().unwrap_or("").to_string();
             let get = |p: &str| first.starts_with(&format!("GET {p}"));
             if get("/v1/models") {
-                let r = if get("/v1/models/") { r#"{"data":{"endpoints":[{"provider_name":"MockHost"}]}}"#.to_string() } else { r#"{"data":[{"id":"mock/tool:free","context_length":1000,"supported_parameters":["tools"]}]}"#.to_string() };
+                let r = r#"{"data":[{"id":"mock/tool:free","context_length":1000,"supported_parameters":["tools"]}]}"#.to_string();
                 let _ = write!(sock, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{r}", r.len());
                 continue;
             }
@@ -117,8 +117,10 @@ fn turns(run: &str) -> Vec<Vec<Value>> {
 fn plays_a_scripted_session() {
     let (g, run) = new_run("play_session");
     let _stop = Stop(run.clone());
+    let mut thinking = text_reply("I moved right.");
+    thinking["choices"][0]["message"]["reasoning_content"] = json!("MY-THOUGHT");
     let cli_look = pt(&["act", &run, "--game", g.to_str().unwrap(), "look"]);
-    let (base, seen) = mock(vec![call_reply("c1", "look", "{}"), call_reply("c2", "step", "{bad json"), call_reply("c3", "step", r#"{"action":"hold right 5"}"#), text_reply("I moved right.")]);
+    let (base, seen) = mock(vec![call_reply("c1", "look", "{}"), call_reply("c2", "step", "{bad json"), call_reply("c3", "step", r#"{"action":"hold right 5"}"#), thinking]);
     let out = play(&run, &g, &base, &[]);
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let stdout = String::from_utf8_lossy(&out.stdout);
@@ -147,7 +149,9 @@ fn plays_a_scripted_session() {
     assert_eq!(log.len(), 4);
     assert_eq!(log[2]["calls"][0]["envelope"]["tick_after"], 5);
     assert_eq!(log[1]["calls"][0]["is_error"], true);
-    assert!(fs::read_to_string(p.join("transcript.jsonl")).unwrap().lines().count() >= 9);
+    let tr = fs::read_to_string(p.join("transcript.jsonl")).unwrap();
+    assert!(tr.lines().count() >= 9 && !tr.contains("MY-THOUGHT"), "a later call is built from the transcript");
+    assert_eq!((&log[3]["reasoning"], log[0].get("reasoning")), (&json!("MY-THOUGHT"), Some(&Value::Null)), "the reasoning a provider returned, or null");
     let cfg: Value = serde_json::from_str(&fs::read_to_string(p.join("config.json")).unwrap()).unwrap();
     let s = &cfg["segments"][0];
     assert_eq!((s["from_tick"].as_u64(), s["to_tick"].as_u64(), s["template_id"].as_str()), (Some(0), Some(5), Some("player-2")));
@@ -155,8 +159,7 @@ fn plays_a_scripted_session() {
     assert_eq!(s["totals"]["tool_errors"], 1);
     assert_eq!(s["totals"]["requests"], 4);
     assert_eq!(s["stop_reason"], "model_done");
-    assert_eq!(s["data_policy"], json!({"view": true, "store": true, "train": false, "derived": "default-closed"}));
-    assert_eq!(s["provider_facts"]["note"], "not reported");
+    assert!(s.get("data_policy").is_none(), "{s}");
     assert_eq!(s["tools"], json!(["step", "look", "help"]));
 
     // the run is open, so its turns are not stored yet; once closed they are
@@ -271,39 +274,26 @@ fn gemini_without_key_exits_2() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("neither GEMINI_API_KEY nor GEMINT_API_KEY"));
 }
 
-/// A run whose config says `store = false` for the model: the producer writes none of the model's output.
+/// `[data_policy]` `view` and `store` were settings until 2026-12-29. A config that still has them makes a run as any other, with the hash an
+/// older build recorded for the same file, and says that they do nothing.
 #[test]
-fn store_false_writes_no_assistant_output() {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("play_store_false");
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(dir.join("runs/cfg")).unwrap();
-    let mock_adapter = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/mock_adapter.py");
-    fs::write(dir.join("playtrace.toml"), format!("adapter = [\"python3\", {:?}]\nhash_interval = 30\n\n[settings]\nspeed = 2\n", mock_adapter.to_str().unwrap())).unwrap();
-    let cfg = dir.join("runs/cfg/run.toml");
-    fs::write(&cfg, "[data_policy.\"local/mock\"]\nstore = false\n").unwrap();
-    let out = pt(&["new", dir.to_str().unwrap(), "--config", cfg.to_str().unwrap()]);
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    let run = String::from_utf8(out.stdout).unwrap().lines().next().unwrap().strip_prefix("run ").unwrap().to_string();
+fn an_old_config_with_view_and_store_still_works() {
+    let old = "[store]\nwhy = true\n[data_policy.\"local/mock\"]\nview = false\nstore = false\n";
+    let (g, run) = told_run("play_old_policy", old);
     let _stop = Stop(run.clone());
-    let (base, _) = mock(vec![call_reply("c1", "step", r#"{"action":"hold right 5"}"#), text_reply("SECRET-REPLY-TEXT")]);
-    let out = play(&run, &dir, &base, &[]);
+    let trace = fs::read_to_string(Path::new(&run).join("trace.jsonl")).unwrap();
+    let header: Value = serde_json::from_str(trace.lines().next().unwrap()).unwrap();
+    assert_eq!(header["config"]["sha256"], "59f1c9271e08aa5ea372b2fe2a78aca5f095ab2d587583aa03ac0706eafbfad5");
+    let (base, _) = mock(vec![call_reply("c1", "step", r#"{"action":"hold right 5","why":"MY-WHY"}"#), text_reply("MY-REPLY")]);
+    let out = play(&run, &g, &base, &[]);
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    let p = Path::new(&run).join("play");
-    let tr = fs::read_to_string(p.join("transcript.jsonl")).unwrap();
-    assert!(!tr.contains("SECRET-REPLY-TEXT") && !tr.contains("\"assistant\""), "{tr}");
-    let cfgj: Value = serde_json::from_str(&fs::read_to_string(p.join("config.json")).unwrap()).unwrap();
-    assert_eq!(cfgj["segments"][0]["data_policy"], json!({"view": true, "store": false, "train": false, "derived": "config"}));
-    // nothing else in the run dir holds it either
-    let all = Std::new("grep").args(["-rl", "SECRET-REPLY-TEXT", &run]).output().unwrap();
-    assert!(all.stdout.is_empty(), "{}", String::from_utf8_lossy(&all.stdout));
-    // an agent's note by that model is model output too: the core refuses it
-    let cfg2 = dir.join("runs/cfg/notes.toml");
-    fs::write(&cfg2, "preset = \"learn-free\"\n[who]\nplayer_model = \"local/mock\"\n[data_policy.\"local/mock\"]\nstore = false\n").unwrap();
-    let out = pt(&["new", dir.to_str().unwrap(), "--config", cfg2.to_str().unwrap()]);
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    let run2 = String::from_utf8(out.stdout).unwrap().lines().next().unwrap().strip_prefix("run ").unwrap().to_string();
-    let o = pt(&["note", &run2, "--game", dir.to_str().unwrap(), "--", "a fact"]);
-    assert!(!o.status.success() && String::from_utf8_lossy(&o.stderr).contains("data policy"), "{}", String::from_utf8_lossy(&o.stderr));
+    let read = |n: &str| fs::read_to_string(Path::new(&run).join("play").join(n)).unwrap();
+    assert!(read("transcript.jsonl").contains("MY-REPLY") && read("log.jsonl").contains("MY-WHY"));
+    let (base, _) = mock(vec![text_reply("MY-ANSWER")]);
+    let out = play(&run, &g, &base, &["--ask", "--record", &format!("{run}/cycle/probe"), "--prompt", "Why?"]);
+    assert!(out.status.success() && String::from_utf8_lossy(&out.stdout).contains("MY-ANSWER"), "{out:?}");
+    let o = pt(&["new", g.to_str().unwrap(), "--config", g.join("runs/cfg/run.toml").to_str().unwrap()]);
+    assert!(o.status.success() && String::from_utf8_lossy(&o.stderr).contains("no longer settings"), "{o:?}");
 }
 
 /// The run closes on the step that spends its budget: play stops on that step's closed envelope, it does not keep asking until the tool-error cap.
@@ -338,7 +328,7 @@ fn a_budget_closed_run_stops_play_at_once() {
     assert!(j.find("\"run_sha256\"").unwrap() < j.find("\"budget_shown\"").unwrap(), "new keys come last: {j}");
 }
 
-/// The OpenRouter route end to end with no key and no network: `--base-url` points the model list, the endpoint facts and the chat at a local mock.
+/// The OpenRouter route end to end with no key and no network: `--base-url` points the model list and the chat at a local mock.
 #[test]
 fn openrouter_runs_against_a_local_mock() {
     let (g, run) = new_run("play_openrouter_mock");
@@ -354,7 +344,6 @@ fn openrouter_runs_against_a_local_mock() {
     let cfg: Value = serde_json::from_str(&fs::read_to_string(Path::new(&run).join("play/config.json")).unwrap()).unwrap();
     let s = &cfg["segments"][0];
     assert_eq!((s["model_used"].as_str(), s["stop_reason"].as_str(), s["totals"]["cost_unknown_requests"].as_u64()), (Some("mock/tool:free"), Some("model_done"), Some(0)));
-    assert_eq!(s["provider_facts"]["endpoints"][0]["provider_name"], "MockHost");
 }
 
 /// A run whose config is `cfg` (the `[store]` text) and whose told lines come from `--told-file`.
@@ -501,19 +490,6 @@ fn told_every_turn_why_and_history_steps_together() {
     assert!(pt(&["replay", &run]).status.success());
 }
 
-/// `why` is model output: with `store = false` for the model it is in neither log.jsonl nor the transcript.
-#[test]
-fn why_is_not_logged_when_the_data_policy_forbids_storing() {
-    let (g, run) = told_run("play_why_nostore", "[store]\nwhy = true\n[data_policy.\"local/mock\"]\nstore = false\n");
-    let _stop = Stop(run.clone());
-    let (base, _) = mock(vec![call_reply("c1", "step", r#"{"action":"hold right 5","why":"SECRET-WHY"}"#), text_reply("done")]);
-    let out = play(&run, &g, &base, &[]);
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    let all = Std::new("grep").args(["-rl", "SECRET-WHY", &run]).output().unwrap();
-    assert!(all.stdout.is_empty(), "{}", String::from_utf8_lossy(&all.stdout));
-    assert!(fs::read_to_string(Path::new(&run).join("play/log.jsonl")).unwrap().contains("\"envelope\""), "the log itself is still written");
-}
-
 /// `resume-prompt` is the tool loop's resume rule for an outside launcher: it reads the open run's step count and config while the daemon lives.
 #[test]
 fn resume_prompt_follows_the_run_settings() {
@@ -541,4 +517,135 @@ fn resume_prompt_follows_the_run_settings() {
     assert!(pt(&["act", &run, "wait 1"]).status.success());
     assert!(pt(&["act", &run, "wait 1"]).status.success());
     assert_eq!(ask("0"), "", "the budget closed the run");
+}
+
+/// A note method's and a probe's calls after the run: the player's own session goes on with the note tools, a fresh question knows nothing of it, and neither ends or changes the play's record.
+#[test]
+fn after_the_run_the_session_goes_on_or_a_fresh_question_is_asked() {
+    let (g, run) = told_run("play_after", "preset = \"learn\"\n[store]\nstep_budget = 1\nwhy = true\n");
+    let _stop = Stop(run.clone());
+    let two = |t: &str, calls: Value| json!({"model": "mock-reported", "choices": [{"finish_reason": "tool_calls", "message": {"role": "assistant", "content": t, "tool_calls": calls}}], "usage": {"prompt_tokens": 10, "completion_tokens": 2}});
+    let c = |id: &str, name: &str, args: &str| json!({"id": id, "type": "function", "function": {"name": name, "arguments": args}});
+    let step = r#"{"action":"hold right 5","why":"SECRET WHY"}"#;
+    let (base, played) = mock(vec![two("I try.", json!([c("c0", "step", "{bad json"), c("c1", "step", step), c("c2", "step", step)]))]);
+    let out = play(&run, &g, &base, &[]);
+    assert!(out.status.success() && String::from_utf8_lossy(&out.stdout).contains("stop: run_closed"), "{}", String::from_utf8_lossy(&out.stderr));
+    let read = |p: &str| fs::read_to_string(Path::new(&run).join(p)).unwrap();
+    let segs = |p: &str| serde_json::from_str::<Value>(&read(p)).unwrap()["segments"].as_array().unwrap().clone();
+    let (sid, play_log) = (segs("play/config.json")[0]["session_id"].as_str().unwrap().to_string(), read("play/transcript.jsonl"));
+    assert_eq!(sid, format!("tool-loop-{}", read("run.id").trim()));
+
+    let (note, probe) = (format!("{run}/cycle/note"), format!("{run}/cycle/probe"));
+    let nb = Path::new(&run).parent().unwrap().join("notebook.jsonl"); // the run's settings fix the notebook
+    let reflect = ["--resume", &sid, "--record", &note, "--role", "reflect"];
+    // a fresh question first, into the same folder: the resume after it must not hold it
+    let (base, seen) = mock(vec![text_reply("42")]);
+    let out = play(&run, &g, &base, &["--ask", "--record", &note, "--prompt", "Aside?"]);
+    assert_eq!((out.status.success(), String::from_utf8_lossy(&out.stdout).trim()), (true, "42"), "{}", String::from_utf8_lossy(&out.stderr));
+    let ask = seen.lock().unwrap()[0].clone();
+    assert!(msgs_of(&ask).len() == 1 && content(&ask["messages"][0]) == "Aside?" && ask.get("tools").is_none_or(|t| t.as_array().unwrap().is_empty()), "{ask}");
+
+    let (base, seen) = mock(vec![two("This.", json!([c("n1", "note", r#"{"text":"jump before the edge"}"#)])), text_reply("Done.")]);
+    let mut a = reflect.to_vec();
+    a.extend(["--prompt", "What did you learn?"]);
+    let out = play(&run, &g, &base, &a);
+    assert!(out.status.success() && String::from_utf8_lossy(&out.stdout).contains("2 requests") && String::from_utf8_lossy(&out.stdout).contains("stop: model_done"), "{out:?}");
+    let seen = seen.lock().unwrap();
+    let (m, before) = (msgs_of(&seen[0]), msgs_of(&played.lock().unwrap()[0]));
+    assert_eq!(m[..2], before[..2], "what the player was told goes back unchanged");
+    assert_eq!(m.iter().map(|x| x["role"].as_str().unwrap()).collect::<Vec<_>>(), ["system", "user", "assistant", "tool", "tool", "tool", "user"]);
+    assert_eq!(m[2]["tool_calls"].as_array().unwrap().len(), 3);
+    let sent = seen[0].to_string();
+    assert!(!sent.contains("SECRET WHY") && !sent.contains("Aside?") && content(&m[5]) == "nothing ran: the session is over" && content(&m[6]) == "What did you learn?", "{sent}");
+    let mut tools: Vec<&str> = seen[0]["tools"].as_array().unwrap().iter().map(|t| t["function"]["name"].as_str().unwrap()).collect();
+    tools.sort_unstable();
+    assert_eq!(tools, ["note", "notes"]);
+    assert!(fs::read_to_string(&nb).is_ok_and(|t| t.contains("jump before the edge")), "the note is in the notebook");
+    assert_eq!((read("play/transcript.jsonl"), segs("play/config.json").len()), (play_log, 1), "the play's own record stays as it was");
+    assert_eq!(segs("cycle/note/config.json").iter().map(|s| (s["fresh"] == true, s["session_id"] == *sid)).collect::<Vec<_>>(), [(true, false), (false, true)]);
+
+    // a probe goes on from where the note method's call ended
+    let (base, seen) = mock(vec![]);
+    let out = play(&run, &g, &base, &["--resume", &sid, "--record", &probe, "--role", "reflect", "--prompt", "And now?"]);
+    assert!(out.status.success(), "{out:?}");
+    let m = msgs_of(&seen.lock().unwrap()[0]);
+    assert_eq!(m[6..].iter().map(|x| x["role"].as_str().unwrap()).collect::<Vec<_>>(), ["user", "assistant", "tool", "assistant", "user"]);
+    assert_eq!((content(&m[7]), content(&m[9]), content(&m[10])), ("This.".into(), "Done.".into(), "And now?".into()));
+
+    // what cannot be continued is refused before a request
+    let (base, seen) = mock(vec![]);
+    let refused = |args: &[&str], why: &str| {
+        let out = play(&run, &g, &base, args);
+        let err = String::from_utf8_lossy(&out.stderr).to_string();
+        assert!(!out.status.success() && err.contains(why), "{why}: {err}");
+    };
+    refused(&["--resume", "tool-loop-other", "--record", &note, "--prompt", "x"], "is not this run's session");
+    refused(&["--resume", &sid, "--prompt", "x"], "--record");
+    refused(&["--record", &note], "--record is for");
+    fs::write(Path::new(&run).join("play/transcript.jsonl"), play_text_without_replies(&read("play/transcript.jsonl"))).unwrap();
+    refused(&["--resume", &sid, "--record", &note, "--prompt", "x"], "were the replies not kept?");
+    assert!(seen.lock().unwrap().is_empty());
+}
+
+/// A transcript without the model's replies: runs made until 2026-12-29 could be told not to keep them.
+fn play_text_without_replies(t: &str) -> String {
+    t.lines().filter(|l| serde_json::from_str::<Value>(l).unwrap()["role"] != "assistant").map(|l| format!("{l}\n")).collect()
+}
+
+/// `sees = "picture"`: the player gets the game's own screen after each look and step, and none of the adapter's words; the ticks, the
+/// recorded transcript and `history_steps` work as for text. Another front end, which could not send the picture, refuses the run.
+#[test]
+fn a_picture_run_shows_the_screen_and_not_the_text() {
+    let (g, _) = new_run("play_picture");
+    let render = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/mock_renderer.py");
+    let toml = fs::read_to_string(g.join("playtrace.toml")).unwrap();
+    fs::write(g.join("playtrace.toml"), format!("{toml}\n[renderer]\nframes = [\"python3\", {:?}, \"--frames\"]\n", render.to_str().unwrap())).unwrap();
+    fs::write(g.join("cfg.toml"), "[store]\nsees = \"picture\"\nhistory_steps = 1\n").unwrap();
+    fs::write(g.join(".gitignore"), "runs/\n").unwrap();
+    for args in [&["init", "-q"][..], &["add", "."], &["commit", "-q", "-m", "init"]] {
+        let git = Std::new("git").arg("-C").arg(&g).args(["-c", "user.name=t", "-c", "user.email=t@localhost", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"]).args(args).output().unwrap();
+        assert!(git.status.success(), "{}", String::from_utf8_lossy(&git.stderr));
+    }
+    let out = pt(&["new", g.to_str().unwrap(), "--seed", "3", "--config", g.join("cfg.toml").to_str().unwrap()]);
+    let run = String::from_utf8(out.stdout).unwrap().lines().next().unwrap().strip_prefix("run ").unwrap().to_string();
+    let _stop = Stop(run.clone());
+    // the pictures come from what the run recorded, not from a playtrace.toml changed since
+    fs::write(g.join("playtrace.toml"), format!("{toml}\n[renderer]\nframes = [\"false\"]\n")).unwrap();
+    let (base, seen) = mock(vec![call_reply("c1", "look", "{}"), call_reply("c2", "step", r#"{"action":"hold right 5"}"#), text_reply("ok")]);
+    let out = play(&run, &g, &base, &["--reasoning", "none"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen[0]["reasoning_effort"], "none");
+    let pictures = |r: &Value| r["messages"].as_array().unwrap().iter().filter_map(|m| m["content"].as_array()).flatten().filter_map(|p| p["image_url"]["url"].as_str().map(String::from)).collect::<Vec<_>>();
+    assert_eq!(seen.iter().map(|r| pictures(r).len()).collect::<Vec<_>>(), [0, 1, 1], "{seen:?}");
+    let (a, b) = (pictures(&seen[1]).remove(0), pictures(&seen[2]).remove(0));
+    assert!(a.starts_with("data:image/png;base64,") && a != b, "each step shows its own picture");
+    let told = tool_texts(&seen[2]).join("\n");
+    assert!(told.contains("tick 5") && told.contains("is the picture that follows"), "{told}");
+    let words = String::from_utf8(pt(&["new", g.to_str().unwrap(), "--allow-dirty"]).stdout).unwrap();
+    let words = words.lines().rfind(|l| l.len() > 10).unwrap();
+    assert!(!seen.iter().any(|r| r["messages"].to_string().contains(words)), "the adapter's text reached the player: {words}");
+    let tr = fs::read_to_string(Path::new(&run).join("play/transcript.jsonl")).unwrap();
+    assert!(tr.contains(r#""role":"picture""#) && tr.contains(r#""file":"private/frames/5.png""#), "{tr}");
+
+    let out = pt(&["mcp", "--run", &run, "--game", g.to_str().unwrap()]);
+    assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains("only `playtrace play`"));
+}
+
+/// `--stop-on`: the play ends with the step that brought the event, and a kind the game does not have is refused before any request.
+#[test]
+fn stop_on_an_event_ends_the_play() {
+    let (g, run) = new_run("play_stop_on");
+    let _stop = Stop(run.clone());
+    let kinds: Vec<String> = serde_json::from_str::<Value>(fs::read_to_string(Path::new(&run).join("trace.jsonl")).unwrap().lines().next().unwrap()).unwrap()["event_kinds"].as_array().unwrap().iter().map(|k| k["kind"].as_str().unwrap().to_string()).collect();
+    let step = |i: usize| call_reply(&format!("c{i}"), "step", r#"{"action":"hold right 60"}"#);
+    let (base, seen) = mock((0..6).map(step).collect());
+    let out = play(&run, &g, &base, &["--stop-on", "nonsense"]);
+    assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains("no event kind"), "{kinds:?}");
+    assert!(seen.lock().unwrap().is_empty());
+    let args: Vec<&str> = kinds.iter().flat_map(|k| ["--stop-on", k.as_str()]).collect();
+    let out = play(&run, &g, &base, &args);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("stop: event"), "{stdout} {}", String::from_utf8_lossy(&out.stderr));
 }

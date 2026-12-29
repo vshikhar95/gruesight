@@ -64,8 +64,8 @@ CK = {"id": (str, 1), "run": (str, 1), "tick": (int, 1)}
 PLAYER = {"connector": (str, 0), "model": (str, 0), "provider": (str, 0), "base_url": (str, 0), "allow_paid": (bool, 0), "wall_secs": (int, 0)}
 # calls: what the launcher can do after a run, for a note method or a probe: "resume" (continue the player's session) and "ask" (a fresh question, no tools)
 CONNECTORS = {"claude-cli": {"calls": ("ask", "resume"), "transport": "mcp", "launcher": "players/claude-mcp/run-child.sh", "provider": "anthropic", "cost_basis": "reported"},
-              "codex-cli": {"transport": "mcp", "launcher": "players/codex/relay-child.sh", "provider": "openai", "cost_basis": "subscription"},
-              "tool-loop": {"transport": "tool_loop", "launcher": "players/tool-loop/run-child.sh"},
+              "codex-cli": {"calls": ("ask", "resume"), "transport": "mcp", "launcher": "players/codex/relay-child.sh", "provider": "openai", "cost_basis": "subscription"},
+              "tool-loop": {"calls": ("ask", "resume"), "transport": "tool_loop", "launcher": "players/tool-loop/run-child.sh"},
               "langchain": {"calls": ("ask", "resume"), "transport": "mcp", "launcher": "players/langchain/run-child.sh"}}
 # tool-loop providers v1: (key variable, cost basis). The others `playtrace play` knows report no cost (src/llm.rs), so no cap or ceiling could hold: a price table is a follow-up.
 TOOL_PROVIDERS = {"openrouter": ("OPENROUTER_API_KEY", "reported"), "local": (None, "local")}

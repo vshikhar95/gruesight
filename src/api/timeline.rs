@@ -7,7 +7,7 @@
 //! B1 reports `not_replayed` for every reconstructible group and `text: None`. B2 fills the same shapes:
 //! - one `Run::replay_with` pass over all observation ticks (`Group::observation_tick`), not one replay per group;
 //! - the observation text through `View::of_run`, with `strict` and `facts` parsed from the group's argv
-//!   (`--strict`, `--facts`), so the text is the one the agent saw; gated with `policy::gate` like any other text;
+//!   (`--strict`, `--facts`), so the text is the one the agent saw;
 //! - the observation cache, keyed by (inode, size, mtime_ns) of `inputs.jsonl` and `trace.jsonl` plus the core sha;
 //! - the replay semaphore (one replay at a time, `busy` otherwise);
 //! - `obs_sha256` of the observation, to tell `identical` from `differs` against the recorded `look`
@@ -24,12 +24,13 @@
 //!   only the first group lists it.
 //! - Model turns come from the database (`model_turns`, `turn_calls`) for every kind of player. A turn belongs to the step its first call
 //!   made (a planner's goal: to the step that began at its tick); the timeline's `other_turns` lists the rest (looks, closing words, the
-//!   note writer). Without stored turns the requests come from agent.jsonl, which has no text (`not_stored`). Reasoning is never stored.
+//!   note writer). Without stored turns the requests come from agent.jsonl, which has no text (`not_stored`). The reasoning a
+//!   provider returned comes from the player's `log.jsonl`, not the database.
 
 use super::Ctx;
 use super::envelope::{ApiError, Untrusted, UntrustedJson, limit, page, strip_paths};
-use super::ids::RunRef;
-use super::policy::{Author, Gated, Policy, REASONING, gate, gate_unrecorded, not_stored};
+use super::ids::{RunRef, numbered};
+use super::author::{Author, Authored, NO_REASONING, REASONING, authored, not_stored};
 use super::rules::{self, Feedback, Trace};
 use super::stored;
 use crate::protocol::{AgentEvent, AgentKind, CoreKind, EventKind, StandardKind, WallStamp, Window};
@@ -204,12 +205,30 @@ fn join_turns(s: &stored::StoredRun) -> (Vec<G>, Vec<usize>) {
 
 // ---------------------------------------------------------------- the run, read once
 
+/// The reasoning in the tool loop's logs, by turn. The k-th turn of a role is the k-th line of its log (`turns ingest` made it from that line);
+/// a log with another number of lines is not the one the turns came from, and gives nothing.
+fn returned_reasoning(run: &RunRef, turns: &[Turn]) -> Result<Vec<Option<Option<String>>>, ApiError> {
+    let mut out = vec![None; turns.len()];
+    for (role, log) in [("player", "play/log.jsonl"), ("note_writer", "cycle/note/log.jsonl"), ("probe", "cycle/probe/log.jsonl")] {
+        let of: Vec<usize> = (0..turns.len()).filter(|&i| turns[i].source == "tool_loop" && turns[i].role == role).collect();
+        let text = if of.is_empty() { None } else { run.read(log)? };
+        let lines: Vec<Value> = text.iter().flat_map(|t| numbered(t)).filter_map(|(_, l)| serde_json::from_str(l).ok()).filter(|l: &Value| l["event"].is_null()).collect();
+        if lines.len() == of.len() {
+            for (i, l) in of.into_iter().zip(lines) {
+                out[i] = l.get("reasoning").map(|r| r.as_str().map(str::to_owned));
+            }
+        }
+    }
+    Ok(out)
+}
+
 struct Built {
     run: RunRef,
     trace: Trace,
-    policy: Policy,
     agent: Vec<AgentEvent>,
     groups: Vec<G>,
+    /// Per stored turn: the reasoning its log line has (`Some(None)`: the provider returned none), or `None` when it was not recorded.
+    reasoning: Vec<Option<Option<String>>>,
     /// Stored turns that belong to no step.
     other_turns: Vec<usize>,
     models: Vec<String>,
@@ -231,6 +250,7 @@ impl Built {
             Some(Err(w)) => (None, Some(w)),
             None => (None, None),
         };
+        let reasoning = stored.as_ref().map_or(Ok(vec![]), |s| returned_reasoning(&run, &s.turns))?;
         let agent = rules::agent(&run)?;
         let (groups, other_turns) = match &stored {
             Some(s) => join_turns(s),
@@ -242,7 +262,6 @@ impl Built {
             models = by.into_iter().cloned().collect();
         }
         let b = Built {
-            policy: Policy::of(&run, &trace.header),
             models,
             human: rules::human(&run)?.is_some(),
             live: rules::live(&run),
@@ -251,6 +270,7 @@ impl Built {
             trace,
             agent,
             groups,
+            reasoning,
             other_turns,
             stored,
             store_warning,
@@ -277,11 +297,11 @@ impl Built {
         format!("{}#{i}", self.run.id())
     }
 
-    fn command(&self, ctx: &Ctx, g: &G) -> Gated {
+    fn command(&self, g: &G) -> Authored {
         let Some(text) = g.call.as_ref().and_then(|c| c.command.as_deref()).or(g.argv()) else {
             return not_stored(None, "no command recorded");
         };
-        self.gate_text(ctx, Some(g), strip_paths(text))
+        self.written(Some(g), strip_paths(text))
     }
 
     /// Who wrote the group's text (`None`: a look before any group).
@@ -293,15 +313,15 @@ impl Built {
         }
         let sub = g.and_then(G::argv).and_then(subcommand);
         let models: BTreeSet<&str> = g.into_iter().flat_map(|g| g.reqs.iter()).filter_map(|r| r.model.as_deref()).collect();
-        // The group's own model requests decide first, so a planted human.json can't lift a model's gate;
-        // several models in one group is unknown (fail closed for the operator).
+        // The group's own model requests decide first, so a planted human.json can't relabel a model's text;
+        // several models in one group is unknown.
         if let [m] = models.iter().copied().collect::<Vec<&str>>()[..] {
             Author::Model(m)
         } else if models.len() > 1 {
             Author::Unknown
         } else if self.human && self.models.is_empty() {
             // Human and harness labels only for runs with no model on record: a planted human.json, or a
-            // model-typed `playtrace session` argv, must not lift a model's gate.
+            // model-typed `playtrace session` argv, must not relabel a model's text.
             Author::Human
         } else if self.models.is_empty() && matches!(sub, Some("session" | "autoplay")) {
             Author::Harness
@@ -312,25 +332,25 @@ impl Built {
         }
     }
 
-    fn gate_text(&self, ctx: &Ctx, g: Option<&G>, text: String) -> Gated {
-        gate(ctx.role, self.author(g), &self.policy, text)
+    fn written(&self, g: Option<&G>, text: String) -> Authored {
+        authored(self.author(g), text)
     }
 
-    fn look(&self, ctx: &Ctx, g: Option<&G>, o: &stored::Obs) -> Look {
+    fn look(&self, g: Option<&G>, o: &stored::Obs) -> Look {
         // strip_paths: a game's text could carry a path; a lone `/` in it reads as one (ponytail: accepted).
-        let text = self.gate_text(ctx, g, strip_paths(&o.text));
+        let text = self.written(g, strip_paths(&o.text));
         Look { n: o.n, tick: o.tick, sha256: text.text.is_some().then(|| o.sha256.clone()), text }
     }
 
-    fn looks(&self, ctx: &Ctx, i: usize) -> Vec<Look> {
-        self.stored.iter().flat_map(|s| &s.looks[i]).map(|o| self.look(ctx, Some(&self.groups[i]), o)).collect()
+    fn looks(&self, i: usize) -> Vec<Look> {
+        self.stored.iter().flat_map(|s| &s.looks[i]).map(|o| self.look(Some(&self.groups[i]), o)).collect()
     }
 
-    fn start_looks(&self, ctx: &Ctx) -> Vec<Look> {
-        self.stored.iter().flat_map(|s| &s.start).map(|o| self.look(ctx, None, o)).collect()
+    fn start_looks(&self) -> Vec<Look> {
+        self.stored.iter().flat_map(|s| &s.start).map(|o| self.look(None, o)).collect()
     }
 
-    fn summary(&self, ctx: &Ctx, i: usize) -> GroupSummary {
+    fn summary(&self, i: usize) -> GroupSummary {
         let g = &self.groups[i];
         let (first, last) = (&g.lines[0], g.lines.last().expect("a group has a line"));
         GroupSummary {
@@ -340,7 +360,7 @@ impl Built {
             tick_to: g.to(),
             wall_start: first.wall_start.clone(),
             wall_end: last.wall_end.clone(),
-            command: self.command(ctx, g),
+            command: self.command(g),
             agent_session: first.agent_session.clone(),
             steps: g.lines.len(),
             model_requests: g.reqs.iter().map(ModelRequest::of).chain(g.turns.iter().filter(|(_, first)| *first).map(|&(i, _)| ModelRequest::of_turn(&self.turns()[i]))).collect(),
@@ -349,12 +369,12 @@ impl Built {
         }
     }
 
-    /// A stored turn, its texts gated by the policy of the model that wrote them.
-    fn turn(&self, ctx: &Ctx, i: usize) -> ModelTurn {
+    /// A stored turn, its texts with the model that wrote them.
+    fn turn(&self, i: usize) -> ModelTurn {
         let t = &self.turns()[i];
         let model = turn_model(t);
         let author = model.map_or(Author::Unknown, |m| Author::Model(m));
-        let show = |s: &str| gate(ctx.role, author, &self.policy, strip_paths(s));
+        let show = |s: &str| authored(author, strip_paths(s));
         let m = ModelRequest::of_turn(t);
         ModelTurn {
             n: Some(i as u64 + 1),
@@ -380,22 +400,26 @@ impl Built {
                 .map(|c| TurnCall {
                     tool: show(&c.tool), // a model can ask for a tool that does not exist: the name is its text too
                     args: c.args.as_ref().map(|a| show(&a.to_string())),
-                    // a step's result is the group's observation; what the game said to a look or a note is not the model's text, but is gated like it
+                    // a step's result is the group's observation; what the game said to a look or a note is not the model's text, but is labelled like it
                     result: c.result.as_deref().filter(|_| c.step.is_none()).map(show),
                     is_error: c.is_error,
                     step: c.step.map(|(s, _)| s),
                     step_link: c.step.map(|(_, l)| l.as_str().into()),
                 })
                 .collect(),
-            reasoning: not_stored(model.cloned(), REASONING),
+            reasoning: match &self.reasoning[i] {
+                Some(Some(r)) => show(r),
+                Some(None) => not_stored(model.cloned(), NO_REASONING),
+                None => not_stored(model.cloned(), REASONING),
+            },
         }
     }
 
-    fn observation(&self, ctx: &Ctx, i: usize) -> Observation {
+    fn observation(&self, i: usize) -> Observation {
         if let Some(s) = &self.stored {
             return match &s.obs[i] {
                 Some(o) => {
-                    let l = self.look(ctx, Some(&self.groups[i]), o);
+                    let l = self.look(Some(&self.groups[i]), o);
                     Observation { status: ObsStatus::Stored, text: Some(l.text), sha256: l.sha256 }
                 }
                 None => Observation { status: ObsStatus::NotReplayed, text: None, sha256: None },
@@ -413,8 +437,8 @@ impl Built {
 
     /// Every group's observation. File-only `act` groups are rebuilt by ONE replay of the run that perceives at
     /// every group's end tick (hux §2.4); a replay error marks them all `replay_failed`, with no partial text.
-    fn replayed(&self, ctx: &Ctx) -> (Vec<Observation>, Option<String>) {
-        let mut obs: Vec<Observation> = (0..self.groups.len()).map(|i| self.observation(ctx, i)).collect();
+    fn replayed(&self) -> (Vec<Observation>, Option<String>) {
+        let mut obs: Vec<Observation> = (0..self.groups.len()).map(|i| self.observation(i)).collect();
         let todo: Vec<usize> = (0..obs.len()).filter(|&i| obs[i].status == ObsStatus::NotReplayed && self.stored.is_none()).collect();
         if todo.is_empty() {
             return (obs, None);
@@ -423,7 +447,7 @@ impl Built {
             Ok(texts) => {
                 for (&i, t) in todo.iter().zip(texts) {
                     let t = strip_paths(&t);
-                    let text = self.gate_text(ctx, Some(&self.groups[i]), t.clone());
+                    let text = self.written(Some(&self.groups[i]), t.clone());
                     obs[i] = Observation { status: ObsStatus::Reconstructed, sha256: text.text.is_some().then(|| crate::notebook::sha_hex(t.as_bytes())), text: Some(text) };
                 }
                 (obs, None)
@@ -515,7 +539,7 @@ pub struct GroupSummary {
     pub tick_to: u64,
     pub wall_start: String,
     pub wall_end: String,
-    pub command: Gated,
+    pub command: Authored,
     pub agent_session: Option<String>,
     /// Wall lines in the group.
     pub steps: usize,
@@ -546,7 +570,7 @@ pub enum ObsStatus {
 pub struct Observation {
     pub status: ObsStatus,
     /// `None` unless `stored` (from the database) or `reconstructed` (by `run_page`'s replay).
-    pub text: Option<Gated>,
+    pub text: Option<Authored>,
     /// `stored`: the database's `observations.sha256`; `reconstructed`: sha256 of the text shown. `None` when the text is hidden.
     pub sha256: Option<String>,
 }
@@ -557,7 +581,7 @@ pub struct Look {
     /// `observations.n`: the order of everything the player saw.
     pub n: u64,
     pub tick: u64,
-    pub text: Gated,
+    pub text: Authored,
     /// Only when the text is shown (a hidden look's hash would still identify it).
     pub sha256: Option<String>,
 }
@@ -657,23 +681,23 @@ fn marks(trace: &Trace, fb: &[Feedback]) -> Vec<Mark> {
 pub fn timeline(ctx: &Ctx, req: TimelineReq) -> Result<Timeline, ApiError> {
     let n = limit(req.limit, PAGE, MAX_PAGE)?;
     let b = Built::of(ctx, &req.run)?;
-    let fb = rules::feedback(&b.run, ctx.role)?;
+    let fb = rules::feedback(&b.run)?;
     let all: Vec<usize> = (0..b.groups.len()).collect();
     let (idx, next_cursor) = page(all, req.cursor.as_deref(), n, |i| json!(i))?;
-    Ok(timeline_of(ctx, &b, &fb, idx, next_cursor))
+    Ok(timeline_of(&b, &fb, idx, next_cursor))
 }
 
-fn timeline_of(ctx: &Ctx, b: &Built, fb: &[Feedback], idx: Vec<usize>, next_cursor: Option<String>) -> Timeline {
+fn timeline_of(b: &Built, fb: &[Feedback], idx: Vec<usize>, next_cursor: Option<String>) -> Timeline {
     Timeline {
         run: b.run.id(),
         end_tick: b.end_tick,
         fork_tick: rules::fork_tick(&b.trace.header),
         marks: marks(&b.trace, fb),
-        groups: idx.into_iter().map(|i| b.summary(ctx, i)).collect(),
+        groups: idx.into_iter().map(|i| b.summary(i)).collect(),
         unattributed: b.unattributed(),
         next_cursor,
-        other_turns: b.other_turns.iter().map(|&i| b.turn(ctx, i)).collect(),
-        start_looks: b.start_looks(ctx),
+        other_turns: b.other_turns.iter().map(|&i| b.turn(i)).collect(),
+        start_looks: b.start_looks(),
         store_warning: b.store_warning.clone(),
     }
 }
@@ -689,10 +713,10 @@ pub(crate) struct RunPage {
 
 pub(crate) fn run_page(ctx: &Ctx, run: &str) -> Result<RunPage, ApiError> {
     let b = Built::of(ctx, run)?;
-    let fb = rules::feedback(&b.run, ctx.role)?;
-    let (obs, replay_error) = b.replayed(ctx);
-    let groups = obs.into_iter().enumerate().map(|(i, o)| build_group(ctx, &b, i, o, &fb)).collect::<Result<Vec<_>, _>>()?;
-    let timeline = timeline_of(ctx, &b, &fb, (0..b.groups.len()).collect(), None);
+    let fb = rules::feedback(&b.run)?;
+    let (obs, replay_error) = b.replayed();
+    let groups = obs.into_iter().enumerate().map(|(i, o)| build_group(&b, i, o, &fb)).collect::<Result<Vec<_>, _>>()?;
+    let timeline = timeline_of(&b, &fb, (0..b.groups.len()).collect(), None);
     Ok(RunPage { timeline, groups, replay_error })
 }
 
@@ -719,7 +743,7 @@ pub struct Observations {
 
 pub fn observations(ctx: &Ctx, req: ObservationsReq) -> Result<Observations, ApiError> {
     let b = Built::of(ctx, &req.run)?;
-    let observations = (0..b.groups.len()).map(|i| ObservationRow { group: b.id(i), observation_tick: b.groups[i].to(), observation: b.observation(ctx, i) }).collect();
+    let observations = (0..b.groups.len()).map(|i| ObservationRow { group: b.id(i), observation_tick: b.groups[i].to(), observation: b.observation(i) }).collect();
     Ok(Observations { run: b.run.id(), observations })
 }
 
@@ -736,7 +760,7 @@ pub struct GroupReq {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct NoteShown {
     pub id: String,
-    pub fact: Gated,
+    pub fact: Authored,
     pub created: String,
     /// The reader's status tag as of now, e.g. `[unchecked]`.
     pub status_now: String,
@@ -767,11 +791,11 @@ pub struct CheckFinding {
 /// One tool call of a model turn.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TurnCall {
-    pub tool: Gated,
+    pub tool: Authored,
     /// `None` when the player's own record has no arguments.
-    pub args: Option<Gated>,
+    pub args: Option<Authored>,
     /// What the tool answered, for a call that made no step (a step's answer is its group's observation).
-    pub result: Option<Gated>,
+    pub result: Option<Authored>,
     pub is_error: Option<bool>,
     /// The step (`steps.seq`) this call made.
     pub step: Option<u64>,
@@ -796,10 +820,11 @@ pub struct ModelTurn {
     pub latency_ms: Option<u64>,
     pub finish_reason: Option<String>,
     /// What the model said, or why there is no text.
-    pub text: Gated,
+    pub text: Authored,
     /// Every tool call of this turn, in order (one turn can make several).
     pub calls: Vec<TurnCall>,
-    pub reasoning: Gated,
+    /// The reasoning the provider returned as text, or why there is none.
+    pub reasoning: Authored,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -844,7 +869,7 @@ fn flag_value<'a>(argv: &'a str, flag: &str) -> Option<&'a str> {
 
 /// The notes the group's reader saw: entries created at or before the group started that the run's reader
 /// allows. Never opens a notebook outside the game's runs dir.
-fn notes(ctx: &Ctx, b: &Built, g: &G) -> (Vec<NoteShown>, String) {
+fn notes(b: &Built, g: &G) -> (Vec<NoteShown>, String) {
     let argv = g.argv().unwrap_or("");
     let s = RunSettings::of(&b.trace.header);
     let on = if s.fresh { s.read } else { matches!(flag_value(argv, "--notes"), Some("planner" | "both")) };
@@ -875,7 +900,7 @@ fn notes(ctx: &Ctx, b: &Built, g: &G) -> (Vec<NoteShown>, String) {
             };
             NoteShown {
                 id: e.id.clone(),
-                fact: gate_unrecorded(ctx.role, author, e.fact.clone()),
+                fact: authored(author, e.fact.clone()),
                 created: e.created.clone(),
                 status_now: reader.status(e).tag().into_string(),
                 author_model: e.model.clone(),
@@ -942,14 +967,14 @@ pub fn group(ctx: &Ctx, req: GroupReq) -> Result<Group, ApiError> {
     if n >= b.groups.len() {
         return Err(ApiError::not_found(format!("no group {} ({} groups)", req.group, b.groups.len()), format!("list them with run.timeline {{\"run\": \"{}\"}}", b.run.id())));
     }
-    let fb = rules::feedback(&b.run, ctx.role)?;
-    build_group(ctx, &b, n, b.observation(ctx, n), &fb)
+    let fb = rules::feedback(&b.run)?;
+    build_group(&b, n, b.observation(n), &fb)
 }
 
-fn build_group(ctx: &Ctx, b: &Built, n: usize, observation: Observation, fb: &[Feedback]) -> Result<Group, ApiError> {
+fn build_group(b: &Built, n: usize, observation: Observation, fb: &[Feedback]) -> Result<Group, ApiError> {
     let g = &b.groups[n];
     let last = n + 1 == b.groups.len();
-    let (notes_shown, notes_source) = notes(ctx, b, g);
+    let (notes_shown, notes_source) = notes(b, g);
     let events = rules::own_events(&b.trace.header, &b.trace.events)
         .iter()
         .filter(|e| b.in_range(n, e.tick))
@@ -971,8 +996,8 @@ fn build_group(ctx: &Ctx, b: &Built, n: usize, observation: Observation, fb: &[F
                 .iter()
                 .filter(|a| a.kind == AgentKind::ToolCall && a.request_id.is_some() && a.request_id == r.request_id)
                 .map(|a| TurnCall {
-                    tool: gate(ctx.role, author, &b.policy, a.tool_name.clone().unwrap_or_else(|| "unknown".into())),
-                    args: a.command.as_deref().map(|c| gate(ctx.role, author, &b.policy, strip_paths(c))),
+                    tool: authored(author, a.tool_name.clone().unwrap_or_else(|| "unknown".into())),
+                    args: a.command.as_deref().map(|c| authored(author, strip_paths(c))),
                     result: None,
                     is_error: a.success.map(|s| !s),
                     step: None,
@@ -997,14 +1022,14 @@ fn build_group(ctx: &Ctx, b: &Built, n: usize, observation: Observation, fb: &[F
                 reasoning: not_stored(m.model, REASONING),
             }
         })
-        .chain(g.turns.iter().map(|&(i, _)| b.turn(ctx, i)))
+        .chain(g.turns.iter().map(|&(i, _)| b.turn(i)))
         .collect();
     let feedback = fb.iter().filter(|f| f.tick.and_then(|t| b.feedback_group(t)) == Some(n)).cloned().collect();
     Ok(Group {
         run: b.run.id(),
-        summary: b.summary(ctx, n),
+        summary: b.summary(n),
         observation,
-        looks: b.looks(ctx, n),
+        looks: b.looks(n),
         notes_shown,
         notes_source,
         events,
@@ -1132,11 +1157,10 @@ mod tests {
         assert!(groups.iter().all(|g| g["steps"] == 1 && g["reconstructible"] == true && g["model_requests"].as_array().unwrap().is_empty()));
         assert_eq!((groups[7]["tick_from"].as_u64(), groups[7]["tick_to"].as_u64(), t["end_tick"].as_u64()), (Some(30), Some(33), Some(33)));
         assert_eq!(marks_of(&t, "place")[0]["label"], "Level 1, room 1");
-        // No author on record: the owner reads the command, labelled; the operator does not.
+        // No author on record: the command is shown, labelled.
         assert_eq!(groups[0]["command"]["author_unknown"], true);
         assert_eq!(groups[0]["command"]["text"], "…/playtrace act …/20261125T045824Z-s0 step 12");
-        let op = tl(Role::Operator, ACT);
-        assert!(op["groups"][0]["command"]["text"].is_null());
+        assert_eq!(tl(Role::Operator, ACT)["groups"], t["groups"]);
     }
 
     #[test]
@@ -1366,11 +1390,24 @@ mod tests {
         assert_eq!(g[2]["model_turns"][1]["text"]["hidden_reason"], "not captured by this player");
         let step = &g[0]["model_turns"][0]["calls"][1];
         assert_eq!((step["step"].as_u64(), step["step_link"].as_str(), &step["result"]), (Some(2), Some("tool_use_id"), &Value::Null));
-        // every text of a turn goes through the policy gate: an operator does not see what an unknown model wrote
-        replace(&mut db, &id, &[Turn { model_reported: None, ..turn(Some("SECRET"), vec![Call { tool: "SECRET".into(), ..call("SECRET", None) }]) }]).unwrap();
+        // the reasoning is in the player's log, one line per turn; a log that does not match the turns gives none
+        let tool_loop = |reply: &str| Turn { source: "tool_loop".into(), ..turn(Some(reply), vec![]) };
+        replace(&mut db, &id, &[tool_loop("a"), tool_loop("b"), tool_loop("c"), turn(Some("d"), vec![])]).unwrap();
+        let play = ctx.roots.run("tl-turns/r1").unwrap().dir.join("play");
+        std::fs::create_dir_all(&play).unwrap();
+        let shown = |log: &str| {
+            std::fs::write(play.join("log.jsonl"), log).unwrap();
+            page(&ctx).0["other_turns"].as_array().unwrap().iter().map(|t| t["reasoning"]["text"].as_str().or(t["reasoning"]["hidden_reason"].as_str()).unwrap().to_string()).collect::<Vec<_>>()
+        };
+        let log = "{\"event\":\"model_skipped\"}\n{\"turn\":1,\"reasoning\":\"I THINK\"}\n{\"turn\":2,\"reasoning\":null}\n{\"turn\":3}\n";
+        assert_eq!(shown(log), ["I THINK", NO_REASONING, REASONING, REASONING]);
+        assert_eq!(shown("{\"turn\":1,\"reasoning\":\"I THINK\"}\n"), [REASONING; 4]);
+        // a turn whose model is not on record is shown to the operator too, labelled
+        replace(&mut db, &id, &[Turn { model_reported: None, ..turn(Some("WORDS"), vec![Call { tool: "TOOL".into(), ..call("ARGS", None) }]) }]).unwrap();
         ctx.role = Role::Operator;
         let (t, _) = page(&ctx);
-        assert!(t["other_turns"][0]["calls"][0]["args"]["text"].is_null() && !t.to_string().contains("SECRET"), "{t}");
+        let c = &t["other_turns"][0]["calls"][0];
+        assert_eq!((&c["tool"], &c["result"]), (&json!({"text": "TOOL", "author_unknown": true}), &json!({"text": "answer to ARGS", "author_unknown": true})));
     }
 
     #[test]
@@ -1401,7 +1438,7 @@ mod tests {
     }
 
     #[test]
-    fn typed_actions_are_never_argv_and_hidden_text_has_no_hash() {
+    fn typed_actions_are_never_argv() {
         use super::super::tests::{Ev, stored_run};
         // An action that reads like a harness command must not become a `harness` author or a reconstructible group.
         let (ctx, _db) = stored_run("tl-typed", &[Ev::Step("/x/playtrace session /y --mode blind", 4, "obs")]);
@@ -1409,13 +1446,13 @@ mod tests {
         let s = &page.timeline.groups[0];
         assert_eq!(s.command.author.as_deref(), Some("claude-haiku-5-5"));
         assert!(!s.reconstructible);
-        // No model on record: unknown author, hidden from the operator, and then no hash either.
+        // No model on record: unknown author.
         let run = ctx.roots.run("tl-typed/r1").unwrap();
         std::fs::remove_file(run.dir.join("cycle/claude.json")).unwrap();
         let op = Ctx { role: Role::Operator, roots: ctx.roots.clone() };
         let page = run_page(&op, "tl-typed/r1").unwrap();
         let o = &page.groups[0].observation;
-        assert!(page.timeline.groups[0].command.author_unknown && o.text.as_ref().unwrap().text.is_none() && o.sha256.is_none());
+        assert!(page.timeline.groups[0].command.author_unknown && o.text.as_ref().unwrap().author_unknown && o.sha256.is_some());
     }
 
     #[test]

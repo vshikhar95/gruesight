@@ -151,7 +151,7 @@ fn precedence_is_flag_over_config_over_preset_over_default_and_the_config_is_has
     let h3 = header(&run_of(&ok(&["new", g.to_str().unwrap(), "--start", "level1", "--config", m.to_str().unwrap(), "--mode", "blind"])));
     assert_eq!((&h3["mode"], &h3["overrides"]), (&json!("blind"), &json!([{"field": "mode", "config": "assisted", "flag": "blind"}])));
     // unknown keys, the reserved lexicon and a disagreeing duplicate are errors
-    for (name, text, want) in [("bad.toml", "bogus = 1\n", "unknown field"), ("lex.toml", "[lexicon]\nfile = \"missing.toml\"\n", "lexicon"), ("dup.toml", "[memory]\nshown = 3\n[limits]\nnotes_shown = 4\n", "disagree")] {
+    for (name, text, want) in [("bad.toml", "bogus = 1\n", "unknown field"), ("lex.toml", "[lexicon]\nfile = \"missing.toml\"\n", "lexicon"), ("shown.toml", "[limits]\nnotes_shown = 4\n", "use memory.shown"), ("flights.toml", "[limits]\nexperience_window_flights = 6\n", "never had an effect")] {
         let p = write(&c, name, text);
         let e = err(&["new", g.to_str().unwrap(), "--config", p.to_str().unwrap()]);
         assert!(e.contains(want), "{name}: {e}");
@@ -267,8 +267,6 @@ fn new_settings_reject_nonsense_combinations_that_v1_accepts() {
     // the same flags without any new setting are v1 and stay accepted
     ok(&["new", gd, "--strict", "--facts", "told"]);
     ok(&["new", gd, "--facts", "none", "--told-file", told.to_str().unwrap()]);
-    // the new flags are marked in the help
-    assert!(ok(&["new", "--help"]).contains("[experimental]"));
 }
 
 #[test]

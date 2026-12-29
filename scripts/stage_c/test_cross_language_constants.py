@@ -157,7 +157,8 @@ def test_the_store_table_keys_the_relay_writes_are_the_binarys(tmp_path):
     relay_lib.run(["runconfig", str(m), "1", str(cfg), str(out)])
     import tomllib
     written = set(tomllib.loads(out.read_text())["store"])
-    assert written == rust_keys, "every [store] key the binary has, the relay writes for a manifest that sets them all (and no other)"
+    not_in_manifests = {"sees"}  # what the player sees: only a run played with `playtrace play --run` can set it, and only the built-in player can show pictures
+    assert written == rust_keys - not_in_manifests, "every other [store] key the binary has, the relay writes for a manifest that sets them all (and no other)"
     assert written == set(experiment.RUN_SETTINGS) | {"step_budget", "transport"}
     assert tomllib.loads(out.read_text())["store"]["transport"] in sql_set("transport")
 

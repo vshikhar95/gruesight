@@ -4,7 +4,6 @@
 use super::Ctx;
 use super::envelope::{ApiError, Untrusted, limit, page, strip_paths};
 use super::ids::{self, RunRef, lines};
-use super::policy::{Policy, PolicyInfo};
 use super::rules::{self, CostSrc, Human, Replay};
 use crate::protocol::{CoreStamp, Header, MemorySettings, Mode, ParentRef, Screen, SettingOverride, Who};
 use crate::settings::{CONFIG_COPY, RunSettings, parse_config};
@@ -71,7 +70,7 @@ fn derive(run: &RunRef) -> Result<Built, ApiError> {
         requests_without_cost: agent.iter().filter(|a| a.kind == crate::protocol::AgentKind::ModelRequest && a.cost_usd.is_none()).count() as u64,
         checks_failed: rules::checks_failed(run)?,
         live: rules::live(run),
-        feedback_count: rules::feedback(run, super::Role::Owner)?.len(),
+        feedback_count: rules::feedback(run)?.len(),
     };
     Ok(Built { header: t.header, stats, replay: rules::replay(run, end_tick)?, human: rules::human(run)? })
 }
@@ -326,7 +325,6 @@ pub struct Show {
     pub config_sha256: Option<String>,
     /// Spec gap: no manifest is written yet.
     pub manifest_sha256: Option<String>,
-    pub policy: PolicyInfo,
     /// Spec gap: the header has no lexicon field yet (core step 8).
     pub lexicon_sha256: Option<String>,
     pub build: Option<BuildView>,
@@ -489,7 +487,6 @@ pub fn show(ctx: &Ctx, req: ShowReq) -> Result<Show, ApiError> {
         legacy,
         config_sha256: h.config.as_ref().map(|c| c.sha256.clone()),
         manifest_sha256: None,
-        policy: Policy::of(&run, h).info(),
         lexicon_sha256: None,
         build: build_view(h),
         core: h.core.clone(),
@@ -689,7 +686,6 @@ mod tests {
         assert!(!d["header"].to_string().contains("luajit"));
         assert_eq!(d["header"]["parent"], json!({"run": "probe-ckB", "tick": 1885}));
         assert_eq!(d["header"]["settings"], json!({}));
-        assert_eq!(d["policy"]["source"], "default");
         assert_eq!((d["config_sha256"].clone(), d["manifest_sha256"].clone(), d["lexicon_sha256"].clone()), (Value::Null, Value::Null, Value::Null));
         assert_eq!(d["replay"]["hashes_verified"], 152);
         assert_eq!(d["human"], Value::Null);
@@ -762,7 +758,6 @@ mod tests {
         assert_eq!(nb["value"], "…/nb.jsonl");
         assert_eq!(d["header"]["memory"]["notebook"], "…/nb.jsonl");
         assert_eq!(d["config_sha256"], sha);
-        assert_eq!(d["policy"]["source"], "default");
         assert_eq!(d["overrides"], json!([{"field": "memory.write", "config": "off", "flag": "free"}]));
         no_paths(&d);
         let _ = std::fs::remove_dir_all(&root);

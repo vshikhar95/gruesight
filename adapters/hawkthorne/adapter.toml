@@ -5,3 +5,8 @@ tree = "be92b3cd342771e50d120e9ccc8a87c24f0cde04"
 
 [sdk]
 "lua/playtrace/canonical.lua" = "playtrace/canonical.lua"
+
+[needs]   # on the machine that builds and plays it; `playtrace doctor` checks this
+programs = ["luajit", "python3"]
+brew = "luajit python3"
+apt = "luajit python3"

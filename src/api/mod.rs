@@ -9,7 +9,7 @@ pub(crate) mod ids;
 // ponytail: not called until `playtrace api` / serve / the operator MCP role land (B5/B7); the role matrix and schemas are tested.
 #[allow(dead_code)]
 mod notebook;
-mod policy;
+mod author;
 mod rules;
 pub(crate) mod runs;
 pub(crate) mod sealed;

@@ -163,6 +163,7 @@ pub fn print_timeouts(run: &std::path::Path, json: bool) -> Result<()> {
 pub fn serve(bin: PathBuf, a: McpArgs) -> Result<()> {
     let prompt = a.prompt_json.as_ref().map(|f| serde_json::from_slice::<serde_json::Value>(&std::fs::read(f).with_context(|| format!("prompt {}", f.display()))?).context("--prompt-json is not JSON")).transpose()?;
     let meta = Meta { run: a.bind.run.canonicalize().with_context(|| format!("run {}", a.bind.run.display()))?, role: a.bind.role.clone(), model: a.client_model, flags: a.client_flags, prompt };
+    anyhow::ensure!(!crate::settings::play_settings(&a.bind.run)?.picture, "this run shows the player pictures (`[store] sees`), and only `playtrace play` can send them");
     let p = Pinned::new(bin, a.bind)?;
     let rt = runtime()?;
     rt.block_on(async {

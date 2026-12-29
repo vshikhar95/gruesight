@@ -74,6 +74,40 @@
     "looks"
   ],
   "$defs": {
+    "Authored": {
+      "description": "A string with its author: either the text, or why there is none.",
+      "type": "object",
+      "properties": {
+        "author": {
+          "description": "The model, `human`, `harness`, or absent when unknown.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "author_unknown": {
+          "description": "True when the author is not recorded; the owner's viewer labels it \"author unknown\".",
+          "type": "boolean"
+        },
+        "hidden_reason": {
+          "description": "Why there is no text.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Untrusted"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
     "CheckFinding": {
       "type": "object",
       "properties": {
@@ -221,10 +255,10 @@
           ]
         },
         "structured": {
-          "description": "Advisory LLM structuring (its JSON as text), gated by the structurer `model`'s data policy: it is\nmodel output, unlike `raw`.",
+          "description": "Advisory LLM structuring (its JSON as text), with the structurer `model` as its author: it is model output, unlike `raw`.",
           "anyOf": [
             {
-              "$ref": "#/$defs/Gated"
+              "$ref": "#/$defs/Authored"
             },
             {
               "type": "null"
@@ -271,39 +305,6 @@
         "path"
       ]
     },
-    "Gated": {
-      "description": "A model-written string after the gate: either the text, or why it is hidden.",
-      "type": "object",
-      "properties": {
-        "author": {
-          "description": "The model, `human`, or absent when unknown.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "author_unknown": {
-          "description": "True when the author is not recorded; the owner's viewer labels it \"author unknown\".",
-          "type": "boolean"
-        },
-        "hidden_reason": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "text": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Untrusted"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      }
-    },
     "GroupSummary": {
       "type": "object",
       "properties": {
@@ -314,7 +315,7 @@
           ]
         },
         "command": {
-          "$ref": "#/$defs/Gated"
+          "$ref": "#/$defs/Authored"
         },
         "group": {
           "description": "`game/run#N`, N the 0-based index in the timeline's groups.",
@@ -397,7 +398,7 @@
           ]
         },
         "text": {
-          "$ref": "#/$defs/Gated"
+          "$ref": "#/$defs/Authored"
         },
         "tick": {
           "type": "integer",
@@ -522,7 +523,8 @@
           "minimum": 0
         },
         "reasoning": {
-          "$ref": "#/$defs/Gated"
+          "description": "The reasoning the provider returned as text, or why there is none.",
+          "$ref": "#/$defs/Authored"
         },
         "request_id": {
           "type": [
@@ -546,7 +548,7 @@
         },
         "text": {
           "description": "What the model said, or why there is no text.",
-          "$ref": "#/$defs/Gated"
+          "$ref": "#/$defs/Authored"
         },
         "wall": {
           "type": [
@@ -574,7 +576,7 @@
           "type": "string"
         },
         "fact": {
-          "$ref": "#/$defs/Gated"
+          "$ref": "#/$defs/Authored"
         },
         "id": {
           "type": "string"
@@ -644,7 +646,7 @@
           "description": "`None` unless `stored` (from the database) or `reconstructed` (by `run_page`'s replay).",
           "anyOf": [
             {
-              "$ref": "#/$defs/Gated"
+              "$ref": "#/$defs/Authored"
             },
             {
               "type": "null"
@@ -664,7 +666,7 @@
           "description": "`None` when the player's own record has no arguments.",
           "anyOf": [
             {
-              "$ref": "#/$defs/Gated"
+              "$ref": "#/$defs/Authored"
             },
             {
               "type": "null"
@@ -681,7 +683,7 @@
           "description": "What the tool answered, for a call that made no step (a step's answer is its group's observation).",
           "anyOf": [
             {
-              "$ref": "#/$defs/Gated"
+              "$ref": "#/$defs/Authored"
             },
             {
               "type": "null"
@@ -705,7 +707,7 @@
           ]
         },
         "tool": {
-          "$ref": "#/$defs/Gated"
+          "$ref": "#/$defs/Authored"
         }
       },
       "required": [

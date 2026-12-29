@@ -5,3 +5,10 @@ tree = "f2f87ad2cc53e3f0501331b23b322933a8d0d3bb"
 
 [sdk]
 "c/playtrace.h" = "playtrace/playtrace.h"
+
+[needs]   # on the machine that builds and plays it; `playtrace doctor` checks this
+programs = ["cmake", "c++", "pkg-config"]
+libraries = ["sdl2", "SDL2_image", "SDL2_mixer", "libpng"]
+brew = "cmake pkg-config sdl2 sdl2_image sdl2_mixer libpng jpeg"
+apt = "build-essential cmake pkg-config libsdl2-dev libsdl2-image-dev libsdl2-mixer-dev libpng-dev libjpeg-dev"
+data = { env = "NXENGINE_DATA", default = "~/.local/share/nxengine-data", file = "data/stage.dat" }

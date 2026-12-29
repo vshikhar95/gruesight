@@ -1,5 +1,5 @@
 //! Run settings (docs/run-settings-and-memory-0.md 1): the header fields, the one reader of them
-//! (`RunSettings::of`), presets, the run config file and per-call overrides. Experimental and additive:
+//! (`RunSettings::of`), presets, the run config file and per-call overrides. Additive:
 //! a run without any of the new header fields behaves exactly as before.
 
 use crate::facts::{Facts, View};
@@ -299,38 +299,38 @@ pub fn line(h: &Header) -> String {
 
 // ---------------------------------------------------------------- flags
 
-/// The run-settings flags of `new`, `session`, `autoplay` and `fork` (all experimental).
+/// The run-settings flags of `new`, `session`, `autoplay` and `fork`.
 #[derive(clap::Args, Clone, Default)]
 pub struct Flags {
-    /// [experimental] Start from a built-in preset: play, read, learn, learn-free, told, assisted. Flags and
+    /// Start from a built-in preset: play, read, learn, learn-free, told, assisted. Flags and
     /// the config file override it.
     #[arg(long, value_name = "NAME")]
     pub preset: Option<String>,
-    /// [experimental] Read the notebook (the NOTES block): `on` or `off`.
+    /// Read the notebook (the NOTES block): `on` or `off`.
     #[arg(long, value_enum)]
     pub memory: Option<OnOff>,
-    /// [experimental] Who may write notes: off, free, reflect-self, reflect-writer.
+    /// Who may write notes: off, free, reflect-self, reflect-writer.
     #[arg(long, value_enum)]
     pub memory_write: Option<MemWrite>,
-    /// [experimental] EXPERIENCE flights shown: the whole `run`, or only this `fork`'s own.
+    /// EXPERIENCE flights shown: the whole `run`, or only this `fork`'s own.
     #[arg(id = "experience_window", long = "experience-window", value_enum, value_name = "WINDOW")]
     pub window: Option<Window>,
-    /// [experimental] NOTES shows at most N entries (default 5).
+    /// NOTES shows at most N entries (default 5).
     #[arg(long, value_name = "N")]
     pub notes_shown: Option<usize>,
-    /// [experimental] Show only notes with this `source=NAME` and/or `model=ID` (comma-separated).
+    /// Show only notes with this `source=NAME` and/or `model=ID` (comma-separated).
     #[arg(long, value_name = "KEY=VALUE,..")]
     pub notes_from: Option<String>,
-    /// [experimental] Label: the model playing this run.
+    /// Label: the model playing this run.
     #[arg(long, value_name = "ID")]
     pub player_model: Option<String>,
-    /// [experimental] Label: the model writing notes (reflect-writer).
+    /// Label: the model writing notes (reflect-writer).
     #[arg(long, value_name = "ID")]
     pub writer_model: Option<String>,
-    /// [experimental] Run config file (TOML); flags override it, it overrides the preset. Copied into the run.
+    /// Run config file (TOML); flags override it, it overrides the preset. Copied into the run.
     #[arg(long, value_name = "FILE")]
     pub config: Option<PathBuf>,
-    /// [experimental] Disguise: a lexicon file (word map) applied to everything the player is shown. Confined
+    /// Disguise: a lexicon file (word map) applied to everything the player is shown. Confined
     /// under the runs dir like the notebook; copied into the run as `private/lexicon.toml`.
     #[arg(long, value_name = "FILE")]
     pub lexicon: Option<PathBuf>,
@@ -473,6 +473,10 @@ pub struct StoreCfg {
     /// message with its tool results), at least 1. Default absent: the whole history. The transcript keeps everything.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub history_steps: Option<u64>,
+    /// What the player sees of the game: `text` (default: the adapter's own words) or `picture` (`playtrace play` only: the game's own
+    /// screen, drawn by the `[renderer] frames` command, in place of the words; ticks, events and errors stay text).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sees: Option<String>,
 }
 
 /// Default for `[store] max_resumes`.
@@ -513,6 +517,11 @@ impl StoreCfg {
         {
             bail!("{what}: store.told_placement must be help, system or every_turn, not {t:?}");
         }
+        if let Some(t) = &self.sees
+            && !["text", "picture"].contains(&t.as_str())
+        {
+            bail!("{what}: store.sees must be text or picture, not {t:?}");
+        }
         if let Some(t) = &self.transport
             && !["mcp", "cli", "tool_loop", "none"].contains(&t.as_str())
         {
@@ -537,6 +546,7 @@ impl StoreCfg {
             told_placement: other.told_placement.clone().or_else(|| self.told_placement.clone()),
             why: other.why.or(self.why),
             history_steps: other.history_steps.or(self.history_steps),
+            sees: other.sees.clone().or_else(|| self.sees.clone()),
         }
     }
 }
@@ -574,8 +584,9 @@ pub struct MemoryCfg {
     pub filter: Option<NoteFilter>,
 }
 
-/// Values that are hard-coded today. Parsed and recorded (they are part of the hashed config); only
-/// `notes_shown` is wired so far.
+/// `[limits]`: `recap_last_turns`, how many acts a bare `recap --last-turns` prints (default 10).
+/// The other two are no longer settings (`load_config` refuses them): `experience_window_flights` was never connected, and
+/// `notes_shown` repeated `memory.shown`. They are still read, so that an older run's config parses and gives the hash its header records.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Limits {
@@ -584,7 +595,9 @@ pub struct Limits {
     pub experience_window_flights: Option<u32>,
 }
 
-/// What a model's visible output may be used for (1.8). Closed models default to no training.
+/// What `[data_policy]` says of a model: may its play be exported as training data (`train`, off unless it says so; `check_train`)?
+/// Until 2026-12-29 the table could also forbid showing (`view`) or keeping (`store`) a model's visible output. The two are still
+/// read, so that an older run's config parses and gives the hash its header records, and nothing uses them.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DataPolicy {
@@ -616,11 +629,6 @@ pub fn config_sha(cfg: &RunConfig) -> Result<String> {
 pub fn parse_config(raw: &[u8], what: &str) -> Result<RunConfig> {
     let text = std::str::from_utf8(raw).with_context(|| format!("{what} is not UTF-8"))?;
     let cfg: RunConfig = toml::from_str(text).with_context(|| format!("parsing {what}"))?;
-    if let (Some(a), Some(b)) = (cfg.memory.as_ref().and_then(|m| m.shown), cfg.limits.as_ref().and_then(|l| l.notes_shown))
-        && a != b
-    {
-        bail!("{what}: memory.shown = {a} and limits.notes_shown = {b} disagree; set one");
-    }
     if let Some(st) = &cfg.store {
         st.check(what)?;
     }
@@ -634,6 +642,17 @@ pub fn parse_config(raw: &[u8], what: &str) -> Result<RunConfig> {
 pub fn load_config(path: &Path) -> Result<LoadedConfig> {
     let raw = std::fs::read(path).with_context(|| format!("reading --config {}", path.display()))?;
     let cfg = parse_config(&raw, &path.display().to_string())?;
+    if cfg.data_policy.values().any(|p| !p.view || !p.store) {
+        eprintln!("note: {}: [data_policy] `view` and `store` are no longer settings: the run keeps and shows what the model writes", path.display());
+    }
+    if let Some(l) = &cfg.limits {
+        if l.experience_window_flights.is_some() {
+            bail!("{}: limits.experience_window_flights is not a setting (it never had an effect); remove it", path.display());
+        }
+        if l.notes_shown.is_some() {
+            bail!("{}: limits.notes_shown is not a setting any more; use memory.shown", path.display());
+        }
+    }
     let sha256 = config_sha(&cfg)?;
     let abs = std::path::absolute(path)?;
     Ok(LoadedConfig { cfg, raw, sha256, dir: abs.parent().map(Path::to_path_buf).unwrap_or_default(), name: path.file_name().map_or("run.toml".into(), |n| n.to_string_lossy().into_owned()) })
@@ -657,7 +676,7 @@ impl LoadedConfig {
             read: m.read,
             write: m.write,
             notebook: m.notebook.map(|p| confine_notebook(&self.dir.join(p), runs_dir, notebook_workspace().as_deref(), "config memory.notebook").map(|p| p.to_string_lossy().into_owned())).transpose()?,
-            shown: m.shown.or(c.limits.as_ref().and_then(|l| l.notes_shown)),
+            shown: m.shown,
             filter: m.filter,
             player_model: c.who.as_ref().and_then(|w| w.player_model.clone()),
             writer_model: c.who.as_ref().and_then(|w| w.writer_model.clone()),
@@ -918,6 +937,8 @@ pub struct PlaySettings {
     pub told_placement: String,
     pub why: bool,
     pub history_steps: Option<usize>,
+    /// The player sees the game's screen as a picture instead of the adapter's text.
+    pub picture: bool,
 }
 
 pub fn play_settings(dir: &Path) -> Result<PlaySettings> {
@@ -925,43 +946,20 @@ pub fn play_settings(dir: &Path) -> Result<PlaySettings> {
         Some(h) => run_config(dir, &h)?.and_then(|c| c.store).unwrap_or_default(),
         None => StoreCfg::default(),
     };
-    Ok(PlaySettings { told_placement: st.told_placement.unwrap_or_else(|| "help".into()), why: st.why.unwrap_or(false), history_steps: st.history_steps.map(|n| usize::try_from(n).unwrap_or(usize::MAX)) })
+    Ok(PlaySettings { told_placement: st.told_placement.unwrap_or_else(|| "help".into()), why: st.why.unwrap_or(false), history_steps: st.history_steps.map(|n| usize::try_from(n).unwrap_or(usize::MAX)), picture: st.sees.as_deref() == Some("picture") })
 }
 
-/// The `[data_policy]` entry that covers `model`. The full `provider/model` id decides (ignoring case), so `a/x` and `b/x` never
+/// Does the `[data_policy]` table allow training on `model`'s output? The full `provider/model` id decides (ignoring case), so `a/x` and `b/x` never
 /// stand in for each other. Only a name that carries no provider, on either side (Claude Code reports `claude-haiku-5-5` for the key
-/// `anthropic/claude-haiku-5-5`), is compared by its model part; when several keys fit, each permission is the most restrictive of theirs.
-pub fn policy_entry(table: &BTreeMap<String, DataPolicy>, model: &str) -> Option<DataPolicy> {
+/// `anthropic/claude-haiku-5-5`), is compared by its model part; when several keys fit, all must allow it.
+fn may_train(table: &BTreeMap<String, DataPolicy>, model: &str) -> bool {
     if let Some((_, p)) = table.iter().find(|(k, _)| k.eq_ignore_ascii_case(model)) {
-        return Some(p.clone());
+        return p.train;
     }
     let tail = |s: &str| s.rsplit_once('/').map_or(s, |(_, m)| m).to_ascii_lowercase();
     let want = tail(model);
-    table
-        .iter()
-        .filter(|(k, _)| (!k.contains('/') || !model.contains('/')) && tail(k) == want)
-        .map(|(_, p)| p.clone())
-        .reduce(|a, b| DataPolicy { view: a.view && b.view, store: a.store && b.store, train: a.train && b.train })
-}
-
-/// The run's `[data_policy]` for `model` (`policy_entry`): `None` when the run has no config or the config does not list the
-/// model (then the defaults apply: view and store on, train off).
-pub fn data_policy_of(dir: &Path, model: &str) -> Result<Option<DataPolicy>> {
-    let Some(h) = header_of(dir) else { return Ok(None) };
-    let Some(cfg) = run_config(dir, &h)? else { return Ok(None) };
-    Ok(policy_entry(&cfg.data_policy, model))
-}
-
-/// May the producer write this model's visible output (assistant text, replies) into the run dir? Resolved at
-/// the producer (`play`, `agent-ingest`): `store = false` for the model means nothing of it is written. With no
-/// model known and any policy that forbids storing, fail closed.
-pub fn may_store(dir: &Path, model: Option<&str>) -> Result<bool> {
-    let Some(h) = header_of(dir) else { return Ok(true) };
-    let Some(cfg) = run_config(dir, &h)? else { return Ok(true) };
-    Ok(match model {
-        Some(m) => data_policy_of(dir, m)?.is_none_or(|p| p.store),
-        None => cfg.data_policy.values().all(|p| p.store),
-    })
+    let mut fit = table.iter().filter(|(k, _)| (!k.contains('/') || !model.contains('/')) && tail(k) == want).peekable();
+    fit.peek().is_some() && fit.all(|(_, p)| p.train)
 }
 
 /// `export-imitation`: a run recorded with a config may only be exported as training data when the config's
@@ -971,7 +969,7 @@ pub fn check_train(dir: &Path, h: &Header) -> Result<()> {
     let Some(model) = h.who.as_ref().and_then(|w| w.player_model.as_deref()) else {
         bail!("{}: not exported: the run has a data_policy but records no player_model, so its train permission is unknown (default: train=false)", dir.display());
     };
-    if !policy_entry(&cfg.data_policy, model).is_some_and(|p| p.train) {
+    if !may_train(&cfg.data_policy, model) {
         bail!("{}: not exported: data_policy has train=false for {model} (the default when unlisted)", dir.display());
     }
     Ok(())
@@ -1009,14 +1007,11 @@ mod tests {
     #[test]
     fn a_policy_key_covers_its_own_provider_only() {
         let table = |s: &str| parse_config(s.as_bytes(), "t").unwrap().data_policy;
-        let t = table("[data_policy.\"a/x\"]\ntrain = true\nstore = false\n[data_policy.\"b/x\"]\nview = false\ntrain = true\n[data_policy.bare]\nstore = false\n");
-        let of = |m: &str| policy_entry(&t, m).map(|p| (p.view, p.store, p.train));
-        assert_eq!(of("a/x"), Some((true, false, true)));
-        assert_eq!(of("b/x"), Some((false, true, true)), "not the entry of a/x");
-        assert_eq!(of("B/X"), Some((false, true, true)));
-        assert_eq!(of("c/x"), None, "another provider's model is not listed");
-        assert_eq!(of("x"), Some((false, false, true)), "no provider reported: the most restrictive of both");
-        assert_eq!(of("any/bare"), Some((true, false, false)), "a key without a provider covers the model everywhere");
+        let entry = |k: &str, train: bool| format!("[data_policy.\"{k}\"]\ntrain = {train}\n");
+        let t = table(&[entry("a/x", true), entry("b/x", false), entry("b/y", true), entry("bare", true)].concat());
+        for (model, want) in [("a/x", true), ("A/X", true), ("b/x", false), ("c/x", false), ("x", false), ("y", true), ("any/bare", true), ("none", false)] {
+            assert_eq!(may_train(&t, model), want, "{model}");
+        }
         let e = parse_config(b"[data_policy.\"a/x\"]\n[data_policy.\"A/x\"]\n", "t").unwrap_err().to_string();
         assert!(e.contains("twice"), "{e}");
     }
@@ -1066,7 +1061,9 @@ mod tests {
         assert_eq!(config_sha(&a).unwrap(), config_sha(&b).unwrap());
         assert_ne!(config_sha(&a).unwrap(), config_sha(&c).unwrap());
         assert!(parse_config(b"bogus = 1\n", "x").is_err(), "unknown keys are errors");
-        assert!(parse_config(b"[memory]\nshown = 3\n[limits]\nnotes_shown = 4\n", "x").is_err());
+        // an older run's config may hold the two dropped limits: it still parses, and they still count in its hash
+        let old = parse_config(b"[limits]\nnotes_shown = 4\nrecap_last_turns = 10\nexperience_window_flights = 6\n", "x").unwrap();
+        assert!(serde_json::to_string(&old).unwrap().contains(r#""limits":{"notes_shown":4,"recap_last_turns":10,"experience_window_flights":6}"#));
         assert_eq!(parse_config(b"[lexicon]\nfile = \"x\"\n", "x").unwrap().lexicon.unwrap().file, "x");
         assert!(parse_config(b"[lexicon]\nbogus = 1\n", "x").is_err());
     }

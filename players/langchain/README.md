@@ -18,7 +18,7 @@ By hand, on a run made with `playtrace new` or `fork`, `run-child.sh <max-turns>
 
 After a run, a note method or probe can call the same launcher in two ways, and both record into the folder `PLAYTRACE_RECORD`:
 
-- `--resume <session id>` continues the player's session: the conversation is rebuilt from `play/transcript.jsonl`, with the tools the role allows. The hidden reasoning is not part of it, since it is never stored.
+- `--resume <session id>` continues the player's session: the conversation is rebuilt from `play/transcript.jsonl`, with the tools the role allows. The model's reasoning is not part of it.
 - `RUN_MODE=writer` asks a fresh question, with no run and no tools.
 
 A player's own launch always exits 0 and reports a failure in the JSON; these two exit 1 when the call failed.
@@ -40,4 +40,4 @@ The system prompt of `playtrace prompt --transport mcp`, then the server's own i
 
 ## Files
 
-In the run: `play/log.jsonl` and `play/transcript.jsonl` in the format of the built-in tool loop (each log line has `"writer": "langchain/1"`), `play/config.json` (limits, totals, package versions), `play/prompt.json`, and `cycle/play.err`. Hidden reasoning is never written, nor is a reply when the run's data policy forbids storing it.
+In the run: `play/log.jsonl` and `play/transcript.jsonl` in the format of the built-in tool loop (each log line has `"writer": "langchain/1"`), `play/config.json` (limits, totals, package versions), `play/prompt.json`, and `cycle/play.err`. The reasoning a provider returns goes into `log.jsonl` (`reasoning`, null when it returned none), never into the transcript or a request.

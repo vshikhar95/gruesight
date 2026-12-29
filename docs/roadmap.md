@@ -9,7 +9,7 @@ Anyone can point a general model at any game and have it play, learn and report,
 | Layer | What it is | Status |
 |---|---|---|
 | 1. Adapter | a skill plus a language/engine SDK writes one when none exists | Lua and C SDKs; four adapters (SDLPoP, NXEngine-evo, Mari0, Hawkthorne). Missing: C#/Unity, GDScript/Godot, JS SDKs; a closed-source route (W3) |
-| 2. View profile per genre | the adapter translates the game into one shared format; genre lives here, never in the core | `platformer/1` spec: [view-platformer-1.md](view-platformer-1.md) |
+| 2. View profile per genre | the adapter translates the game into one shared format; genre lives here, never in the core | `platformer/1` spec: view-platformer-1.md (not published) |
 | 3. Core | replay, fork, checks, projections, bundles, judges; genre-agnostic | exists |
 | 4. Player connectors | any general model through Claude Code, Codex, or a raw-API tool loop | **Superseded** (earlier text said Codex was only a judge and no tool-loop player existed): the manifest `[player]` block now picks claude-cli, codex-cli or tool-loop, see HANDOFF.md (not published) 4.6 and 7 |
 | 5. Memory | a per-game notebook of learned facts with evidence | the [memory ladder](memory-ladder.md) |
@@ -59,7 +59,7 @@ Rules for every workstream: additive only, each stream owns its own files, done-
 
 ## 5. Workstreams
 
-**W1. Standard view.** Adapters describe the screen in different ways (prose, small ASCII, larger grids with different glyphs). A model, general or fine-tuned, should learn one format, and new adapters should not invent one. Relations are the core, the grid is optional: player state, context flags, nearby things by kind/direction/distance, derived reachability lines tagged with the rule, terrain as merged spans, an optional egocentric grid with one fixed legend. Relations scale to 3D; grids do not. Spec: [view-platformer-1.md](view-platformer-1.md).
+**W1. Standard view.** Adapters describe the screen in different ways (prose, small ASCII, larger grids with different glyphs). A model, general or fine-tuned, should learn one format, and new adapters should not invent one. Relations are the core, the grid is optional: player state, context flags, nearby things by kind/direction/distance, derived reachability lines tagged with the rule, terrain as merged spans, an optional egocentric grid with one fixed legend. Relations scale to 3D; grids do not. Spec: view-platformer-1.md (not published).
 - Learn by trying, not by being told: hints turned into instructions mislead (one adapter's hint understated a jump by a tile). Hints are a `told` category, off by default in blind runs; the default is **experience** (adapters emit takeoff/apex/land events and the core shows "your jumps so far"). An optional **oracle** mode reaches by forward simulation from an in-memory save. The notebook keeps learned facts with evidence and never overrides observations.
 - Done when: all adapters emit the view beside their current text, and a blind A/B (old text vs view) on two games is no worse. `lint` warns, never fails.
 

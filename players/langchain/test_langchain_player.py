@@ -91,6 +91,7 @@ def test_a_run_to_the_budget_and_its_record(tmp_path):
     log, tr = rows(run / "play/log.jsonl"), rows(run / "play/transcript.jsonl")
     assert [[c["name"] for c in l["calls"]] for l in log] == [["look"], ["step"], ["step"], ["step"]] and log[3]["calls"][0]["envelope"]["closed"] is True
     assert (log[0]["writer"], log[0]["model"], log[0]["usage"]) == ("langchain/1", "m1", {"input_tokens": 10, "output_tokens": 2})
+    assert {l["reasoning"] for l in log} == {"SECRET THOUGHT"} and "SECRET" not in json.dumps(tr), "the log has what the provider returned; the transcript, which later calls are built from, does not"
     assert [m["role"] for m in tr] == ["system", "user"] + ["assistant", "tool"] * 4 and tr[2]["text"] == "Looking." and tr[3]["text"] == "look : step 0"
     seg = json.loads((run / "play/config.json").read_text())["segments"][0]
     assert seg["stop_reason"] == "run_closed" and seg["versions"]["langchain"] and seg["totals"]["acts"] == 3
@@ -151,11 +152,9 @@ def test_the_money_and_the_key(tmp_path):
 
 
 @needs_langchain
-def test_who_answered_and_what_may_be_kept(tmp_path):
+def test_who_answered(tmp_path):
     assert set(launch(tmp_path / "other", [{**STEP, "model": "m2"}])[0]["modelUsage"]) == {"m2"}
     assert "modelUsage" not in launch(tmp_path / "silent", [{**STEP, "model": None}])[0], "the requested name is not proof of who answered"
-    _, run, _ = launch(tmp_path / "private", [{**STEP, "text": "My words."}], config='[data_policy.m1]\nview = true\nstore = false\ntrain = false\n')
-    assert "My words." not in (run / "play/transcript.jsonl").read_text() and len(rows(run / "play/log.jsonl")) == 3
 
 
 @needs_langchain
@@ -189,8 +188,10 @@ def test_a_resumed_total_is_cumulative_and_needs_kept_replies(tmp_path):
     ask = launch(tmp_path, [{"text": "FRESH", "cost": 0.1}], RUN_MODE="writer", PLAYTRACE_RECORD=str(run / "cycle/note"), prompt="Aside?", **k)[0]
     got, _, sent = launch(tmp_path, [{"text": "Nothing.", "cost": 0.1}], **note, **k)
     assert (ask["total_cost_usd"], got["total_cost_usd"]) == (0.1, 0.4) and not any(w in json.dumps(sent[0]["body"]) for w in ("FRESH", "Aside?"))
-    out, run, _ = launch(tmp_path / "private", [STEP], config="[data_policy.m1]\nview = true\nstore = false\ntrain = false\n")
-    assert "replies not kept" in launch(tmp_path / "private", [STEP], rc=1, **{**note, "after": ("--resume", out["session_id"]), "PLAYTRACE_RECORD": str(run / "cycle/note")})[0]["stderr"]
+    # a run made until 2026-12-29 could be told not to keep the replies
+    t = run / "play/transcript.jsonl"
+    t.write_text("".join(json.dumps(m) + "\n" for m in rows(t) if m["role"] != "assistant"))
+    assert "replies not kept" in launch(tmp_path, [STEP], rc=1, **{**note, "after": ("--resume", out["session_id"]), "PLAYTRACE_RECORD": str(run / "cycle/note")})[0]["stderr"]
 
 
 def test_a_missing_environment_is_said_before_anything_runs(tmp_path):

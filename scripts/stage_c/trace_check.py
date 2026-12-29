@@ -15,7 +15,7 @@ Limit: it sees what the client records. It detects, it does not prevent.
   codex-cli     cycle/codex/codex.jsonl, cycle/codex/rollout-*.jsonl (with the calls inside `exec` scripts)
   claude-cli    cycle/agent-otel.jsonl, and the client's own session file under ~/.claude when it is there: it also records an
                 attempt to call a tool that was never offered, which the OTel events do not
-The note method's and the probe's calls: cycle/note and cycle/probe, two folders like play/, for langchain; cycle/note-otel.jsonl and cycle/probe-otel.jsonl for claude-cli. There must be a record when
+The note method's and the probe's calls: cycle/note and cycle/probe, two folders like the player's own, for tool-loop, langchain and codex-cli; cycle/note-otel.jsonl and cycle/probe-otel.jsonl for claude-cli. There must be a record when
 there were calls."""
 import argparse, glob, json, os, re, sys
 
@@ -24,6 +24,10 @@ NOTE_TOOLS = {"note", "notes"}   # after the run: a note method's resumed sessio
 SERVER = "playtrace"
 # Tools of the client itself that reach neither a file nor the network, each exempted by name after it was seen in a real trace.
 CODEX_HARMLESS = {"clock__curr_time"}
+# Codex's own questions "what resources do the MCP servers offer?" (owner, 2026-12-29: an exception to "any tool use outside the game tools"). playtrace offers none, so the answer is an empty list.
+# Only a call recorded with exactly this answer passes, and it stays in `calls` under the name below; a list with anything in it, an error, a call without a recorded answer and `read_mcp_resource` do not.
+CODEX_LISTS = {"list_mcp_resources": {"resources": []}, "list_mcp_resource_templates": {"resourceTemplates": []}}
+NOTHING_LISTED = {n: n + " (nothing listed)" for n in CODEX_LISTS}
 # What a Codex event stream holds besides tool calls. A kind that is not listed (command_execution, file_change, web_search, a later one) is a problem.
 CODEX_ITEMS = {"agent_message", "reasoning", "error"}
 ROLLOUT_ITEMS = {"UserMessage", "AgentMessage", "Reasoning", "ContextCompaction"}
@@ -172,8 +176,20 @@ def script_tools(src):
     return names
 
 
-def codex(run):
-    d = os.path.join(run, "cycle", "codex")
+def nothing_listed(item):
+    """The finished item is one of CODEX_LISTS and its recorded answer is the empty list."""
+    r = item.get("result") if isinstance(item.get("result"), dict) else {}
+    content = r.get("content")
+    if item.get("server") != "codex" or item.get("tool") not in CODEX_LISTS or r.get("isError") or item.get("error") or not isinstance(content, list) or len(content) != 1:
+        return False
+    try:
+        return json.loads(content[0]["text"]) == CODEX_LISTS[item["tool"]]
+    except (ValueError, KeyError, TypeError):
+        return False
+
+
+def codex(run, folder="cycle/codex"):
+    d = os.path.join(run, folder)
     names, steps = [], 0
     for e in jsonl(os.path.join(d, "codex.jsonl")):
         it = e.get("item")
@@ -181,14 +197,14 @@ def codex(run):
             continue
         if it.get("type") == "mcp_tool_call":
             n = game_tool("mcp__%s__%s" % (it.get("server"), it.get("tool")))
-            if n not in GAME_TOOLS:   # the game's own calls are counted from the rollout
+            if n not in GAME_TOOLS and not nothing_listed(it):   # the game's own calls are counted from the rollout
                 names.append(n)
         else:
             names.append(str(it.get("type")))
     rollouts = sorted(glob.glob(os.path.join(glob.escape(d), "rollout-*.jsonl")))
     if not rollouts:
         raise Unreadable("no rollout-*.jsonl")
-    responses, seen = 0, set()
+    responses, seen, lists = 0, set(), {n: [] for n in CODEX_LISTS}
     for path in rollouts:
         for e in jsonl(path):
             p = e.get("payload") if isinstance(e.get("payload"), dict) else {}
@@ -205,12 +221,24 @@ def codex(run):
                 if it.get("type") == "McpToolCall":
                     if it.get("id") not in seen:   # a resumed session's file repeats the earlier one
                         seen.add(it.get("id"))
+                        if it.get("server") == "codex" and it.get("tool") in lists:
+                            lists[it["tool"]].append(nothing_listed(it))
+                        if nothing_listed(it):
+                            names.append(NOTHING_LISTED[it["tool"]])
+                            continue
                         names.append(game_tool("mcp__%s__%s" % (it.get("server"), it.get("tool"))))
                 elif it.get("type") not in ROLLOUT_ITEMS:
                     names.append(str(it.get("type")))
     if not responses:
         raise Unreadable("the rollout has no model response")
-    return [n for n in names if n not in CODEX_HARMLESS]
+    # a script names a tool without its answer: as many names pass as there are answers on record, and none when an answer was not the empty list
+    left, out = {n: len(empty) if all(empty) else 0 for n, empty in lists.items()}, []
+    for n in names:
+        if left.get(n):
+            left[n] -= 1
+        elif n not in CODEX_HARMLESS:
+            out.append(n)
+    return out
 
 
 # ---- the check
@@ -223,7 +251,7 @@ def check(run, connector, steps=0, after_calls=None, home=None):
     def take(who, names, allowed):
         for n in map(str, names):
             calls[n] = calls.get(n, 0) + 1
-        problems.extend("%s: %s" % (who, n) for n in sorted(set(map(str, names)) - allowed))
+        problems.extend("%s: %s" % (who, n) for n in sorted(set(map(str, names)) - allowed - set(NOTHING_LISTED.values())))
 
     def read(who, allowed, f, *a):
         try:
@@ -255,11 +283,11 @@ def check(run, connector, steps=0, after_calls=None, home=None):
     if names is not None and names.count("step") < steps:
         problems.append("player: the trace has %d step calls and the run has %d steps: it is not complete" % (names.count("step"), steps))
     for who in ("note", "probe"):
-        own = connector == "langchain"
+        own = {"tool-loop": tool_loop, "langchain": tool_loop, "codex-cli": codex}.get(connector)
         f = ("cycle/%s" if own else "cycle/%s-otel.jsonl") % who
         if (after_calls or {}).get(who) or os.path.exists(os.path.join(run, f)):
             files.append(f)
-            read(who, NOTE_TOOLS, *((tool_loop, run, f) if own else (claude_otel, os.path.join(run, f))))
+            read(who, NOTE_TOOLS, *((own, run, f) if own else (claude_otel, os.path.join(run, f))))
     return {"ok": not problems, "problems": problems, "calls": dict(sorted(calls.items())), "files": files}
 
 

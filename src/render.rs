@@ -46,12 +46,25 @@ fn invoke(game: &Game, run: &Path, what: &str, argv: &Option<Vec<String>>, args:
 /// The renderer contract is unchanged (it writes `<run>/frames/`); the core moves the new files under
 /// `private/`, which no player role reads (spec 0, 1.9). Frames rendered before stay readable in `<run>/frames/`.
 pub fn frames(game: &Game, run: &Path, ticks: &[u64], sheet: bool) -> Result<Vec<PathBuf>> {
-    let run = std::path::absolute(run)?;
     if let Some(role) = crate::settings::role()
-        && !crate::notebook::Origin::of(&run)?.closed
+        && !crate::notebook::Origin::of(&std::path::absolute(run)?)?.closed
     {
         return Err(crate::settings::NotInRole(format!("rendering frames of an open run is refused under PLAYTRACE_ROLE={role}")).into());
     }
+    draw(game, run, ticks, sheet)
+}
+
+/// The picture a player of a `sees = "picture"` run is shown: the screen at `tick`, the run's own present. Only `playtrace play` calls it.
+pub(crate) fn screen(game: &Game, run: &Path, tick: u64) -> Result<PathBuf> {
+    let at = std::path::absolute(run)?.join("private").join("frames").join(format!("{tick}.png"));
+    if !at.is_file() {
+        draw(game, run, &[tick], false)?;
+    }
+    Ok(at)
+}
+
+fn draw(game: &Game, run: &Path, ticks: &[u64], sheet: bool) -> Result<Vec<PathBuf>> {
+    let run = std::path::absolute(run)?;
     let spec = ticks.iter().map(u64::to_string).collect::<Vec<_>>().join(",");
     let mut args = vec![run.display().to_string(), spec];
     if sheet {

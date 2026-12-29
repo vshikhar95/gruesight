@@ -1,10 +1,10 @@
 //! `notebook.show` (backend.md §3.6, hux §2.5, §3.3): a notebook's notes, their replace chains and, for a study
-//! notebook, the per-session pre/post snapshots. Every note's `fact` is model-written and goes out gated.
+//! notebook, the per-session pre/post snapshots. Every note's `fact` is model-written and goes out with its author.
 
 use super::Ctx;
 use super::envelope::{ApiError, Code, Untrusted, limit, page};
 use super::ids::{component, confined, lines, read_text};
-use super::policy::{Author, Gated, gate_unrecorded};
+use super::author::{Author, Authored, authored};
 use crate::notebook::{self, Entry as Note};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -57,9 +57,8 @@ pub struct ClaimOut {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct Entry {
     pub id: String,
-    /// The note, gated by the data policy of the model that wrote it. SPEC GAP: the note records no writer run,
-    /// so the legacy defaults (core §1.8) apply rather than the writer run's own policy (core §2.4).
-    pub fact: Gated,
+    /// The note, with the model that wrote it.
+    pub fact: Authored,
     pub by: String,
     pub created: String,
     pub evidence: Vec<Evidence>,
@@ -343,7 +342,7 @@ pub fn show(ctx: &Ctx, req: ShowReq) -> Result<Show, ApiError> {
             };
             Entry {
                 id: e.id.clone(),
-                fact: gate_unrecorded(ctx.role, author, e.fact.clone()),
+                fact: authored(author, e.fact.clone()),
                 by: e.by.clone(),
                 created: e.created.clone(),
                 evidence: e
@@ -441,10 +440,7 @@ mod tests {
         assert!(e.iter().all(|x| x["kind"].is_null()
             && x["retracted"] == false
             && x.get("replaces").is_none()));
-        // the operator gets no text for a note whose author model isn't recorded
-        let o = show_b(Role::Operator, json!({}));
-        assert!(o["entries"][0]["fact"].get("text").is_none());
-        assert_eq!(o["entries"][0]["fact"]["author_unknown"], true);
+        assert_eq!(show_b(Role::Operator, json!({}))["entries"], d["entries"], "the operator reads the same");
     }
 
     #[test]
@@ -637,8 +633,7 @@ mod tests {
         .unwrap();
         let e = all["entries"].as_array().unwrap();
         assert_eq!(e.len(), 5);
-        // b: a model is recorded but not the note's writer run, so the operator can't check its policy: hidden
-        assert_eq!(e[1]["fact"]["hidden_reason"], json!("operator: the note's writer run isn't recorded, so its data policy can't be checked"));
+        assert!(e[1]["fact"]["text"].is_string());
         assert_eq!(
             (
                 e[1]["fact"]["author"].clone(),
@@ -656,7 +651,7 @@ mod tests {
         assert_eq!(
             (
                 e[3]["retracted"].clone(),
-                e[0]["fact"].get("text").is_none()
+                e[0]["fact"]["text"].is_string()
             ),
             (json!(true), true)
         );

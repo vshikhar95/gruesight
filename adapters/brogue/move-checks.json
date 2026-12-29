@@ -1,0 +1,7 @@
+{"checks": [
+ {"name": "walk_into_foliage", "seed": 3, "steps": ["hold up 3"], "tick": 3, "hash": "47068d145777910e"},
+ {"name": "rest_and_full_search", "seed": 10, "steps": ["hold downleft 1", "hold rest 2", "hold search 5"], "tick": 8, "hash": "d1e390a40d8dc60f"},
+ {"name": "chasm_asks_first", "seed": 10, "steps": ["hold up 4", "hold right 1"], "tick": 5, "hash": "c056d0ce434d79df"},
+ {"name": "refuse_the_chasm", "seed": 10, "steps": ["hold up 4", "hold right 1", "hold no 1"], "tick": 6, "hash": "7a190184dc94885a"},
+ {"name": "jump_to_depth_2", "seed": 10, "steps": ["hold up 4", "hold right 1", "hold yes 2"], "tick": 7, "hash": "e9d9d88b153bf5d3"}
+]}

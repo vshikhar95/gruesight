@@ -25,6 +25,40 @@
     "feedback"
   ],
   "$defs": {
+    "Authored": {
+      "description": "A string with its author: either the text, or why there is none.",
+      "type": "object",
+      "properties": {
+        "author": {
+          "description": "The model, `human`, `harness`, or absent when unknown.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "author_unknown": {
+          "description": "True when the author is not recorded; the owner's viewer labels it \"author unknown\".",
+          "type": "boolean"
+        },
+        "hidden_reason": {
+          "description": "Why there is no text.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Untrusted"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
     "Feedback": {
       "description": "One feedback answer (hux §3.4a), from `feedback.jsonl` or `private/feedback.jsonl`. Two line shapes are\nread: the spec's (`id, by, source, tick, set, q, raw, created, structured, corrected`) and the SDLPoP\nrecorder's (`tick, question, text, time`), which is what is on disk today.",
       "type": "object",
@@ -93,10 +127,10 @@
           ]
         },
         "structured": {
-          "description": "Advisory LLM structuring (its JSON as text), gated by the structurer `model`'s data policy: it is\nmodel output, unlike `raw`.",
+          "description": "Advisory LLM structuring (its JSON as text), with the structurer `model` as its author: it is model output, unlike `raw`.",
           "anyOf": [
             {
-              "$ref": "#/$defs/Gated"
+              "$ref": "#/$defs/Authored"
             },
             {
               "type": "null"
@@ -118,39 +152,6 @@
         "raw",
         "format"
       ]
-    },
-    "Gated": {
-      "description": "A model-written string after the gate: either the text, or why it is hidden.",
-      "type": "object",
-      "properties": {
-        "author": {
-          "description": "The model, `human`, or absent when unknown.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "author_unknown": {
-          "description": "True when the author is not recorded; the owner's viewer labels it \"author unknown\".",
-          "type": "boolean"
-        },
-        "hidden_reason": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "text": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Untrusted"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      }
     },
     "Untrusted": {
       "type": "string",

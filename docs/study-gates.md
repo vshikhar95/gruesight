@@ -122,7 +122,7 @@ It writes `freeze.json`:
  "rehearsal": {"inputs_sha256": "...", "table": {"...": "..."}, "passed": true}, "departures": []}
 ```
 
-**The pin set is computed, not typed:** `relay.sh`, every Python file under `scripts/stage_c/` that `study.py`, `study_analyze.py` or `relay_lib.py` imports (found by walking their imports), the prereg, the manifest, the arm configs and `prereg_checks.py`. The relay already hashes the launcher (`run-child.sh` plus `players/claude/.claude/settings.json`), the reflect and writer prompts and the binary. Freeze records those same values, and the relay compares its own with them at start.
+**The pin set is computed, not typed:** `relay.sh`, every Python file under `scripts/stage_c/` that `study.py`, `study_analyze.py` or `relay_lib.py` imports (found by walking their imports), the prereg, the manifest, the arm configs and `prereg_checks.py`. The relay already hashes the launcher (`run-child.sh` plus `players/claude/.claude/settings.json` (not published)), the reflect and writer prompts and the binary. Freeze records those same values, and the relay compares its own with them at start.
 
 The owner's approval stays a human step. The freeze tool makes a freeze possible, the owner's OK makes it happen, and the commit that adds `freeze.json` is the frozen point.
 

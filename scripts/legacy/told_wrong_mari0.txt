@@ -1,3 +1,0 @@
-Walking about 3 tiles/s, running about 4.5 tiles/s. A short jump tap (4 frames) rises about 0.8 tiles; holding jump 30 frames rises about 1.5 tiles and covers about 2 tiles sideways while running.
-Stomp enemies by landing on them. Pits kill. Hit ? and brick blocks from below. Time runs out at 0 (the clock shows 400 at the start and counts ~2.5 per second).
-Portal gun: portal1 (blue) and portal2 (orange) shoot a portal in the aim direction. Aim = the way Mario faces; hold up for 45 degrees up, down for 45 degrees down, up+down for straight up. Portals only stick to flat portalable tiles (not all ground/bricks).

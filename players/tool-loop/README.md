@@ -14,11 +14,22 @@ harness closes the run at its budget and play stops on the closed step (`stop_re
 Result, from the LAST segment that this launch added to `$PLAYTRACE_RUN/play/config.json`:
 
     {"type":"result","subtype":"success","total_cost_usd":0.01,"modelUsage":{"<reported model>":{"inputTokens":100,"outputTokens":20}},
-     "num_turns":7,"stop_reason":"model_done","data_policy":{"view":true,"store":true,"train":false,"derived":"default-open"},"is_error":false}
+     "num_turns":7,"stop_reason":"model_done","is_error":false}
 
 - `subtype`: `error_max_turns` when `stop_reason` is `max_turns`; `error_during_execution` when it starts with `error` or play exited non-zero; else `success`.
 - `total_cost_usd`: openrouter gives play's `totals.cost_usd`, or `null` when `cost_unknown_requests` is above 0; local gives 0.
 - `modelUsage` key: `model_reported`, else `model_used`, never `model_requested`; omitted when neither is present.
+- `session_id`: `tool-loop-<run id>`, what `--resume` takes.
 - No new segment (play died before writing): `subtype: error_during_execution`, `total_cost_usd: null`, no `modelUsage`.
+
+## After the run
+
+A note method or a probe asks for one of two calls (`scripts/stage_c/note_method.py`). Both need `PLAYTRACE_RECORD`, the folder `<run>/cycle/note` or `<run>/cycle/probe`, and get
+the same files there as a play gets in `<run>/play`. Both exit 1 when the call failed.
+
+- `--resume <session id>` (`playtrace play --resume`) sends one more message in the player's own session, with the tools of the role it now has (`PLAYTRACE_ROLE=reflect`: the notes).
+  The session is read back from the transcripts, so it needs a provider of the OpenAI Chat format: the others want back what they
+  signed, and that is never kept. `total_cost_usd` is the session's total so far, as Claude Code's is.
+- `RUN_MODE=writer` (`playtrace play --ask`) is a fresh question: only the prompt, no tools, nothing of the run. The answer is `result`.
 
 Test (fake `playtrace`): `uv run pytest players/tool-loop`.

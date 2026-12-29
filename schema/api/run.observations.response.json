@@ -18,12 +18,12 @@
     "observations"
   ],
   "$defs": {
-    "Gated": {
-      "description": "A model-written string after the gate: either the text, or why it is hidden.",
+    "Authored": {
+      "description": "A string with its author: either the text, or why there is none.",
       "type": "object",
       "properties": {
         "author": {
-          "description": "The model, `human`, or absent when unknown.",
+          "description": "The model, `human`, `harness`, or absent when unknown.",
           "type": [
             "string",
             "null"
@@ -34,6 +34,7 @@
           "type": "boolean"
         },
         "hidden_reason": {
+          "description": "Why there is no text.",
           "type": [
             "string",
             "null"
@@ -93,7 +94,7 @@
           "description": "`None` unless `stored` (from the database) or `reconstructed` (by `run_page`'s replay).",
           "anyOf": [
             {
-              "$ref": "#/$defs/Gated"
+              "$ref": "#/$defs/Authored"
             },
             {
               "type": "null"

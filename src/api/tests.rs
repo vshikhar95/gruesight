@@ -40,8 +40,8 @@ pub fn ok(role: Role, name: &str, req: serde_json::Value) -> serde_json::Value {
     e.data.unwrap()
 }
 
-/// Every `(definition, property)` that holds an untrusted string outside `Gated`, across all response schemas.
-fn untrusted_outside_gated() -> std::collections::BTreeSet<String> {
+/// Every `(definition, property)` that holds an untrusted string outside `Authored`, across all response schemas.
+fn untrusted_without_author() -> std::collections::BTreeSet<String> {
     fn refs_untrusted(v: &serde_json::Value) -> bool {
         match v {
             serde_json::Value::Object(o) => o.get("$ref").and_then(|r| r.as_str()).is_some_and(|r| r.ends_with("/Untrusted") || r.ends_with("/UntrustedJson")) || o.values().any(refs_untrusted),
@@ -55,7 +55,7 @@ fn untrusted_outside_gated() -> std::collections::BTreeSet<String> {
         let root = (name.trim_end_matches(".response").to_string(), &v);
         let defs: Vec<(String, &serde_json::Value)> = v.get("$defs").and_then(|d| d.as_object()).map(|d| d.iter().map(|(k, s)| (k.clone(), s)).collect()).unwrap_or_default();
         for (def, s) in std::iter::once(root).chain(defs) {
-            if def == "Gated" {
+            if def == "Authored" {
                 continue;
             }
             for (prop, ps) in s.get("properties").and_then(|p| p.as_object()).into_iter().flatten() {
@@ -68,8 +68,8 @@ fn untrusted_outside_gated() -> std::collections::BTreeSet<String> {
     out
 }
 
-/// Untrusted text that is NOT model-written, so it carries no author gate: game output, human words, the
-/// owner's or a script's files. Any new untrusted field must either go through `Gated` or be added here with
+/// Untrusted text that is NOT model-written, so it carries no author: game output, human words, the
+/// owner's or a script's files. Any new untrusted field must either go out as `Authored` or be added here with
 /// its writer.
 const NOT_MODEL_WRITTEN: &[(&str, &str)] = &[
     ("Cell.notes_by_kind", "judge counts (advisory; core 6.4); B1 has none"),
@@ -93,10 +93,10 @@ const NOT_MODEL_WRITTEN: &[(&str, &str)] = &[
 
 #[test]
 fn every_untrusted_field_has_an_author() {
-    let found = untrusted_outside_gated();
+    let found = untrusted_without_author();
     let allowed: std::collections::BTreeSet<String> = NOT_MODEL_WRITTEN.iter().map(|(f, _)| f.to_string()).collect();
     let unmapped: Vec<_> = found.difference(&allowed).collect();
-    assert!(unmapped.is_empty(), "untrusted fields with no author mapping (gate them or list them): {unmapped:?}");
+    assert!(unmapped.is_empty(), "untrusted fields with no author (make them `Authored` or list them): {unmapped:?}");
     let stale: Vec<_> = allowed.difference(&found).collect();
     assert!(stale.is_empty(), "allowlist entries no schema has: {stale:?}");
 }

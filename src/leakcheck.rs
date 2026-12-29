@@ -1,4 +1,4 @@
-//! `playtrace leak-check <run>` [experimental] (docs/run-settings-and-memory-0.md 3.5): did a disguised run show
+//! `playtrace leak-check <run>` (docs/run-settings-and-memory-0.md 3.5): did a disguised run show
 //! the player a real name? Counts only, never the text around a hit. Exit 1 on any hit.
 //!
 //! Scanned: `<run>/private/view.log` (everything the core showed, after mapping) and any `--also` file (the relay

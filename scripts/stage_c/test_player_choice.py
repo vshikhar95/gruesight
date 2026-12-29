@@ -91,11 +91,13 @@ def test_mixed_transports_across_arms_are_refused(tmp_path):
     experiment.load(tmp_path / "st" / "experiment.toml")
 
 
-def test_a_note_method_needs_a_player_that_can_make_its_calls(tmp_path):
+def test_a_note_method_needs_a_player_that_can_make_its_calls(tmp_path, monkeypatch):
     m = make_world(tmp_path)
     plain = m.read_text()
     t = m.read_text().replace('writer_config = "arms/learn.toml"\n', 'writer_config = "arms/learn.toml"\nnote_method = "reflection"\n[arm.player]\nconnector = "codex-cli"\nmodel = "g"\nwall_secs = 5\n', 1)
     m.write_text(t)
+    experiment.load(m)
+    monkeypatch.setitem(experiment.CONNECTORS, "codex-cli", {**experiment.CONNECTORS["codex-cli"], "calls": ("ask",)})   # every connector of today can do both
     with pytest.raises(ExperimentError, match="needs a player that can continue its session after the run, and connector codex-cli cannot"):
         experiment.load(m)
     m.write_text(plain.replace('writer_config = "arms/learn.toml"\n', 'writer_config = "arms/learn.toml"\nnote_method = "reflection"\n' + CHAIN.replace("[player]", "[arm.player]"), 1).replace("[guards]", "[guards]\nreflect_ceiling_usd = 0.1", 1))
@@ -186,7 +188,7 @@ def play_bin(tmp_path, monkeypatch):
     """A binary whose `play --help` lists the flags the tool-loop launcher passes."""
     b = tmp_path / "bin" / "playtrace"
     b.parent.mkdir()
-    b.write_text("#!/bin/sh\necho '--provider --model --max-turns --max-acts --max-cost-usd --base-url --allow-paid'\n")
+    b.write_text("#!/bin/sh\necho '--provider --model --max-turns --max-acts --max-cost-usd --base-url --allow-paid --resume --ask --record'\n")
     b.chmod(b.stat().st_mode | stat.S_IEXEC)
     monkeypatch.setenv("PLAYTRACE_BIN", str(b))
     monkeypatch.delenv("RELAY_CHILD", raising=False)
@@ -390,7 +392,7 @@ def test_build_row_stamps_who_played_and_the_effective_settings(new_exp, fake_bi
     for k in ("connector", "provider", "player_model", "cost_basis", "preset", "budget_shown", "turn_cap", "step_deadline_secs", "rebuild_secs"):
         with pytest.raises(ExperimentError, match="derived"):
             exp_row.build_row(exp, dict(given(codex_idx), **{k: "x"}), bin)
-    for k, v in (("tokens_in", 5), ("tokens_out", 7), ("data_policy", {"view": True, "store": True, "train": False, "derived": "default-open"}), ("run_config_sha256", HEX)):
+    for k, v in (("tokens_in", 5), ("tokens_out", 7), ("run_config_sha256", HEX)):
         assert exp_row.build_row(exp, dict(given(codex_idx), **{k: v}), bin)[k] == v   # what only the caller knows
 
 
@@ -461,7 +463,7 @@ def test_two_launcher_shas_in_one_experiment_are_refused(new_exp):
 
 # ---- the ledger field names ----
 
-NEW = {"connector", "provider", "player_model", "cost_basis", "preset", "tokens_in", "tokens_out", "data_policy", "run_config_sha256", "budget_shown", "claims_told", "note_limit", "turn_cap",
+NEW = {"connector", "provider", "player_model", "cost_basis", "preset", "tokens_in", "tokens_out", "run_config_sha256", "budget_shown", "claims_told", "note_limit", "turn_cap",
        "step_deadline_secs", "rebuild_secs", "continue_until_budget", "max_resumes", "told_placement", "why", "history_steps"}
 
 
@@ -476,7 +478,7 @@ def test_the_ledger_field_names_are_the_same_in_the_ledger_the_row_builders_and_
     assert set(relay_lib.CHILD_FIELDS) | {"run_config_sha256"} <= set(exp_row.CALLER)
     sent = set(mlflow_export.PARAMS) | set(mlflow_export.TAGS) | set(mlflow_export.METRICS)
     assert sent <= set(exp_ledger.FIELDS), sorted(sent - set(exp_ledger.FIELDS))
-    assert NEW & sent == NEW - {"data_policy"}, "everything new but the data policy (a table) is exported"
+    assert NEW <= sent
     assert set(exp_row.PLAYER_FIELDS) | set(exp_row.SETTING_FIELDS) <= set(mlflow_export.PARAMS) and {"tokens_in", "tokens_out"} <= set(mlflow_export.METRICS) and "run_config_sha256" in mlflow_export.TAGS
 
 

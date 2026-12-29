@@ -7,6 +7,8 @@ A game-agnostic, text-first play harness. An agent plays a game as text through 
 - `schema/` holds the JSON Schema adapters implement. `src/protocol.rs` generates it.
 - `sdk/` contains the JavaScript, Lua and C adapter kits. The editable JavaScript starter can be installed from the binary.
 
+**Is text good enough?** In one test it did better than screenshots. The same model had 10 steps to walk to an item or staircase in plain view in the turn-based game Brogue. It got there in 83 of 98 starts (85%) with playtrace's text and in 47 of 98 (48%) with the game's own screen, and used over 40% fewer tokens with the text. Our text also gives positions and walking distances, which a player with a screenshot has to work out. This was one model, one kind of short task and a game drawn on a grid of characters, which suits text. It says nothing about exploring, fighting or finishing a game. [The report](reports/brogue-text-vs-screenshot-2026-12-29/README.md) has the method and all the limits.
+
 ## Quickstart
 
 You need Rust 1.97.1 or newer, [uv](https://docs.astral.sh/uv/) and git, on macOS or Linux.
@@ -61,6 +63,8 @@ target/release/playtrace view <run-dir>             # opens the run as a page
 ```
 
 The other games are in [adapters/README.md](adapters/README.md). To plan your own experiment, read [docs/experiment-howto.md](docs/experiment-howto.md).
+
+**Known limitation.** The text a player gets should hold only what the screen shows, but three of the five included game adapters still add a few facts that aren't on screen, such as the distance to a flagpole far off to the right in Mari0. [adapters/README.md](adapters/README.md#facts-that-are-not-on-screen) lists them. Keep that in mind when you compare these runs with players that see screenshots.
 
 ## Write an adapter for your game with an agent
 
@@ -202,13 +206,13 @@ playtrace import <legacy dir> --game <game dir>     # writes <legacy dir>-import
 
 The import replays the run to verify it, stores it as one step per input in one transaction, closes it, and writes a new directory. The legacy directory is never changed. One legacy run is one stored run: a second import is refused. An interrupted import is completed by running the same command again. A legacy run that was itself a fork child is imported as a plain run (no parent link).
 
-### Player connectors (experimental)
+### Player connectors
 
 Any model can play one run with the same tools (`step`, `look`, `help`; `note`/`notes` with a notebook), defined once in `src/player.rs`. The run is bound at launch (flags or `PLAYTRACE_RUN`/`PLAYTRACE_GAME`/`PLAYTRACE_ROLE`/... env), never passed by the model. `step`, `look` and `help` talk to the run's daemon (started on first use), so a retried step is never applied twice; `note`/`notes` spawn this binary.
 
 - `playtrace mcp --run R [--game G] [--notebook NB] [--role player|reflect]`: a stdio MCP server for Claude Code, Codex or any MCP client. Isolated profiles: `players/claude-mcp/` (no Bash, only this server) and `players/codex/` (fresh `CODEX_HOME`).
 - `players/langchain/`: any model of an OpenAI-compatible provider (OpenRouter, NVIDIA, Ollama) on LangChain's agent loop, with the same MCP server as its only tools. Set up once with `make langchain`.
-- `playtrace play --run R --provider openrouter|gemini|local|openai-responses|anthropic [--model M]`: a built-in tool loop for raw API models, on the Rust library [Rig](https://github.com/0xPlaygrounds/rig) (OpenRouter, Gemini, OpenAI, Anthropic, and any OpenAI-compatible server such as Ollama, llama.cpp or LM Studio). Keys come from env vars only (`OPENROUTER_API_KEY`, `GEMINI_API_KEY`). OpenRouter defaults to `:free` tool models; paid models need `--allow-paid` (deepseek/ only) and `--max-cost-usd`. Writes `<run>/play/` (config, per-request log, transcript) and `<run>/cycle/surface.json`. `--max-acts` (like a run's step budget) counts `step` calls only: a `look` or `help` no longer counts.
+- `playtrace play --run R --provider openrouter|gemini|local|openai-responses|anthropic [--model M]`: a built-in tool loop for raw API models, on the Rust library [Rig](https://github.com/0xPlaygrounds/rig) (OpenRouter, Gemini, OpenAI, Anthropic, and any OpenAI-compatible server such as Ollama, llama.cpp or LM Studio). Keys come from env vars only (`OPENROUTER_API_KEY`, `GEMINI_API_KEY`). OpenRouter defaults to `:free` tool models; paid models need `--allow-paid` (deepseek/ only) and `--max-cost-usd`. Writes `<run>/play/` (config, per-request log, transcript) and `<run>/cycle/surface.json`. `--max-acts` (like a run's step budget) counts `step` calls only: a `look` or `help` no longer counts. With `[store] sees = "picture"` in the run's config the player gets the game's own screen as a picture instead of the text (the game needs a `[renderer] frames` command and the model image input). `--stop-on KIND[key=value]` ends the play at an event of the game, such as reaching a goal; `--reasoning none|low|medium|high` sets how long the model thinks. `--host NAME` pins one OpenRouter host.
 - `playtrace prompt --role player --transport bash|mcp|api --acts N` prints the player prompts (`relay-0`, `player-1` for Bash, `player-2` for MCP and the tool loop).
 
 Errors come back as tool errors (`error[code]: …`); ticks and status go only to the machine envelope (MCP `_meta["playtrace/envelope"]`). If a `step` result does not arrive, send the same step again: the server looks it up and never runs it twice, and shows a result the player may have missed before anything new runs. `playtrace mcp-timeouts RUN` prints the client tool timeout for a launcher. See "MCP player server" and "playtrace play" in PROTOCOL.md.
@@ -226,7 +230,7 @@ playtrace fork <run> --at N                         # one child per try: header.
 playtrace act <child> hold right 40 ...
 ```
 
-The base run stays as it is; `fork` copies it up to the tick (same pinned build), so every child starts with identical state and its header records the parent. `new --from <run>@<tick>` would be the same call as `fork`, so there is no such flag. `scripts/agent_cycle.sh` takes `BASE=<run>@<tick>` and forks that run before the Haiku player starts.
+The base run stays as it is; `fork` copies it up to the tick (same pinned build), so every child starts with identical state and its header records the parent. `new --from <run>@<tick>` would be the same call as `fork`, so there is no such flag.
 
 `PLAYTRACE_ADAPTER_STDERR=<path>` (env) appends the adapter's stderr to that file instead of inheriting it, so a noisy adapter's log (NXEngine writes about 10 KB per `act`) does not reach an agent reading the CLI output. Unset: inherited.
 
@@ -391,7 +395,7 @@ The notes are rows of the workspace database, and the file `<runs_dir>/notebook.
 playtrace export-imitation <run>... --out <dir> [--mode blind|assisted] [--game DIR] [--include-invalid]
 ```
 
-Writes `<dir>/examples.jsonl` (all runs, in argument order) and `manifest.json` (runs, counts per run and source, created, schema note): one `(observation, goal, action)` pair per line for fine-tuning a policy. An autoplay run gives one example per `decision`, carrying exactly the input the policy was given (observation at decision tick minus reaction plus its labelled `lines`, deltas, last action, goal, summary, the action enum), the action it emitted (`keep` stays `keep`) and the buttons applied; invalid or errored decisions are skipped unless `--include-invalid`. An act or session run gives one example per `act` (the perception at its tick, no goal, the buttons joined `+`, its frames). `outcome` lists the game event kinds that followed, for reward weighting. Each run is replayed once; `--mode` overrides the observation mode. Autoplay runs need `autoplay/config.json`, which `autoplay` writes. Schema: `schema/imitation_example.json`.
+Writes `<dir>/examples.jsonl` (all runs, in argument order) and `manifest.json` (runs, counts per run and source, created, schema note): one `(observation, goal, action)` pair per line for fine-tuning a policy. An autoplay run gives one example per `decision`, carrying exactly the input the policy was given (observation at decision tick minus reaction plus its labelled `lines`, deltas, last action, goal, summary, the action enum), the action it emitted (`keep` stays `keep`) and the buttons applied; invalid or errored decisions are skipped unless `--include-invalid`. An act or session run gives one example per `act` (the perception at its tick, no goal, the buttons joined `+`, its frames). `outcome` lists the game event kinds that followed, for reward weighting. Each run is replayed once; `--mode` overrides the observation mode. A run made with a config is exported only when that config has `[data_policy."<provider>/<model>"]` with `train = true` for the player's model, because some providers' terms forbid training on their output. Autoplay runs need `autoplay/config.json`, which `autoplay` writes. Schema: `schema/imitation_example.json`.
 
 ## Schema
 
@@ -429,10 +433,6 @@ make test-relay    # builds the release binary, then scripts/stage_c/test_relay.
 `make test-quickstart` runs the README's quickstart experiment, and CI does too.
 
 `make test` runs everything, in this order and stopping at the first failure: `cargo test` (`make test-rust`), the Python suite (`make test-python`, about 2 minutes in parallel on 10 cores) and the relay test (`make test-relay`). At the last full run: 610 Rust tests, 332 Python tests and 14 relay cases passed.
-
-## Backlog
-
-- Fine-tune Laya (convaiinnovations/laya, Apache 2.0 encoder classifier with `choice` questions) per game from export-imitation pairs: map each example to a Laya `choice` question whose criteria are the action enum and whose state is the observation + goal; train with Convai's published fine-tuning notebook (data format to confirm), refit temperature on held-out pairs, gate on `route`; evaluate vs the Ollama policy on decision agreement and on autoplay progress (challenges cleared, deaths) at equal interval; zero-shot Laya is reportedly near random (0.36 vs 0.32 random on its own benchmark), so the `[policies.laya]` plugin is plumbing/speed only until fine-tuned. Installing Laya needs the owner's go-ahead (pip `laya` + torch/transformers, ~0.8 GB weights from Hugging Face).
 
 ## Licence
 

@@ -95,9 +95,9 @@ For Claude the link is best-effort and says so. Preferred option (owner suggesti
 
 ## 4. Hidden reasoning, and the raw files
 
-**Hidden reasoning is never stored.** No column holds it. `src/play.rs:212` already never extracts it. Providers' reasoning token counts are inside `output_tokens`. The viewer shows "reasoning not returned by provider", as today.
+**What a provider returns is kept; what it withholds is never extracted** (owner, 2026-12-29; until then no reasoning was stored). The built-in tool loop and `players/langchain` write the readable reasoning of each reply into `log.jsonl` (`reasoning`; null when the provider returned none; no such field in older runs). It is not in the database: no column holds it and `turns_sha256` does not cover it, so workspaces and sealed experiments are as they were. It is not in `transcript.jsonl` either, because resumed calls are built from that file. The viewer reads it from the log and shows it folded; judges and note writers are not given it. Codex keeps its reasoning encrypted, and Claude Code's log events have none, so their turns have no reasoning. Providers' reasoning token counts are inside `output_tokens`.
 
-Checked on one real Codex rollout (2026-12-02): its 14 `reasoning` records have `summary: []` and only `encrypted_content`. So no readable reasoning is on disk, and draft 1's worry was wrong. The real leak is different: `codex.jsonl` and the rollout hold the model's **visible text**, and `run-child.sh` copies them whatever the model's `store` flag says; the same is true of `play/transcript.jsonl` in older runs and of Claude's `agent-otel.jsonl` if replies are turned on.
+Checked on one real Codex rollout (2026-12-02): its 14 `reasoning` records have `summary: []` and only `encrypted_content`. So no readable reasoning is on disk, and draft 1's worry was wrong. The real leak is different: `codex.jsonl` and the rollout hold the model's **visible text**, and `run-child.sh` copies them; the same is true of `play/transcript.jsonl` in older runs and of Claude's `agent-otel.jsonl` if replies are turned on.
 
 Rules:
 - **Raw files are kept**, whatever the model. They are the only input for re-ingest, and the Codex rollout is the only full-fidelity Codex source (Codex's own OTel gives timings and output snippets, not full results). The rollout format has no official spec: **pin the Codex version in `agent-ingest` and add a fixture test.**
@@ -105,12 +105,9 @@ Rules:
 
 ## 5. The data policy
 
-`view`, `store` and `train` exist per model in the run config (`src/play.rs` `DataPolicy`, `settings::data_policy_of`). Defaults: `view` and `store` true, `train` false. **No real config sets `store = false` for any model** (only a mock-model test does), so the database does not implement it: **turn and note text is always stored.** Owner, 2026-12-02: drop it. (Hidden reasoning is a different matter and is never stored, §4. The earlier provider classifier error was about trying to extract reasoning, which this design does not do.)
+**Turn and note text is always stored and shown.** The run config could once forbid either per model (`view`, `store`); the owner dropped `store` for the database on 2026-12-02 and both everywhere on 2026-12-29. What is left of `[data_policy]` is `train`, the permission `export-imitation` checks (`docs/run-settings-and-memory-0.md`). Reasoning: §4.
 
-- **`view`** stays an API gate on reading (backend §5.3); **`train`** stays a gate on `export-imitation`. Both read the run config as today. Nothing new is needed in the tables.
-- The existing `store` switch in the tool-loop and the notebook (`note_not_stored`) is left alone as dead-but-harmless code. If a model ever needs it, it can be added back as a column; the change is additive.
-- **Claude replies (owner decided, 2026-12-07).** Turn on `OTEL_LOG_ASSISTANT_RESPONSES=1` in the relay for models whose data policy allows `store` (the default; a model whose run config says `store = false` gets `0`, which needs no database column), so the turns tab can show what Claude said (set it explicitly; it otherwise falls back to the prompts variable; content is truncated at 60 KB by default). Whether `tool_input` also carries MCP arguments is **not verified**; test once. Until then Claude's `args_json` may be only a truncated Bash string.
-- **Small bug to fix separately:** `settings::data_policy_of` matches a key by exact name or by the part after the last `/`, so `a/x` and `b/x` collide and the first wins. That still affects `view` and `train`. Match the full `provider/model` only and reject duplicates at config parse.
+- **Claude replies (owner decided, 2026-12-07).** The relay sets `OTEL_LOG_ASSISTANT_RESPONSES=1`, so the turns tab can show what Claude said (set explicitly; it otherwise falls back to the prompts variable; content is truncated at 60 KB by default). Whether `tool_input` also carries MCP arguments is **not verified**; test once. Until then Claude's `args_json` may be only a truncated Bash string.
 - **Deleting a model's text later** is not supported by a command. If ever needed, it is one `UPDATE` plus `secure_delete` and `VACUUM`, and the raw files would have to be removed by hand.
 
 
@@ -199,7 +196,7 @@ A check beside the sandbox and tool lists, so config drift or a new client versi
 Design notes (mine, not the owner's words):
 - **Allowlist of tool calls, not a search for forbidden paths**, which would miss a relative or encoded path. A refused or failed attempt counts too: the player tried.
 - **A missing, empty or unreadable trace marks the run INVALID.** A check that passes on no input proves nothing.
-- Harness-internal tools that read nothing (Codex's `clock__curr_time`) would be false alarms. Exempt them one by one, by name, in one list; decide at build from real traces.
+- Harness-internal tools that read nothing (Codex's `clock__curr_time`) would be false alarms. Exempt them one by one, by name, in one list; decide at build from real traces. The owner added one exception on 2026-12-29: Codex's two calls that list MCP resources, only when the recorded answer is an empty list (playtrace offers none).
 - One function with a small parser per trace format. It reads the raw trace, not `turn_calls`, so an ingest bug cannot hide a call; `turn_calls.tool` is free text so a violating call can still be stored and shown.
 - It runs before the ledger row is written (beside turn ingest, §6), using the existing invalid status (exact name checked at build).
 - Limit: it sees only what the client records. It detects; it does not prevent.
@@ -211,7 +208,7 @@ Design notes (mine, not the owner's words):
 
 **Recommendation: the database stays the store; OTel is, at most, a later export.** Not part of this build.
 - Keep the collector as Claude's input.
-- If Phoenix is wanted: `playtrace export-otel RUN` writes OTLP from the database (one trace per run, a span per turn, child spans per call), with text where the model's `view` flag allows. **Phoenix importing "a file" is not documented**: its documented routes are live OTLP (HTTP 6006 or gRPC 4317) and a Python dataframe. So the command should *push* to a local OTLP endpoint (or write protobuf), tested once against a local Phoenix before anyone promises it.
+- If Phoenix is wanted: `playtrace export-otel RUN` writes OTLP from the database (one trace per run, a span per turn, child spans per call), with the text. **Phoenix importing "a file" is not documented**: its documented routes are live OTLP (HTTP 6006 or gRPC 4317) and a Python dataframe. So the command should *push* to a local OTLP endpoint (or write protobuf), tested once against a local Phoenix before anyone promises it.
 - The GenAI semantic conventions are still **Development** status and moved on 2026-06-12 to `semantic-conventions-genai`, with no release yet: pin a commit, and also emit `openinference.span.kind` since Phoenix prefers OpenInference attributes. Use the crate's types for output (hex ids, string 64-bit integers), not hand-written JSON.
 - No existing tool replaces a hand-written part: Inspect AI logs are files (not SQLite, no step join), Inspect Scout and Simon Willison's `llm logs` do not ingest Claude or Codex CLI runs or gate by policy.
 
@@ -248,7 +245,7 @@ Steps ship alone:
 ## 14. Owner's answers (2026-12-07)
 
 1. **Codex in experiments:** moot after the probe (§10): no read route to the database or login. Added at the owner's suggestion: a per-run trace check for every connector (§10.1).
-2. **Claude reply text:** yes, for models whose data policy allows `store` (§5).
+2. **Claude reply text:** yes (§5).
 
 No open questions. The overall plan is **not yet approved**; nothing is to be built.
 

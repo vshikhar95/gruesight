@@ -2,3 +2,9 @@
 upstream = "https://github.com/NagyD/SDLPoP"
 commit = "f7be2e939375d369d26e1d10bcdd5ca74d3002a2"
 tree = "f5812db3754fd053d7a689a99ce94f4c7a652642"
+
+[needs]   # on the machine that builds and plays it; `playtrace doctor` checks this
+programs = ["cc", "pkg-config"]
+libraries = ["sdl2", "SDL2_image"]
+brew = "pkg-config sdl2 sdl2_image"
+apt = "build-essential pkg-config libsdl2-dev libsdl2-image-dev"

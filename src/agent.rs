@@ -295,15 +295,6 @@ pub fn ingest(run: &Path, files: &[std::path::PathBuf], sessions: &[String], kee
     if let Some(TraceRecord::Header(h)) = read_jsonl::<TraceRecord>(&run.join("trace.jsonl"))?.into_iter().next() {
         want.extend(h.agent.map(|a| a.session_id));
     }
-    // a reply is model output: stored only when the run's data policy allows it for its player model
-    let model = crate::settings::header_of(run).and_then(|h| h.who).and_then(|w| w.player_model);
-    let keep_replies = keep_replies && {
-        let ok = crate::settings::may_store(run, model.as_deref())?;
-        if !ok {
-            eprintln!("agent-ingest: --keep-replies ignored: the run's data_policy has store=false for its model");
-        }
-        ok
-    };
     let (wall, _) = load(run)?;
     want.extend(wall.iter().filter_map(|w| w.agent_session.clone()));
     if want.is_empty() {

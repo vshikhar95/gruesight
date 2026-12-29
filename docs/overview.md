@@ -52,6 +52,7 @@ flowchart LR
 | Plan an experiment | [experiment-howto.md](experiment-howto.md) |
 | Look up a word | [GLOSSARY.md](../GLOSSARY.md) |
 | Know why it is built this way | [base-layer-design.md](base-layer-design.md) section 12 and [base-layer-rulings.md](base-layer-rulings.md) |
+| See how the text compares with screenshots | [the Brogue report](../reports/brogue-text-vs-screenshot-2026-12-29/README.md) |
 | Know the research question | [memory-ladder.md](memory-ladder.md) |
 
 In the code: `src/` is the `playtrace` program (Rust). `scripts/stage_c/` is the experiment layer: the relay is a shell script, the rest is Python. `players/` starts each kind of player with nothing but the game tools. `adapters/` holds our files for each game, never the game itself. The other files in `docs/` are dated design notes, kept for their reasons; some describe plans that changed.

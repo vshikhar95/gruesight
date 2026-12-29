@@ -759,6 +759,30 @@ echo "test_relay: case 17 SKIPPED: no .venv-langchain (make langchain)"
 fi
 fi
 
+# 18) reflection with the built-in tool loop for real, not the stub: each writer's own session is continued after its run and saves a note, which the reader starts with
+if want 18; then
+printf '%s' '[{"text": "I look first.", "calls": [["look", {}]]}, {"calls": [["step", {"action": "hold right 4"}]]}, {"when": "Play is over", "text": "I ran into it.", "calls": [["note", {"text": "jump before the edge"}]]}, {"when": "noted", "text": "Done."}]' > "$T/model18.json"
+"$PY" -I "$HERE/players/langchain/fake_model.py" "$T/model18.json" "$T/model18.log" > "$T/model18.port" & MODELPID=$!
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$T/model18.port" ] && break; sleep 0.5; done
+ctl; POSTGUARD=$GUARD5 mknote tr
+"$PY" -I -c 'import sys;p=sys.argv[1];t=open(p).read();open(p,"w").write(t.replace("[guards]", sys.argv[2]+"[guards]", 1))' "$ST/experiment.toml" \
+  "$(printf '[player]\nconnector = "tool-loop"\nprovider = "local"\nmodel = "scripted"\nbase_url = "http://127.0.0.1:%s/v1"\n' "$(cat "$T/model18.port")")
+"
+RELAY_CHILD= relay; RC=$?; snap; kill "$MODELPID"; wait "$MODELPID" 2> /dev/null
+[ "$RC" = 0 ] && [ "$(sj tr state)" = complete ] || fail "tool-loop reflection: rc=$RC $(cat "$T/out.log")"
+pyc "$T/rows.jsonl" "$PLAYTRACE_WORKSPACE/playtrace.db" <<'EOF' || fail "tool-loop reflection rows"
+import json, sqlite3, sys
+rows, c = [json.loads(l) for l in open(sys.argv[1])], sqlite3.connect(sys.argv[2])
+writers = [r for r in rows if r["role"] == "writer"]
+assert len(rows) == 5 and len(writers) == 2 and all((r["status"], r["connector"]) == ("ok", "tool-loop") for r in rows), rows
+assert all((r["note_ok"], r["note_failure"], r["note_model"], r["note_cost"]) == (True, "none", "scripted", 0) for r in writers) and writers[0]["notes_written"] == 1, writers
+for r in rows:
+    said = [t for t, in c.execute("SELECT reply_text FROM model_turns WHERE run_id = ? AND role = 'note_writer' ORDER BY n", (r["run_id"],))]
+    assert said == (["I ran into it.", "Done."] if r["role"] == "writer" else []), said
+EOF
+echo "test_relay: case 18 ok"
+fi
+
 if [ -n "${ONLY:-}" ]; then
   [ "$NRAN" -gt 0 ] || { echo "test_relay: ONLY=\"$ONLY\" matched no case"; exit 1; }
   echo "test_relay: ONLY=\"$ONLY\": $NRAN case(s) ran, $NSKIP skipped; this is not a full run"

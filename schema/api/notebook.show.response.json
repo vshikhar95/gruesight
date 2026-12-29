@@ -50,6 +50,40 @@
     "bad_lines"
   ],
   "$defs": {
+    "Authored": {
+      "description": "A string with its author: either the text, or why there is none.",
+      "type": "object",
+      "properties": {
+        "author": {
+          "description": "The model, `human`, `harness`, or absent when unknown.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "author_unknown": {
+          "description": "True when the author is not recorded; the owner's viewer labels it \"author unknown\".",
+          "type": "boolean"
+        },
+        "hidden_reason": {
+          "description": "Why there is no text.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Untrusted"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
     "ClaimOut": {
       "type": "object",
       "properties": {
@@ -99,8 +133,8 @@
           }
         },
         "fact": {
-          "description": "The note, gated by the data policy of the model that wrote it. SPEC GAP: the note records no writer run,\nso the legacy defaults (core §1.8) apply rather than the writer run's own policy (core §2.4).",
-          "$ref": "#/$defs/Gated"
+          "description": "The note, with the model that wrote it.",
+          "$ref": "#/$defs/Authored"
         },
         "id": {
           "type": "string"
@@ -162,39 +196,6 @@
         "run",
         "tick"
       ]
-    },
-    "Gated": {
-      "description": "A model-written string after the gate: either the text, or why it is hidden.",
-      "type": "object",
-      "properties": {
-        "author": {
-          "description": "The model, `human`, or absent when unknown.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "author_unknown": {
-          "description": "True when the author is not recorded; the owner's viewer labels it \"author unknown\".",
-          "type": "boolean"
-        },
-        "hidden_reason": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "text": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Untrusted"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      }
     },
     "Kind": {
       "type": "object",

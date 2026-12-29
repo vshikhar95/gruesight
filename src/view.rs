@@ -127,8 +127,8 @@ fn render(title: &str, data: &Value) -> String {
     fill(HTML, &[("CSP", &csp(JS)), ("TITLE", &escape_text(title)), ("CSS", CSS), ("DATA", &embed(data)), ("JS", JS)])
 }
 
-fn footer(policy_sha: Option<&str>) -> Value {
-    json!({"generated_at": humantime::format_rfc3339_seconds(std::time::SystemTime::now()).to_string(), "core_sha": option_env!("PLAYTRACE_CORE_SHA").filter(|s| !s.is_empty()), "policy_sha": policy_sha})
+fn footer() -> Value {
+    json!({"generated_at": humantime::format_rfc3339_seconds(std::time::SystemTime::now()).to_string(), "core_sha": option_env!("PLAYTRACE_CORE_SHA").filter(|s| !s.is_empty())})
 }
 
 fn write(path: &Path, text: &str) -> Result<()> {
@@ -153,7 +153,7 @@ fn run_data(ctx: &Ctx, id: &str, back: Option<&Back>) -> Result<(Value, Value, V
     let mut tl = serde_json::to_value(&page.timeline)?;
     tl.as_object_mut().map(|o| o.remove("groups")); // each group's summary is in `groups`
     let stats = serde_json::to_value(&show.stats)?;
-    let mut data = json!({"kind": "run", "show": show, "timeline": tl, "groups": page.groups, "replay_error": page.replay_error, "footer": footer(show.policy.sha256.as_deref())});
+    let mut data = json!({"kind": "run", "show": show, "timeline": tl, "groups": page.groups, "replay_error": page.replay_error, "footer": footer()});
     if let Some(b) = back {
         data["back"] = json!(format!("{}index.html", b.root));
         data["back_title"] = json!(b.title);
@@ -198,7 +198,7 @@ fn study_page(ctx: &Ctx, out: &Path, title: &str, show: &studies::Show) -> Resul
             stats.insert(id.to_string(), s);
         }
     }
-    let data = json!({"kind": "study", "show": show, "generated": generated, "stats": stats, "root": "", "footer": footer(None)});
+    let data = json!({"kind": "study", "show": show, "generated": generated, "stats": stats, "root": "", "footer": footer()});
     write(&out.join("index.html"), &render(title, &data))
 }
 
@@ -214,7 +214,7 @@ fn game_page(ctx: &Ctx, out: &Path, game: &GameRef) -> Result<()> {
         }
     }
     let runs_rel = api::ids::rel(&game.dir, &game.runs_dir);
-    let data = json!({"kind": "game", "game": game.id, "rows": rows, "skipped": skipped, "runs_rel": format!("{}/{runs_rel}", game.id), "generated": [], "root": "", "footer": footer(None)});
+    let data = json!({"kind": "game", "game": game.id, "rows": rows, "skipped": skipped, "runs_rel": format!("{}/{runs_rel}", game.id), "generated": [], "root": "", "footer": footer()});
     write(&out.join("index.html"), &render(&game.id, &data))
 }
 
@@ -404,7 +404,7 @@ fn label_data(study: &str, seed: u64, notes: &[Note], study_dir: &Path, runs_dir
         .collect();
     let choice = |c: &[(&str, &str)]| c.iter().map(|(k, h)| json!([k, h])).collect::<Vec<_>>();
     json!({"kind": "label", "study": study, "seed": seed, "sample_sha256": sample_sha(&ids), "note_ids": ids, "notes": rows,
-           "kinds": choice(&LABEL_KINDS), "correctness": choice(&LABEL_CORRECT), "window": LABEL_WINDOW, "footer": footer(None)})
+           "kinds": choice(&LABEL_KINDS), "correctness": choice(&LABEL_CORRECT), "window": LABEL_WINDOW, "footer": footer()})
 }
 
 fn label_run(a: &Args, study: &Path) -> Result<()> {
@@ -530,28 +530,6 @@ mod tests {
         for bad in ["innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"] {
             assert!(!js.contains(bad), "{bad} in view.js");
         }
-    }
-
-    #[test]
-    fn denied_view_hides_text_and_keeps_the_reason() {
-        let (ctx, _db) = stored_run("view-policy", &[Ev::Step("hold SECRET_CMD", 4, "SECRET_OBS_TEXT"), Ev::Look("SECRET_LOOK")]);
-        let run = ctx.roots.run("view-policy/r1").unwrap();
-        let cfg = "[data_policy.\"claude-haiku-5-5\"]\nview = false\n";
-        let sha = crate::settings::config_sha(&crate::settings::parse_config(cfg.as_bytes(), "config.toml").unwrap()).unwrap();
-        std::fs::write(run.dir.join("config.toml"), cfg).unwrap();
-        let trace = std::fs::read_to_string(run.dir.join("trace.jsonl")).unwrap();
-        let (first, rest) = trace.split_once('\n').unwrap();
-        let mut h: Value = serde_json::from_str(first).unwrap();
-        h["config"] = json!({"file": "config.toml", "sha256": sha});
-        std::fs::write(run.dir.join("trace.jsonl"), format!("{h}\n{rest}")).unwrap();
-        let (html, data) = page_of(&ctx, "view-policy/r1");
-        assert!(data["show"]["policy"]["sha256"].is_string(), "the header's config hash matched, so the recorded policy was used");
-        assert_eq!(data["footer"]["policy_sha"], data["show"]["policy"]["sha256"]);
-        assert!(!html.contains("SECRET_"), "hidden text reached the page");
-        let g = &data["groups"][0];
-        assert!(g["observation"]["text"]["hidden_reason"].as_str().is_some_and(|r| r.contains("doesn't allow view")), "{g}");
-        assert!(g["summary"]["command"]["hidden_reason"].is_string());
-        assert!(g["summary"]["command"]["text"].is_null());
     }
 
     #[test]
