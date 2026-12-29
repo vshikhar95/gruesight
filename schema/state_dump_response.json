@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "StateDumpResponse",
+  "type": "object",
+  "properties": {
+    "dump": {
+      "description": "The canonical text `state_hash` digests (line per field, or `key=value` pairs).",
+      "type": "string"
+    },
+    "tick": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "tick",
+    "dump"
+  ]
+}

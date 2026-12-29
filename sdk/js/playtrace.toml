@@ -1,0 +1,6 @@
+adapter = ["node", "playtrace-adapter.mjs"]
+hash_interval = 8
+
+[autoplay]
+interval = "125ms"
+reaction = "0s"

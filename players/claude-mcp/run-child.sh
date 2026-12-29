@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# Run one isolated Claude player that plays through `playtrace mcp` (no Bash). Everything static lives in this folder
+# (.mcp.json, .claude/); the caller exports PLAYTRACE_BIN, PLAYTRACE_ROLE, PLAYTRACE_RUN, PLAYTRACE_GAME (and optionally
+# PLAYTRACE_NOTEBOOK, PLAYTRACE_NOTES_MODE, ...), which the MCP server inherits. The server decides which of the five tools exist.
+# The model is always passed explicitly (`--model`) from PLAYTRACE_MODEL, which the caller sets from the manifest's guards.model (a player and a `resume`) or from the
+# declaration's model for the call (an `ask`); the agent file names no model, and a launch without one is refused before claude runs.
+# usage: run-child.sh <max-turns> <prompt> [extra claude flags...]     (e.g. --resume <id>: same folder, same flags)
+set -u
+[ $# -ge 2 ] || { echo "usage: run-child.sh <max-turns> <prompt> [extra claude flags...]" >&2; exit 2; }
+HERE=$(cd "$(dirname "$0")" && pwd); TURNS=$1 PROMPT=$2; shift 2
+[ -n "${PLAYTRACE_MODEL:-}" ] || { echo "run-child.sh: PLAYTRACE_MODEL is not set: the model is pinned by the caller (the manifest's guards.model), never by this folder" >&2; exit 2; }
+# (checked before the temp copy below, so a refusal costs nothing and needs no tools on PATH; a writer call has no MCP server, so no timeout)
+if [ "${RUN_MODE:-}" != writer ]; then
+  # MCP_TOOL_TIMEOUT (ms) must be above the connector's wait, which is above the run's step deadline plus rebuild budget (design D7).
+  # One function computes it (`playtrace mcp-timeouts`). A value from the environment is used only if it is not below that.
+  NEED=
+  if [ -n "${PLAYTRACE_BIN:-}" ] && [ -n "${PLAYTRACE_RUN:-}" ]; then NEED=$("$PLAYTRACE_BIN" mcp-timeouts "$PLAYTRACE_RUN") || exit 2; fi
+  if [ -z "${MCP_TOOL_TIMEOUT:-}" ]; then
+    [ -n "$NEED" ] || { echo "run-child.sh: set MCP_TOOL_TIMEOUT, or PLAYTRACE_BIN and PLAYTRACE_RUN so it can be computed" >&2; exit 2; }
+    MCP_TOOL_TIMEOUT=$NEED
+  elif [ -n "$NEED" ] && [ "$MCP_TOOL_TIMEOUT" -lt "$NEED" ] 2> /dev/null; then
+    echo "run-child.sh: MCP_TOOL_TIMEOUT=$MCP_TOOL_TIMEOUT ms is below the $NEED ms this run needs (step deadline + rebuild budget + margins); unset it or raise it" >&2; exit 2
+  fi
+fi
+# The model is launched from a temp COPY of this folder, outside any repo, so no CLAUDE.md of the operator's repo or its parent folders can reach it (design doc 12).
+# The base is ${TMPDIR:-/tmp} (the relay's env -i has no TMPDIR); it and all its parents must hold no CLAUDE.md and no .git, or the launch is refused.
+# A player and its later `--resume` must run from the SAME path (Claude stores a session per working directory), so the player's folder is named from a hash of
+# PLAYTRACE_RUN, which both calls carry; it is removed and copied fresh (dotfiles included) on every launch. A writer call never resumes: a fresh mktemp folder, left behind (small).
+BASE=$(cd "${TMPDIR:-/tmp}" && pwd -P) || exit 2
+d=$BASE
+while :; do
+  if [ -e "$d/CLAUDE.md" ] || [ -e "$d/CLAUDE.local.md" ] || [ -e "$d/.claude/CLAUDE.md" ] || [ -e "$d/.git" ]; then
+    echo "run-child.sh: $d holds a CLAUDE.md or is inside a git work tree: set TMPDIR to a folder outside any repo" >&2; exit 2
+  fi
+  [ "$d" = / ] && break; d=${d%/*}; d=${d:-/}   # parameter expansion, not dirname: the loop must end even with no usable PATH
+done
+# Everything lives under a per-user private folder (mode 700, not a symlink, ours), never directly in shared /tmp: nobody else can pre-create or symlink the paths below.
+ME=$(id -u); PRIV=$BASE/playtrace-$ME
+mkdir -m 700 "$PRIV" 2> /dev/null
+OWNER=$(stat -c %u "$PRIV" 2> /dev/null || stat -f %u "$PRIV" 2> /dev/null)   # GNU first: GNU `stat -f` prints to stdout before failing
+{ [ -d "$PRIV" ] && [ ! -L "$PRIV" ] && [ "$OWNER" = "$ME" ]; } || { echo "run-child.sh: $PRIV is not a real directory owned by uid $ME: refusing" >&2; exit 2; }
+chmod 700 "$PRIV" || exit 2
+if [ "${RUN_MODE:-}" != writer ] && [ -n "${PLAYTRACE_RUN:-}" ]; then
+  CWD=$PRIV/player-$(printf %s "$PLAYTRACE_RUN" | shasum -a 256 | cut -c1-16); rm -rf "$CWD"; mkdir -m 700 "$CWD" || exit 2
+else
+  CWD=$(mktemp -d "$PRIV/writer.XXXXXX") || exit 2
+fi
+cp -R "$HERE/." "$CWD/" && cd "$CWD" || exit 2
+# RUN_MODE=writer: a fresh call that has NO tools (a note method's `ask`): no MCP config, an empty tool list, no allowed tools, and nothing that names a run, role,
+# notebook, game or note source in its environment. A writer that needs notes gets their text in its prompt; the harness writes the notes.
+if [ "${RUN_MODE:-}" = writer ]; then
+  exec env -u CLAUDE_CODE_SESSION_ID -u PLAYTRACE_BIN -u PLAYTRACE_ROLE -u PLAYTRACE_RUN -u PLAYTRACE_GAME -u PLAYTRACE_NOTEBOOK -u PLAYTRACE_NOTE_SOURCE \
+    -u PLAYTRACE_WORKSPACE -u PLAYTRACE_MEMORY_WRITE -u PLAYTRACE_NOTES_MODE -u PLAYTRACE_EXPERIENCE_SINCE_FORK CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1 CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 \
+    claude -p "$PROMPT" --model "$PLAYTRACE_MODEL" --max-turns "$TURNS" --setting-sources project,local --strict-mcp-config --tools "" "$@"
+fi
+# The tools of this role: a player has step, look and help; notes only when the connector gets a notebook, and note, replace_note and withdraw_note only when notes may be written;
+# the reflect role has only note and notes. The connector lists the same set (it decides from the same variables), so a client flag and the server agree.
+P=mcp__playtrace__
+if [ "${PLAYTRACE_ROLE:-player}" = reflect ]; then TOOLS=${P}notes; [ "${PLAYTRACE_MEMORY_WRITE:-free}" = off ] || TOOLS=$TOOLS,${P}note
+else
+  TOOLS=${P}step,${P}look,${P}help
+  if [ -n "${PLAYTRACE_NOTEBOOK:-}" ]; then TOOLS=$TOOLS,${P}notes; [ "${PLAYTRACE_MEMORY_WRITE:-free}" = off ] || TOOLS=$TOOLS,${P}note,${P}replace_note,${P}withdraw_note; fi
+fi
+ALLOWED=(); for t in ${TOOLS//,/ }; do ALLOWED+=("$t"); done
+exec env -u CLAUDE_CODE_SESSION_ID CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1 CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 MCP_TOOL_TIMEOUT="$MCP_TOOL_TIMEOUT" \
+  claude -p "$PROMPT" --agent player --model "$PLAYTRACE_MODEL" --max-turns "$TURNS" \
+  --setting-sources project,local --strict-mcp-config --mcp-config "$CWD/.mcp.json" \
+  --tools "$TOOLS" --allowedTools "${ALLOWED[@]}" "$@"

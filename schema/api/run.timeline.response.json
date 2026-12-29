@@ -1,0 +1,488 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Timeline",
+  "type": "object",
+  "properties": {
+    "end_tick": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "fork_tick": {
+      "description": "`None` for a run that is not a fork.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint64",
+      "minimum": 0
+    },
+    "groups": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/GroupSummary"
+      }
+    },
+    "marks": {
+      "description": "Not paged.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Mark"
+      }
+    },
+    "next_cursor": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "other_turns": {
+      "description": "Stored model turns that made no step, in order: looks, closing words, the note writer's and the probe's calls.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ModelTurn"
+      }
+    },
+    "run": {
+      "type": "string"
+    },
+    "start_looks": {
+      "description": "Looks made before the first step (stored runs only).",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Look"
+      }
+    },
+    "store_warning": {
+      "description": "The run has a `run.id` but its rows were not found or readable: `groups` are the file-derived ones, not the player's steps.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "unattributed": {
+      "description": "Model requests in no group (tool calls without `acts`, such as look and help). The groups' costs plus this\none are `rules::cost`'s agent.jsonl sum.",
+      "$ref": "#/$defs/Unattributed"
+    }
+  },
+  "required": [
+    "run",
+    "end_tick",
+    "marks",
+    "groups",
+    "unattributed",
+    "other_turns",
+    "start_looks"
+  ],
+  "$defs": {
+    "Gated": {
+      "description": "A model-written string after the gate: either the text, or why it is hidden.",
+      "type": "object",
+      "properties": {
+        "author": {
+          "description": "The model, `human`, or absent when unknown.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "author_unknown": {
+          "description": "True when the author is not recorded; the owner's viewer labels it \"author unknown\".",
+          "type": "boolean"
+        },
+        "hidden_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Untrusted"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "GroupSummary": {
+      "type": "object",
+      "properties": {
+        "agent_session": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "command": {
+          "$ref": "#/$defs/Gated"
+        },
+        "group": {
+          "description": "`game/run#N`, N the 0-based index in the timeline's groups.",
+          "type": "string"
+        },
+        "index": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "model_requests": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ModelRequest"
+          }
+        },
+        "observation_tick": {
+          "description": "Where the observation is taken: `tick_to`.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "reconstructible": {
+          "type": "boolean"
+        },
+        "steps": {
+          "description": "Wall lines in the group.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "tick_from": {
+          "description": "The first line's tick.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "tick_to": {
+          "description": "The last line's tick plus its frames.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "wall_end": {
+          "type": "string"
+        },
+        "wall_start": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "group",
+        "index",
+        "tick_from",
+        "tick_to",
+        "wall_start",
+        "wall_end",
+        "command",
+        "steps",
+        "model_requests",
+        "reconstructible",
+        "observation_tick"
+      ]
+    },
+    "Look": {
+      "description": "A `look` the player made: a stored observation that no step returned.",
+      "type": "object",
+      "properties": {
+        "n": {
+          "description": "`observations.n`: the order of everything the player saw.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "sha256": {
+          "description": "Only when the text is shown (a hidden look's hash would still identify it).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "$ref": "#/$defs/Gated"
+        },
+        "tick": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "n",
+        "tick",
+        "text"
+      ]
+    },
+    "Mark": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/MarkKind"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Untrusted"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tick": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "tick",
+        "kind"
+      ]
+    },
+    "MarkKind": {
+      "type": "string",
+      "enum": [
+        "death",
+        "setback",
+        "place",
+        "takeoff",
+        "land",
+        "check_failed",
+        "fork",
+        "feedback"
+      ]
+    },
+    "ModelRequest": {
+      "type": "object",
+      "properties": {
+        "cost_usd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "input_tokens": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "latency_ms": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "output_tokens": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "request_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "ModelTurn": {
+      "type": "object",
+      "properties": {
+        "calls": {
+          "description": "Every tool call of this turn, in order (one turn can make several).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TurnCall"
+          }
+        },
+        "cost_usd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "finish_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "input_tokens": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "latency_ms": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "n": {
+          "description": "The turn's number in the run; `None` when it comes from agent.jsonl.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "output_tokens": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "reasoning": {
+          "$ref": "#/$defs/Gated"
+        },
+        "request_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "role": {
+          "description": "player, planner, policy, note_writer or probe.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "description": "Which player's record it was read from (tool_loop, codex_rollout, claude_otel, autoplay).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "description": "What the model said, or why there is no text.",
+          "$ref": "#/$defs/Gated"
+        },
+        "wall": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "text",
+        "calls",
+        "reasoning"
+      ]
+    },
+    "TurnCall": {
+      "description": "One tool call of a model turn.",
+      "type": "object",
+      "properties": {
+        "args": {
+          "description": "`None` when the player's own record has no arguments.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Gated"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "is_error": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "result": {
+          "description": "What the tool answered, for a call that made no step (a step's answer is its group's observation).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Gated"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "step": {
+          "description": "The step (`steps.seq`) this call made.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "step_link": {
+          "description": "How that is known: `envelope` or `tool_use_id` (exact), `wall_window` (from the clock times: best effort).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tool": {
+          "$ref": "#/$defs/Gated"
+        }
+      },
+      "required": [
+        "tool"
+      ]
+    },
+    "Unattributed": {
+      "description": "Model requests that are in no group, and their cost (8 decimal places).",
+      "type": "object",
+      "properties": {
+        "cost_usd": {
+          "type": "number",
+          "format": "double"
+        },
+        "requests": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "requests",
+        "cost_usd"
+      ]
+    },
+    "Untrusted": {
+      "type": "string",
+      "x-playtrace-untrusted": true
+    }
+  }
+}

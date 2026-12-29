@@ -1,0 +1,3 @@
+The playtrace CLI is `playtrace`, already set to this session's run: write `playtrace act <command>`, with no run directory.
+{continuing}Start with: playtrace act look
+{notebook}Play about {acts} act commands{end}

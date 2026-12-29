@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "GroupReq",
+  "type": "object",
+  "properties": {
+    "group": {
+      "description": "The full id, `game/run#N`.",
+      "type": "string"
+    },
+    "run": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "run",
+    "group"
+  ]
+}

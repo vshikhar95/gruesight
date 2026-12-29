@@ -1,0 +1,7 @@
+# `playtrace adapter fetch mari0`: Mari0 AE at this commit, plus the files beside this one and the Lua SDK.
+upstream = "https://github.com/alesan99/mari0_ae"
+commit = "c75ae929ab3be484b3ce50b2075b7d99b55352b1"
+tree = "e61c667e466112d377b9ef21ea76ad1236b9a402"
+
+[sdk]
+"lua/playtrace" = "tools/playtrace/sdk/playtrace"

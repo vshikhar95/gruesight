@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Signal Crossing</title>
+<style>
+  body { max-width: 48rem; margin: 8vh auto; padding: 1rem; color: #e8e6db; background: #152425; font: 1rem/1.55 system-ui; }
+  pre { color: #f8dd97; font: clamp(.72rem,2vw,1.05rem)/1.5 monospace; overflow-x: auto; }
+  button { font: inherit; padding: .25rem .75rem; }
+</style>
+<h1>Signal Crossing</h1>
+<pre id="screen" aria-label="Game screen"></pre>
+<p>Use the left and right arrow keys to move and Space to jump.</p>
+<button id="restart">Restart</button>
+<script type="module">
+  import { newGame, screen, update, tickRate } from "./game.mjs";
+  const seed = Number(new URLSearchParams(location.search).get("seed")) >>> 0;
+  let game = newGame(seed), held = new Set(), previous = new Set();
+  const draw = () => document.querySelector("#screen").textContent = screen(game);
+  const keys = { ArrowLeft: "left", ArrowRight: "right", Space: "jump" };
+  for (const type of ["keydown", "keyup"]) addEventListener(type, e => {
+    if (!(e.code in keys) || e.target.tagName === "BUTTON") return;
+    e.preventDefault();
+    if (type === "keydown") held.add(keys[e.code]); else held.delete(keys[e.code]);
+  });
+  addEventListener("blur", () => held.clear());
+  document.querySelector("#restart").onclick = e => {
+    game = newGame(seed); held.clear(); previous.clear(); e.target.blur(); draw();
+  };
+  setInterval(() => { update(game, held, previous); previous = new Set(held); draw(); }, 1000 / tickRate);
+  draw();
+</script>
+</html>

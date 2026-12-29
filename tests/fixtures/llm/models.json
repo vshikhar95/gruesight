@@ -1,0 +1,6 @@
+{"data":[
+{"id":"a/small:free","hugging_face_id":"acme/small","context_length":8000,"supported_parameters":["tools","temperature"]},
+{"id":"b/big:free","context_length":128000,"supported_parameters":["tools"]},
+{"id":"c/notools:free","context_length":200000,"supported_parameters":["temperature"]},
+{"id":"d/paid","context_length":300000,"supported_parameters":["tools"]}
+]}

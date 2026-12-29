@@ -1,0 +1,1 @@
+{"id":"0bf528b0","fact":"a tap jump is not enough for the first pipe","evidence":[{"run":"20261125T105542Z-s0","tick":30,"event_ids":["0:scene:0","0:attempt:0","0:actor_enter:0","0:music_cue:0"]}],"by":"agent","created":"2026-11-25T10:55:43Z","build":"b74c158","writer":{"mode":"blind","strict":false,"facts":["experience"]}}

@@ -1,0 +1,19 @@
+aspect = "mechanics-reason"
+version = "1"
+title = "Mechanics and reasons"
+question = "Does the game give the player a clear, stated reason for each mechanic and objective, so actions make sense in the fiction?"
+projection = "screenplay"
+caps = []
+not_assessable = "The run never introduces a mechanic or objective in text, or the screenplay contains no goal statements or system explanations."
+look_for = [
+  "When a new mechanic first appears, does the text say what it is for? Quote the line.",
+  "Is each objective tied to a reason in the story (who asks, why it matters)?",
+  "Do the rules stay consistent (same action, same result) across the run?",
+  "Are there mechanics used without any prior mention?",
+  "Does the explanation arrive at the moment of need, or long before or after?",
+  "Do in-fiction names for things stay stable, or do they change between lines?",
+]
+[anchors]
+"1" = "Defects first: objectives appear with no reason ('go to the marker'), mechanics are used before they are explained, names for the same thing change, and the same action gives different results. Reads as an AI prototype."
+"3" = "Goals are stated and rules mostly hold, but the reasons are thin (a single line, or only a tutorial box). Some mechanics are introduced late or without a reason. Missing for a 5: a fiction reason at each introduction."
+"5" = "Each mechanic and objective is introduced at the moment it is needed, with a reason from the story quoted in the screenplay. Names and rules stay consistent for the whole run."

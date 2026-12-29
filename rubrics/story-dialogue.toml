@@ -1,0 +1,19 @@
+aspect = "story-dialogue"
+version = "1"
+title = "Story and dialogue"
+question = "Does the written story and dialogue read like it came from a shipped game with a distinct voice, rather than generic filler?"
+projection = "screenplay"
+caps = []
+not_assessable = "The run reaches no dialogue, narration or text beats, or the screenplay is empty or only system messages."
+look_for = [
+  "Do speakers sound different from each other? Quote two lines from different characters and compare diction and length.",
+  "Do lines say something specific (names, places, stakes) or could they be pasted into any game?",
+  "Is exposition dumped in one long block, or spread across short beats?",
+  "Do later lines refer back to earlier ones (a name, a promise, an event) as shown in the screenplay?",
+  "Are there repeated lines, stock phrases, or filler like 'the journey begins' that signal generated text?",
+  "Do dialogue choices (if any) differ in tone or content, or just reword the same reply?",
+]
+[anchors]
+"1" = "Defects first: lines are interchangeable between speakers, stock phrases repeat (the same line appears 3+ times), exposition arrives as one 60+ word block, nothing refers back to earlier events. Reads as an AI prototype."
+"3" = "Grammatical and clear, but speakers share one voice and the content is generic. One or two lines have a specific detail, and few callbacks. Missing for a 5: a distinct voice per speaker and lines only this world could say."
+"5" = "Speakers are distinguishable from quotes alone, lines carry specific names and stakes, beats are short, and at least two callbacks to earlier events appear verbatim in the screenplay. No repeated filler."

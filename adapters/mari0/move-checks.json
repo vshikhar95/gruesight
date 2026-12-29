@@ -1,0 +1,5 @@
+{"checks": [
+ {"name": "walk_right", "start": "1-1", "seed": 1, "steps": ["hold right 60", "wait 10"], "tick": 70, "hash": "2035403a4ca89f27"},
+ {"name": "die_first_goomba", "start": "1-1", "seed": 1, "steps": ["hold right 180"], "tick": 180, "hash": "3edcd70088662631"},
+ {"name": "stomp_first_goomba", "start": "1-1", "seed": 1, "steps": ["hold right 124", "hold right jump 4", "hold right 60"], "tick": 188, "hash": "1c7a8fe9c32b64b0"}
+]}

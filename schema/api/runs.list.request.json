@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ListReq",
+  "type": "object",
+  "properties": {
+    "cursor": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "filter": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Filter"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "game": {
+      "type": "string"
+    },
+    "limit": {
+      "description": "Default 100, maximum 1000.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint",
+      "minimum": 0
+    },
+    "sort": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Sort"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "game"
+  ],
+  "$defs": {
+    "Filter": {
+      "type": "object",
+      "properties": {
+        "live": {
+          "description": "Only live runs (true) or only runs that are not live (false).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "model": {
+          "description": "A model in the run's `models`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "parent": {
+          "description": "The parent run: `game/run` or the bare run name.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "preset": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "since": {
+          "description": "Runs created at or after this ISO-8601 UTC time or date prefix (`2026-11-28`, `2026-11-28T10:00:00Z`), compared as text.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Sort": {
+      "description": "`id` is newest first by `created` (run ids are not all timestamps, e.g. `probe-ckB-p01`); the others are\ndescending, a missing cost last. Ties are broken by id order.",
+      "type": "string",
+      "enum": [
+        "id",
+        "cost",
+        "deaths",
+        "end_tick"
+      ]
+    }
+  }
+}

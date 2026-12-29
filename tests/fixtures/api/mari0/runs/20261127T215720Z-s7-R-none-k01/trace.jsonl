@@ -1,0 +1,107 @@
+{"type":"header","protocol":"playtrace/1","game":"mari0-ae","game_version":"13.2 (10/26/2024)","git":"b74c15884f8364cd410083e9accc415ad1cfb47c","seed":7,"start":"1-1","settings":{},"tick_rate":60,"screen":{"w":800,"h":448},"mode":"blind","hash_interval":60,"created":"2026-11-27T21:57:20Z","event_kinds":[{"kind":"scene","description":"a level or sublevel started","fields":{"place":"WORLD w-l [SUBLEVEL n]"},"standard":"scene"},{"kind":"attempt","description":"a level attempt began","fields":{"challenge":"w-l"},"standard":"attempt"},{"kind":"fail","description":"Mario died","fields":{"challenge":"w-l","reason":"pit | enemy | time"},"standard":"fail"},{"kind":"retry","description":"Mario respawned after dying (or a game over restart)","fields":{"challenge":"w-l","reason":"pit | enemy | time | game over"},"standard":"retry"},{"kind":"success","description":"the level was cleared (flagpole or castle)","fields":{"challenge":"w-l"},"standard":"success"},{"kind":"actor_enter","description":"an enemy or hazard appeared","fields":{"actor":"name","from":"edge or 'level start'","id":"stable id"},"standard":"actor_enter"},{"kind":"actor_exit","description":"an enemy or hazard left or died","fields":{"actor":"name","id":"stable id","to":"edge, the pit or the graveyard"},"standard":"actor_exit"},{"kind":"music_cue","description":"a music track started","fields":{"action":"start","track":"name"},"standard":"music_cue"},{"kind":"sfx","description":"a sound effect played","fields":{"name":"sound name"},"standard":"sfx"},{"kind":"coin","description":"the coin counter changed","fields":{"coins":"total"},"standard":null},{"kind":"powerup","description":"Mario grew or got a flower","fields":{"size":"big | fire"},"standard":null},{"kind":"block_hit","description":"a block was hit from below","fields":{"tile":"tile id","x":"tile x","y":"tile y"},"standard":null},{"kind":"takeoff","description":"Mario left the ground (experimental flight event)","fields":{"cause":"jump | fall | other. A walk-off is fall; a jump is jump; a stomp bounce or spring launch starts a NEW flight (the old one closes without a land) and is jump if the jump button is held at that tick, else other","flight":"flight id, 1.. per reset","x":"tenths of a tile, centre of Mario","y":"tenths of a tile, y down; the last grounded position (the current one for a stomp bounce)"},"standard":null},{"kind":"apex","description":"highest point of a flight (experimental flight event); absent if the flight never rose above its takeoff","fields":{"at_tick":"the tick the apex was reached; the event is stamped one tick later (or at the land tick)","flight":"flight id","x":"tenths of a tile","y":"tenths of a tile, the true apex (minimum y)"},"standard":null},{"kind":"land","description":"Mario is supported again (experimental flight event). Pipes, vines, flag, death, swimming and level changes are not flights: an open flight is dropped with no land","fields":{"flight":"flight id","x":"tenths of a tile","y":"tenths of a tile"},"standard":null},{"kind":"portal_shot","description":"a portal was shot","fields":{"angle":"degrees, 0 = up, -90 = right, 90 = left","portal":"1 (blue) or 2 (orange)"},"standard":null}],"hints":["Time is frozen between commands; `step N buttons...` advances N frames (60 per second). Dying 3 times restarts the level with 3 lives.","Controls: left/right walk, run = hold to run (faster), jump = hold for a higher jump (release it before the next jump), up/down, use, reload.","told: Walking ~6.4 tiles/s, running ~9 tiles/s. A short jump tap (4 frames) rises ~2.4 tiles; holding jump 30 frames rises ~5 tiles and covers ~6 tiles sideways while running.","told: Stomp enemies by landing on them. Pits kill. Hit ? and brick blocks from below. Time runs out at 0 (the clock shows 400 at the start and counts ~2.5 per second).","told: Portal gun: portal1 (blue) and portal2 (orange) shoot a portal in the aim direction. Aim = the way Mario faces; hold up for 45 degrees up, down for 45 degrees down, up+down for straight up. Portals only stick to flat portalable tiles (not all ground/bricks).","The grid in the observation is one character per tile, @ is Mario; read the 'Nearby' and 'Pits' lines for distances in tiles."],"build":{"commit":"b74c15884f8364cd410083e9accc415ad1cfb47c","prefix":"","adapter":["luajit","tools/playtrace/adapter.lua"]},"core":{"version":"0.1.0","sha":"164a7925c4e9c9c49178dbe58c26aa720dc04b81"},"parent":{"run":"20261127T215720Z-s7","tick":0},"facts":["experience"],"profile":"platformer/0"}
+{"type":"event","tick":0,"t_ms":0,"kind":"scene","span":null,"data":{"place":"WORLD 1-1"}}
+{"type":"event","tick":0,"t_ms":0,"kind":"attempt","span":null,"data":{"challenge":"1-1"}}
+{"type":"event","tick":0,"t_ms":0,"kind":"actor_enter","span":null,"data":{"actor":"goomba#1","from":"level start","id":"goomba#1"}}
+{"type":"event","tick":0,"t_ms":0,"kind":"music_cue","span":null,"data":{"action":"start","track":"overworld"}}
+{"type":"event","tick":0,"t_ms":0,"kind":"act","span":null,"data":{"buttons":["right"],"frames":30}}
+{"type":"event","tick":30,"t_ms":500,"kind":"act","span":null,"data":{"buttons":["right","run"],"frames":60}}
+{"type":"event","tick":90,"t_ms":1500,"kind":"act","span":null,"data":{"buttons":["right","run","jump"],"frames":25}}
+{"type":"event","tick":91,"t_ms":1516,"kind":"sfx","span":null,"data":{"name":"jump"}}
+{"type":"event","tick":91,"t_ms":1516,"kind":"takeoff","span":null,"data":{"cause":"jump","flight":1,"x":122,"y":126}}
+{"type":"event","tick":115,"t_ms":1916,"kind":"act","span":null,"data":{"buttons":["right","run"],"frames":30}}
+{"type":"event","tick":120,"t_ms":2000,"kind":"apex","span":null,"data":{"at_tick":119,"flight":1,"x":165,"y":77}}
+{"type":"event","tick":140,"t_ms":2333,"kind":"land","span":null,"data":{"flight":1,"x":197,"y":126}}
+{"type":"event","tick":145,"t_ms":2416,"kind":"act","span":null,"data":{"buttons":["right","run"],"frames":90}}
+{"type":"event","tick":235,"t_ms":3916,"kind":"act","span":null,"data":{"buttons":["right","run","jump"],"frames":25}}
+{"type":"event","tick":236,"t_ms":3933,"kind":"sfx","span":null,"data":{"name":"jump"}}
+{"type":"event","tick":236,"t_ms":3933,"kind":"takeoff","span":null,"data":{"cause":"jump","flight":2,"x":276,"y":126}}
+{"type":"event","tick":260,"t_ms":4333,"kind":"act","span":null,"data":{"buttons":["right","run"],"frames":60}}
+{"type":"event","tick":263,"t_ms":4383,"kind":"apex","span":null,"data":{"at_tick":262,"flight":2,"x":285,"y":86}}
+{"type":"event","tick":271,"t_ms":4516,"kind":"actor_exit","span":null,"data":{"actor":"goomba#1","id":"goomba#1","to":"the left edge"}}
+{"type":"event","tick":276,"t_ms":4600,"kind":"land","span":null,"data":{"flight":2,"x":299,"y":106}}
+{"type":"event","tick":280,"t_ms":4666,"kind":"takeoff","span":null,"data":{"cause":"fall","flight":3,"x":303,"y":106}}
+{"type":"event","tick":282,"t_ms":4700,"kind":"actor_enter","span":null,"data":{"actor":"goomba#2","from":"right edge","id":"goomba#2"}}
+{"type":"event","tick":292,"t_ms":4866,"kind":"land","span":null,"data":{"flight":3,"x":321,"y":126}}
+{"type":"event","tick":320,"t_ms":5333,"kind":"act","span":null,"data":{"buttons":["right","run","jump"],"frames":25}}
+{"type":"event","tick":321,"t_ms":5350,"kind":"sfx","span":null,"data":{"name":"jump"}}
+{"type":"event","tick":321,"t_ms":5350,"kind":"takeoff","span":null,"data":{"cause":"jump","flight":4,"x":363,"y":126}}
+{"type":"event","tick":345,"t_ms":5750,"kind":"act","span":null,"data":{"buttons":["right","run"],"frames":30}}
+{"type":"event","tick":350,"t_ms":5833,"kind":"apex","span":null,"data":{"at_tick":349,"flight":4,"x":383,"y":77}}
+{"type":"event","tick":362,"t_ms":6033,"kind":"land","span":null,"data":{"flight":4,"x":396,"y":96}}
+{"type":"event","tick":369,"t_ms":6150,"kind":"takeoff","span":null,"data":{"cause":"fall","flight":5,"x":403,"y":96}}
+{"type":"event","tick":375,"t_ms":6250,"kind":"act","span":null,"data":{"buttons":["right","run"],"frames":20}}
+{"type":"event","tick":377,"t_ms":6283,"kind":"actor_enter","span":null,"data":{"actor":"goomba#3","from":"right edge","id":"goomba#3"}}
+{"type":"event","tick":384,"t_ms":6400,"kind":"land","span":null,"data":{"flight":5,"x":427,"y":126}}
+{"type":"event","tick":385,"t_ms":6416,"kind":"actor_enter","span":null,"data":{"actor":"goomba#4","from":"right edge","id":"goomba#4"}}
+{"type":"event","tick":387,"t_ms":6450,"kind":"fail","span":null,"data":{"challenge":"1-1","reason":"enemy"}}
+{"type":"event","tick":387,"t_ms":6450,"kind":"sfx","span":null,"data":{"name":"death"}}
+{"type":"event","tick":395,"t_ms":6583,"kind":"act","span":null,"data":{"buttons":[],"frames":180}}
+{"type":"event","tick":575,"t_ms":9583,"kind":"act","span":null,"data":{"buttons":[],"frames":270,"until":"retry"}}
+{"type":"event","tick":845,"t_ms":14083,"kind":"scene","span":null,"data":{"place":"WORLD 1-1"}}
+{"type":"event","tick":845,"t_ms":14083,"kind":"retry","span":null,"data":{"challenge":"1-1","reason":"enemy"}}
+{"type":"event","tick":845,"t_ms":14083,"kind":"actor_enter","span":null,"data":{"actor":"goomba#5","from":"level start","id":"goomba#5"}}
+{"type":"event","tick":845,"t_ms":14083,"kind":"music_cue","span":null,"data":{"action":"start","track":"overworld"}}
+{"type":"event","tick":845,"t_ms":14083,"kind":"act","span":null,"data":{"buttons":["right"],"frames":30}}
+{"type":"event","tick":875,"t_ms":14583,"kind":"act","span":null,"data":{"buttons":["right","run"],"frames":60}}
+{"type":"event","tick":935,"t_ms":15583,"kind":"act","span":null,"data":{"buttons":["right","run","jump"],"frames":25}}
+{"type":"event","tick":936,"t_ms":15600,"kind":"sfx","span":null,"data":{"name":"jump"}}
+{"type":"event","tick":936,"t_ms":15600,"kind":"takeoff","span":null,"data":{"cause":"jump","flight":6,"x":122,"y":126}}
+{"type":"event","tick":960,"t_ms":16000,"kind":"act","span":null,"data":{"buttons":["right","run"],"frames":30}}
+{"type":"event","tick":965,"t_ms":16083,"kind":"apex","span":null,"data":{"at_tick":964,"flight":6,"x":165,"y":77}}
+{"type":"event","tick":985,"t_ms":16416,"kind":"land","span":null,"data":{"flight":6,"x":197,"y":126}}
+{"type":"event","tick":990,"t_ms":16500,"kind":"act","span":null,"data":{"buttons":["right","run"],"frames":90}}
+{"type":"event","tick":1080,"t_ms":18000,"kind":"act","span":null,"data":{"buttons":["right","run","jump"],"frames":25}}
+{"type":"event","tick":1081,"t_ms":18016,"kind":"sfx","span":null,"data":{"name":"jump"}}
+{"type":"event","tick":1081,"t_ms":18016,"kind":"takeoff","span":null,"data":{"cause":"jump","flight":7,"x":276,"y":126}}
+{"type":"event","tick":1105,"t_ms":18416,"kind":"act","span":null,"data":{"buttons":["right","run"],"frames":60}}
+{"type":"event","tick":1108,"t_ms":18466,"kind":"apex","span":null,"data":{"at_tick":1107,"flight":7,"x":285,"y":86}}
+{"type":"event","tick":1116,"t_ms":18600,"kind":"actor_exit","span":null,"data":{"actor":"goomba#5","id":"goomba#5","to":"the left edge"}}
+{"type":"event","tick":1121,"t_ms":18683,"kind":"land","span":null,"data":{"flight":7,"x":299,"y":106}}
+{"type":"event","tick":1125,"t_ms":18750,"kind":"takeoff","span":null,"data":{"cause":"fall","flight":8,"x":303,"y":106}}
+{"type":"event","tick":1127,"t_ms":18783,"kind":"actor_enter","span":null,"data":{"actor":"goomba#6","from":"right edge","id":"goomba#6"}}
+{"type":"event","tick":1137,"t_ms":18950,"kind":"land","span":null,"data":{"flight":8,"x":321,"y":126}}
+{"type":"event","tick":1165,"t_ms":19416,"kind":"act","span":null,"data":{"buttons":["right","run","jump"],"frames":25}}
+{"type":"event","tick":1166,"t_ms":19433,"kind":"sfx","span":null,"data":{"name":"jump"}}
+{"type":"event","tick":1166,"t_ms":19433,"kind":"takeoff","span":null,"data":{"cause":"jump","flight":9,"x":363,"y":126}}
+{"type":"event","tick":1190,"t_ms":19833,"kind":"act","span":null,"data":{"buttons":["right"],"frames":12}}
+{"type":"event","tick":1195,"t_ms":19916,"kind":"apex","span":null,"data":{"at_tick":1194,"flight":9,"x":383,"y":77}}
+{"type":"event","tick":1202,"t_ms":20033,"kind":"act","span":null,"data":{"buttons":["right","run"],"frames":15}}
+{"type":"event","tick":1207,"t_ms":20116,"kind":"land","span":null,"data":{"flight":9,"x":394,"y":96}}
+{"type":"event","tick":1215,"t_ms":20250,"kind":"takeoff","span":null,"data":{"cause":"fall","flight":10,"x":403,"y":96}}
+{"type":"event","tick":1217,"t_ms":20283,"kind":"act","span":null,"data":{"buttons":["right","run"],"frames":10}}
+{"type":"event","tick":1224,"t_ms":20400,"kind":"actor_enter","span":null,"data":{"actor":"goomba#7","from":"right edge","id":"goomba#7"}}
+{"type":"event","tick":1227,"t_ms":20450,"kind":"act","span":null,"data":{"buttons":["right","run"],"frames":6}}
+{"type":"event","tick":1230,"t_ms":20500,"kind":"land","span":null,"data":{"flight":10,"x":426,"y":126}}
+{"type":"event","tick":1232,"t_ms":20533,"kind":"actor_enter","span":null,"data":{"actor":"goomba#8","from":"right edge","id":"goomba#8"}}
+{"type":"event","tick":1233,"t_ms":20550,"kind":"act","span":null,"data":{"buttons":["right","run","jump"],"frames":20}}
+{"type":"event","tick":1234,"t_ms":20566,"kind":"fail","span":null,"data":{"challenge":"1-1","reason":"enemy"}}
+{"type":"event","tick":1234,"t_ms":20566,"kind":"sfx","span":null,"data":{"name":"jump"}}
+{"type":"event","tick":1234,"t_ms":20566,"kind":"sfx","span":null,"data":{"name":"death"}}
+{"type":"event","tick":1253,"t_ms":20883,"kind":"act","span":null,"data":{"buttons":[],"frames":439,"until":"retry"}}
+{"type":"event","tick":1692,"t_ms":28200,"kind":"scene","span":null,"data":{"place":"WORLD 1-1"}}
+{"type":"event","tick":1692,"t_ms":28200,"kind":"retry","span":null,"data":{"challenge":"1-1","reason":"enemy"}}
+{"type":"event","tick":1692,"t_ms":28200,"kind":"actor_enter","span":null,"data":{"actor":"goomba#9","from":"level start","id":"goomba#9"}}
+{"type":"event","tick":1692,"t_ms":28200,"kind":"music_cue","span":null,"data":{"action":"start","track":"overworld"}}
+{"type":"event","tick":1692,"t_ms":28200,"kind":"act","span":null,"data":{"buttons":["right"],"frames":30}}
+{"type":"event","tick":1722,"t_ms":28700,"kind":"act","span":null,"data":{"buttons":["right","run"],"frames":60}}
+{"type":"event","tick":1782,"t_ms":29700,"kind":"act","span":null,"data":{"buttons":["right","run","jump"],"frames":25}}
+{"type":"event","tick":1783,"t_ms":29716,"kind":"sfx","span":null,"data":{"name":"jump"}}
+{"type":"event","tick":1783,"t_ms":29716,"kind":"takeoff","span":null,"data":{"cause":"jump","flight":11,"x":122,"y":126}}
+{"type":"event","tick":1807,"t_ms":30116,"kind":"act","span":null,"data":{"buttons":["right","run"],"frames":30}}
+{"type":"event","tick":1812,"t_ms":30200,"kind":"apex","span":null,"data":{"at_tick":1811,"flight":11,"x":165,"y":77}}
+{"type":"event","tick":1832,"t_ms":30533,"kind":"land","span":null,"data":{"flight":11,"x":197,"y":126}}
+{"type":"event","tick":1837,"t_ms":30616,"kind":"act","span":null,"data":{"buttons":["right","run"],"frames":90}}
+{"type":"event","tick":1927,"t_ms":32116,"kind":"act","span":null,"data":{"buttons":["right","run","jump"],"frames":25}}
+{"type":"event","tick":1928,"t_ms":32133,"kind":"sfx","span":null,"data":{"name":"jump"}}
+{"type":"event","tick":1928,"t_ms":32133,"kind":"takeoff","span":null,"data":{"cause":"jump","flight":12,"x":276,"y":126}}
+{"type":"event","tick":1952,"t_ms":32533,"kind":"act","span":null,"data":{"buttons":["right","run"],"frames":60}}
+{"type":"event","tick":1955,"t_ms":32583,"kind":"apex","span":null,"data":{"at_tick":1954,"flight":12,"x":285,"y":86}}
+{"type":"event","tick":1963,"t_ms":32716,"kind":"actor_exit","span":null,"data":{"actor":"goomba#9","id":"goomba#9","to":"the left edge"}}
+{"type":"event","tick":1968,"t_ms":32800,"kind":"land","span":null,"data":{"flight":12,"x":299,"y":106}}
+{"type":"event","tick":1972,"t_ms":32866,"kind":"takeoff","span":null,"data":{"cause":"fall","flight":13,"x":303,"y":106}}
+{"type":"event","tick":1974,"t_ms":32900,"kind":"actor_enter","span":null,"data":{"actor":"goomba#10","from":"right edge","id":"goomba#10"}}
+{"type":"event","tick":1984,"t_ms":33066,"kind":"land","span":null,"data":{"flight":13,"x":321,"y":126}}
+{"type":"event","tick":2012,"t_ms":33533,"kind":"act","span":null,"data":{"buttons":["right","run","jump"],"frames":25}}
+{"type":"event","tick":2013,"t_ms":33550,"kind":"sfx","span":null,"data":{"name":"jump"}}
+{"type":"event","tick":2013,"t_ms":33550,"kind":"takeoff","span":null,"data":{"cause":"jump","flight":14,"x":363,"y":126}}
+{"type":"event","tick":2037,"t_ms":33950,"kind":"run_end","span":null,"data":{"attempted":null,"message":null,"reason":"quit"}}

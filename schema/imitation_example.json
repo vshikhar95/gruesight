@@ -1,0 +1,576 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ImitationExample",
+  "description": "One (observation, goal, action) training pair from `playtrace export-imitation`.\n\nFor an autoplay example, `tick`, `t_s`, `observation` (tick, text, ui), `goal`, `summary`,\n`deltas`, `actions` and `last_action` are exactly the fields of the policy input the policy was\ngiven at that decision (`autoplay/policy-input.json`).",
+  "type": "object",
+  "properties": {
+    "action": {
+      "description": "Autoplay: the policy's own answer, an entry of `actions` (`keep` stays `keep`; an invalid\nanswer is recorded as `keep`, with `invalid` set). Act: the buttons joined \"+\" (\"none\" if empty).",
+      "type": "string"
+    },
+    "actions": {
+      "description": "The autoplay action enum (combos mode).",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      }
+    },
+    "allowed_buttons": {
+      "description": "Buttons mode: the allowed buttons (the policy input's `buttons`).",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      }
+    },
+    "buttons": {
+      "description": "The buttons actually held for the interval or act (`keep` resolved to the last applied action).",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    },
+    "challenge": {
+      "description": "The challenge bracket this example falls in, with its result; null outside any bracket\n(or when the adapter maps no `attempt`/`success`/`fail` events).",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ChallengeContext"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "confidence": {
+      "description": "The policy's own confidence in `action`, 0..=1, when it gave one (autoplay).",
+      "type": [
+        "number",
+        "null"
+      ],
+      "format": "double"
+    },
+    "deltas": {
+      "description": "Autoplay: the rolling observation deltas the policy was given, oldest first.",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": true
+    },
+    "frames": {
+      "description": "Frames of the act (act runs only).",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint32",
+      "minimum": 0
+    },
+    "game": {
+      "type": "string"
+    },
+    "goal": {
+      "description": "Autoplay: the goal in force at `tick` (\"\" when no planner has spoken); act: null.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "held": {
+      "description": "Buttons mode: the held set the policy chose for the interval (same as `buttons`; `action` is it joined \"+\").",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      }
+    },
+    "held_before": {
+      "description": "Buttons mode: the set held during the previous interval (the policy input's `held`; empty for an invocation's first decision).",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      }
+    },
+    "invalid": {
+      "description": "The policy's answer was invalid (or errored) and `keep` was applied instead; only with `--include-invalid`.",
+      "type": "boolean"
+    },
+    "last_action": {
+      "description": "Autoplay: the action applied by the previous decision of the same autoplay invocation (`none` for its first).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "observation": {
+      "description": "What the agent saw: for autoplay the perception at tick - reaction, for act the one at `tick`.",
+      "$ref": "#/$defs/ImitationObservation"
+    },
+    "outcome": {
+      "description": "Game event kinds in the following interval (the decision interval, or the act's frames).",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "primer": {
+      "description": "Autoplay: the genre primer (tagged `profile`) the policy input carried; absent without a profile.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "probabilities": {
+      "description": "The policy's probabilities (autoplay), when it gave a valid vector. Combos: over the allowed actions, and `confidence` is\n`probabilities[action]`. Buttons: `p_hold` per allowed button, and `confidence` is the MIN over buttons of p(chosen answer).",
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": {
+        "type": "number",
+        "format": "double"
+      }
+    },
+    "provenance": {
+      "description": "Who and what produced the example, so data from different builds, policies and cores can be told apart.",
+      "$ref": "#/$defs/ExampleProvenance"
+    },
+    "run": {
+      "description": "Run directory name.",
+      "type": "string"
+    },
+    "source": {
+      "$ref": "#/$defs/ImitationSource"
+    },
+    "summary": {
+      "description": "Autoplay: the planner's running summary (\"\" when none); act: null.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "t_s": {
+      "type": "number",
+      "format": "double"
+    },
+    "tick": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "run",
+    "game",
+    "tick",
+    "t_s",
+    "source",
+    "observation",
+    "provenance",
+    "action",
+    "outcome"
+  ],
+  "$defs": {
+    "ChallengeContext": {
+      "description": "The challenge bracket (attempt -> success/fail, as in the gameplay projection's \"Decisions per\nchallenge\") enclosing an example, and how it turned out.",
+      "type": "object",
+      "properties": {
+        "end_tick": {
+          "description": "Tick of the `success`/`fail` (or replacing `attempt`) that closed it; absent when unresolved.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "inferred": {
+          "description": "The bracket opened at a `fail` with no `attempt` seen for that challenge.",
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "result": {
+          "$ref": "#/$defs/ChallengeResult"
+        },
+        "retries": {
+          "description": "How many times the same challenge was bracketed again later in the run. For a `fail` this is\nthe fail-then-retry count.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "start_tick": {
+          "description": "Tick the bracket opened at.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "name",
+        "start_tick",
+        "inferred",
+        "result",
+        "retries"
+      ]
+    },
+    "ChallengeResult": {
+      "oneOf": [
+        {
+          "description": "Closed by the challenge's `success`.",
+          "type": "string",
+          "const": "success"
+        },
+        {
+          "description": "Closed by a `fail`.",
+          "type": "string",
+          "const": "fail"
+        },
+        {
+          "description": "Replaced by a new `attempt` with no `success`/`fail` in between.",
+          "type": "string",
+          "const": "superseded"
+        },
+        {
+          "description": "Still open at the end of the run.",
+          "type": "string",
+          "const": "unresolved"
+        }
+      ]
+    },
+    "Choice": {
+      "type": "object",
+      "properties": {
+        "detail": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label"
+      ]
+    },
+    "CoreStamp": {
+      "description": "Which core build made a run: derived data (deltas, projections) depends on core code.",
+      "type": "object",
+      "properties": {
+        "sha": {
+          "description": "`git rev-parse HEAD` of the core repo at build time, \"-dirty\" suffixed if uncommitted changes; absent without git.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "version": {
+          "description": "CARGO_PKG_VERSION.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "version"
+      ]
+    },
+    "Dialogue": {
+      "type": "object",
+      "properties": {
+        "line": {
+          "type": "string"
+        },
+        "page": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "pages": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "speaker": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "line",
+        "page",
+        "pages"
+      ]
+    },
+    "ExampleProvenance": {
+      "description": "Where an exported example comes from.",
+      "type": "object",
+      "properties": {
+        "build_commit": {
+          "description": "The game commit the run is pinned to (`header.build.commit`); absent on unpinned runs.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "core": {
+          "description": "The core that recorded the run (`header.core`); absent on runs recorded before it existed.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CoreStamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "facts": {
+          "description": "The fact channels on for this observation (`told`, `experience`); absent on legacy runs.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "mode": {
+          "description": "The perception mode of `observation` (the export's `--mode`, else the run's own).",
+          "$ref": "#/$defs/Mode"
+        },
+        "model": {
+          "description": "Autoplay: the policy's `model` setting (from `autoplay/config.json`); absent for runs whose\nconfig predates it, and for plugins without one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "parent": {
+          "description": "Set on forked runs: the run and tick they were cut from.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ParentRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "policy": {
+          "description": "Autoplay: the policy plugin's name (from the `decision` event).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "seed": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "start": {
+          "type": "string"
+        },
+        "strict": {
+          "description": "The observation is strict-filtered.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "mode",
+        "strict",
+        "seed",
+        "start"
+      ]
+    },
+    "ImitationObservation": {
+      "type": "object",
+      "properties": {
+        "lines": {
+          "description": "The perception's lines with their provenance (`source`, `rule`), strict-filtered on strict\nruns, so training can drop authored text. Absent when the adapter reports no `lines`.\n`text` is their join.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/Line"
+          }
+        },
+        "text": {
+          "type": "string"
+        },
+        "tick": {
+          "description": "Tick the observation was taken at.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "ui": {
+          "$ref": "#/$defs/Ui"
+        }
+      },
+      "required": [
+        "tick",
+        "text",
+        "ui"
+      ]
+    },
+    "ImitationSource": {
+      "type": "string",
+      "enum": [
+        "autoplay",
+        "act"
+      ]
+    },
+    "Line": {
+      "description": "One line of a perception's text, with where it comes from.",
+      "type": "object",
+      "properties": {
+        "rule": {
+          "description": "For `derived` lines: the rule, e.g. \"distance = |x_you - x_it|\".",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Source"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "Mode": {
+      "oneOf": [
+        {
+          "description": "Only what a human would perceive.",
+          "type": "string",
+          "const": "blind"
+        },
+        {
+          "description": "Adds internals and admissible actions.",
+          "type": "string",
+          "const": "assisted"
+        }
+      ]
+    },
+    "ParentRef": {
+      "description": "The run a fork was cut from.",
+      "type": "object",
+      "properties": {
+        "run": {
+          "description": "The parent's run directory name.",
+          "type": "string"
+        },
+        "tick": {
+          "description": "The tick the fork holds the parent up to.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "run",
+        "tick"
+      ]
+    },
+    "Source": {
+      "description": "Where a piece of perceived content comes from. Absent means unspecified (never an error).",
+      "oneOf": [
+        {
+          "description": "Read directly from the running game: its state, its own names, text it draws.",
+          "type": "string",
+          "const": "game"
+        },
+        {
+          "description": "Computed from game state by a rule the adapter states (relative distance, \"touching\").",
+          "type": "string",
+          "const": "derived"
+        },
+        {
+          "description": "The adapter author's judgement: place names the game lacks, hint phrasing, descriptions.",
+          "type": "string",
+          "const": "authored"
+        }
+      ]
+    },
+    "Ui": {
+      "type": "object",
+      "properties": {
+        "card": true,
+        "choices": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Choice"
+          }
+        },
+        "dialogue": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Dialogue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "objective": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "objective_target": {
+          "description": "Id of the entity (or layout item) the objective points at, if any.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "prompts": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "sources": {
+          "description": "Provenance by ui field name (objective, prompts, dialogue, choices, card, objective_target).",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "$ref": "#/$defs/Source"
+          }
+        }
+      }
+    }
+  }
+}

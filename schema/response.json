@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Response",
+  "description": "One line from adapter to core: `{id, ok: <payload>}` or `{id, error: {code, message}}`.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "description": "Echo of the request id; `null` only when the request line could not be parsed.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint64",
+      "minimum": 0
+    }
+  },
+  "oneOf": [
+    {
+      "description": "The op's payload (see the per-op response types).",
+      "type": "object",
+      "properties": {
+        "ok": true
+      },
+      "required": [
+        "ok"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "error": {
+          "$ref": "#/$defs/AdapterError"
+        }
+      },
+      "required": [
+        "error"
+      ]
+    }
+  ],
+  "$defs": {
+    "AdapterError": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ErrorCode"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ]
+    },
+    "ErrorCode": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "unknown_op"
+          ]
+        },
+        {
+          "description": "Malformed or invalid request (unparseable line, unknown start, bad field).",
+          "type": "string",
+          "const": "bad_request"
+        },
+        {
+          "description": "A known op the adapter does not support (e.g. `layout` without the capability).",
+          "type": "string",
+          "const": "unsupported"
+        },
+        {
+          "description": "The game itself failed.",
+          "type": "string",
+          "const": "internal"
+        }
+      ]
+    }
+  }
+}

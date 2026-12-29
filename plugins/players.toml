@@ -1,0 +1,30 @@
+# Shared player configs: playtrace autoplay <game> --policy kev --plugins plugins/players.toml
+# Relative script paths resolve against this file's directory.
+
+[policies.llama]
+cmd = ["python3", "ollama_policy.py"]
+model = "llama3.2"
+
+[policies.kev]
+cmd = ["python3", "systemone_policy.py"]
+model = "kev:0.8b-mlx-bf16"
+
+[policies.laya]
+cmd = ["python3", "systemone_policy.py", "--url", "http://127.0.0.1:8000/v1/systemone"]
+model = "english"
+
+[policies.pplx]
+cmd = ["python3", "systemone_policy.py", "--openrouter"]
+model = "perplexity/pplx-decider-v1.3:free"
+
+[planners.qwen]
+cmd = ["python3", "ollama_planner.py"]
+model = "qwen3-coder:30b"
+
+[planners.haiku]
+cmd = ["python3", "cli_planner.py", "claude"]
+model = "haiku"
+
+[judges.haiku]
+cmd = ["python3", "../judges/cli_judge.py", "claude"]
+model = "haiku"

@@ -1,0 +1,23 @@
+{
+  "segments": [
+    {
+      "action_space": "buttons",
+      "actions": [],
+      "buttons": [
+        "left",
+        "right",
+        "up",
+        "down",
+        "shift"
+      ],
+      "combo": 2,
+      "from_tick": 0,
+      "interval_ticks": 3,
+      "model": "kev:0.8b-mlx-bf16",
+      "policy": "kev",
+      "reaction_ticks": 2,
+      "strict": false,
+      "window": 8
+    }
+  ]
+}

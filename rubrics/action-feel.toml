@@ -1,0 +1,19 @@
+aspect = "action-feel"
+version = "1"
+title = "Action feel"
+question = "Do actions respond with immediate, readable feedback that makes them feel good to perform?"
+projection = "gameplay"
+caps = []
+not_assessable = "The bundle has no frames, video or audio showing the moment of action. Timings alone cannot show animation, hit effects or sound, so answer not_assessable unless those are present."
+look_for = [
+  "Latency in seconds between the input and the first visible or logged response.",
+  "Do frames show a distinct effect at the moment of an action (hit flash, motion, particles)?",
+  "Does the response differ by action, or is every action shown the same way?",
+  "Does movement start and stop smoothly in frames, or snap?",
+  "Is there audio or a log of sound cues tied to actions (only if the bundle has it)?",
+  "Is there a clear difference between a successful action and a blocked one?",
+]
+[anchors]
+"1" = "Defects first: responses lag more than 0.5 seconds, frames show no change when an action lands, every action looks the same, and movement snaps. Reads as an AI prototype."
+"3" = "Responses arrive within 0.3 seconds and something visible changes, but all actions share one generic effect. Success and failure look similar. Missing for a 5: distinct, readable feedback per action."
+"5" = "Response is within 0.15 seconds, frames show a distinct effect per action type and a clear success or blocked difference, and movement eases in and out. Audio cues, if present, match."

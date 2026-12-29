@@ -1,0 +1,197 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AgentEvent",
+  "description": "One line of `<run>/agent.jsonl`: agent telemetry metadata (never prompt, reply or tool output text,\nexcept an opt-in truncated `response`).",
+  "type": "object",
+  "properties": {
+    "acts": {
+      "description": "On a tool_call: ticks of the acts (wall.jsonl) that ran inside it.",
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "format": "uint64",
+        "minimum": 0
+      }
+    },
+    "agent": {
+      "description": "\"claude-code\".",
+      "type": "string"
+    },
+    "cache_creation_tokens": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint64",
+      "minimum": 0
+    },
+    "cache_read_tokens": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint64",
+      "minimum": 0
+    },
+    "command": {
+      "description": "Bash tool calls only: the shell command, truncated to 500 chars.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "cost_usd": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "format": "double"
+    },
+    "decision": {
+      "description": "Permission decision (\"accept\"/\"reject\"); on a tool_call, joined from its tool_decision by tool_use_id.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "decision_source": {
+      "description": "Where a permission decision came from (config, user, hook...).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "duration_ms": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint64",
+      "minimum": 0
+    },
+    "input_tokens": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint64",
+      "minimum": 0
+    },
+    "kind": {
+      "$ref": "#/$defs/AgentKind"
+    },
+    "model": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "output_tokens": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint64",
+      "minimum": 0
+    },
+    "prompt_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "prompt_length": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint64",
+      "minimum": 0
+    },
+    "request_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "response": {
+      "description": "The agent's visible reply, truncated to 2000 chars; only with `agent-ingest --keep-replies`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "response_length": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint64",
+      "minimum": 0
+    },
+    "seq": {
+      "description": "The agent's own event sequence number.",
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "session": {
+      "type": "string"
+    },
+    "source": {
+      "description": "Always \"agent\".",
+      "type": "string"
+    },
+    "status_code": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint64",
+      "minimum": 0
+    },
+    "success": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "t_wall": {
+      "description": "RFC 3339 UTC, milliseconds.",
+      "type": "string"
+    },
+    "tool_name": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "tool_use_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "source",
+    "agent",
+    "session",
+    "seq",
+    "t_wall",
+    "kind"
+  ],
+  "$defs": {
+    "AgentKind": {
+      "type": "string",
+      "enum": [
+        "prompt",
+        "reply",
+        "model_request",
+        "model_error",
+        "tool_call",
+        "tool_decision"
+      ]
+    }
+  }
+}

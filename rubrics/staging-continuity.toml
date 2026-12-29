@@ -1,0 +1,19 @@
+aspect = "staging-continuity"
+version = "1"
+title = "Staging and continuity"
+question = "Do characters and objects enter, move, and stay sized and placed in a way that is continuous from one beat to the next?"
+projection = "staging"
+caps = ["story_active", "entrances", "teleport", "proportions", "overlap", "banner"]
+not_assessable = "The run has no scenes with entities placed on screen (menus only, text only), or the staging projection lists no entity positions."
+look_for = [
+  "Do entities enter from an edge or a door, or do they appear mid-scene? Cite the first row where each id shows up.",
+  "Does any entity jump position between rows without a move (teleport)? Give the ids and the distance jumped.",
+  "Do relative sizes stay consistent for the same entity across scenes?",
+  "Are entities overlapping each other or the speaker's dialogue area?",
+  "Does the cast in a scene match who is speaking in the screenplay (no talking from off-stage, no vanished listeners)?",
+  "Does a story beat start while the player is still in gameplay (story_active), and is control handed back cleanly?",
+]
+[anchors]
+"1" = "Defects first: entities pop in mid-screen, jump 100+ px between rows, change size between scenes, stack on each other, or speak while absent from the staging table. Reads as an AI prototype."
+"3" = "Mostly consistent. Entrances are acceptable but several appear without a path, and one or two size or position oddities remain. Missing for a 5: every arrival and exit is motivated and traceable."
+"5" = "Every entity enters from an edge or a door, positions change only by walking, sizes stay stable, no overlaps, and the staging table matches who speaks in the screenplay throughout the judged range."

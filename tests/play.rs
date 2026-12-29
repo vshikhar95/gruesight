@@ -1,0 +1,544 @@
+//! `playtrace play` against a scripted local OpenAI-compatible mock server (no network).
+
+use serde_json::{Value, json};
+use std::fs;
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::process::Command as Std;
+use std::sync::{Arc, Mutex};
+
+const BIN: &str = env!("CARGO_BIN_EXE_playtrace");
+
+fn pt(args: &[&str]) -> std::process::Output {
+    Std::new(BIN).args(args).env_remove("OPENROUTER_API_KEY").output().unwrap()
+}
+
+/// Stops the run's daemon when the test ends (the player layer starts one the first time it is used).
+struct Stop(String);
+impl Drop for Stop {
+    fn drop(&mut self) {
+        let _ = Std::new(BIN).args(["daemon", "stop", &self.0]).output();
+    }
+}
+
+fn new_run(name: &str) -> (PathBuf, String) {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let mock = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/mock_adapter.py");
+    fs::write(dir.join("playtrace.toml"), format!("adapter = [\"python3\", {:?}]\nhash_interval = 30\n\n[settings]\nspeed = 2\n", mock.to_str().unwrap())).unwrap();
+    let out = pt(&["new", dir.to_str().unwrap()]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    (dir, stdout.lines().next().unwrap().strip_prefix("run ").unwrap().to_string())
+}
+
+fn call_reply(id: &str, tool: &str, args: &str) -> Value {
+    json!({"model": "mock-reported", "choices": [{"finish_reason": "tool_calls", "message": {"role": "assistant", "content": null,
+        "tool_calls": [{"id": id, "type": "function", "function": {"name": tool, "arguments": args}}]}}],
+        "usage": {"prompt_tokens": 10, "completion_tokens": 2}})
+}
+
+fn text_reply(t: &str) -> Value {
+    json!({"model": "mock-reported", "choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": t}}], "usage": {"prompt_tokens": 10, "completion_tokens": 3}})
+}
+
+/// Serves `script` one reply per request (then a text reply); returns (base url, received request bodies).
+fn mock(script: Vec<Value>) -> (String, Arc<Mutex<Vec<Value>>>) {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}/v1", l.local_addr().unwrap());
+    let seen = Arc::new(Mutex::new(vec![]));
+    let s = seen.clone();
+    std::thread::spawn(move || {
+        let mut script = script.into_iter();
+        while let Ok((mut sock, _)) = l.accept() {
+            let mut buf = Vec::new();
+            let mut tmp = [0u8; 8192];
+            let body = loop {
+                let n = sock.read(&mut tmp).unwrap_or(0);
+                buf.extend_from_slice(&tmp[..n]);
+                let txt = String::from_utf8_lossy(&buf).to_string();
+                if let Some(h) = txt.find("\r\n\r\n") {
+                    let len = txt[..h].lines().find_map(|l| l.to_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap())).unwrap_or(0);
+                    if buf.len() >= h + 4 + len {
+                        break buf[h + 4..h + 4 + len].to_vec();
+                    }
+                }
+                if n == 0 {
+                    break vec![];
+                }
+            };
+            // GETs are OpenRouter's model list and endpoint facts: answered from fixtures, not from the script
+            let first = String::from_utf8_lossy(&buf).lines().next().unwrap_or("").to_string();
+            let get = |p: &str| first.starts_with(&format!("GET {p}"));
+            if get("/v1/models") {
+                let r = if get("/v1/models/") { r#"{"data":{"endpoints":[{"provider_name":"MockHost"}]}}"#.to_string() } else { r#"{"data":[{"id":"mock/tool:free","context_length":1000,"supported_parameters":["tools"]}]}"#.to_string() };
+                let _ = write!(sock, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{r}", r.len());
+                continue;
+            }
+            s.lock().unwrap().push(serde_json::from_slice(&body).unwrap_or(Value::Null));
+            let r = script.next().unwrap_or_else(|| text_reply("done")).to_string();
+            let _ = write!(sock, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{r}", r.len());
+        }
+    });
+    (base, seen)
+}
+
+fn play(run: &str, game: &Path, base: &str, extra: &[&str]) -> std::process::Output {
+    let mut a = vec!["play", "--run", run, "--game", game.to_str().unwrap(), "--provider", "local", "--base-url", base, "--model", "mock"];
+    a.extend_from_slice(extra);
+    pt(&a)
+}
+
+/// A message's text: the wire format allows a string or a list of text parts.
+fn content(m: &Value) -> String {
+    match &m["content"] {
+        Value::Array(parts) => parts.iter().filter_map(|p| p["text"].as_str()).collect(),
+        c => c.as_str().unwrap_or_default().to_string(),
+    }
+}
+
+fn tool_texts(req: &Value) -> Vec<String> {
+    req["messages"].as_array().unwrap().iter().filter(|m| m["role"] == "tool").map(content).collect()
+}
+
+/// The run's stored turns: model asked for, model that answered, reply, and its calls as `[tool, args, is_error, step]`.
+fn turns(run: &str) -> Vec<Vec<Value>> {
+    let c = rusqlite::Connection::open(Path::new(run).parent().unwrap().join("playtrace.db")).unwrap();
+    let mut q = c
+        .prepare("SELECT model_requested, model_reported, reply_text, (SELECT json_group_array(json_array(tool, args_json, is_error, step_seq)) FROM turn_calls k WHERE k.run_id = t.run_id AND k.turn_n = t.n) FROM model_turns t WHERE run_id = ?1 ORDER BY n")
+        .unwrap();
+    let id = fs::read_to_string(Path::new(run).join("run.id")).unwrap();
+    q.query_map([id.trim()], |r| (0..4).map(|i| Ok(r.get::<_, Option<String>>(i)?.map_or(Value::Null, Value::from))).collect()).unwrap().collect::<Result<_, _>>().unwrap()
+}
+
+#[test]
+fn plays_a_scripted_session() {
+    let (g, run) = new_run("play_session");
+    let _stop = Stop(run.clone());
+    let cli_look = pt(&["act", &run, "--game", g.to_str().unwrap(), "look"]);
+    let (base, seen) = mock(vec![call_reply("c1", "look", "{}"), call_reply("c2", "step", "{bad json"), call_reply("c3", "step", r#"{"action":"hold right 5"}"#), text_reply("I moved right.")]);
+    let out = play(&run, &g, &base, &[]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("stop: model_done") && stdout.contains("1 acts") && stdout.contains("mock-reported"), "{stdout}");
+    assert!(pt(&["replay", &run]).status.success());
+
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 4);
+    let sent: Vec<Value> = seen[0]["tools"].as_array().unwrap().clone();
+    assert_eq!(sent.iter().map(|t| t["function"]["name"].as_str().unwrap()).collect::<Vec<_>>(), ["step", "look", "help"]);
+    assert!(sent.iter().all(|t| t["function"].get("strict").is_none()), "the schemas go out as they are");
+    assert!(sent[0]["function"]["description"].as_str().unwrap().starts_with("Send one action to the game"));
+    assert_eq!(sent[0]["function"]["parameters"]["required"], json!(["action"]));
+    assert!(content(&seen[0]["messages"][0]).contains("Use the step tool for every action."));
+    // one renderer: the loop sends exactly what `playtrace prompt --template player-2` prints
+    let want = |part: &str| String::from_utf8(pt(&["prompt", "--template", "player-2", "--transport", "api", "--acts", "10", "--part", part]).stdout).unwrap();
+    assert_eq!((content(&seen[0]["messages"][0]), content(&seen[0]["messages"][1])), (want("system"), want("user")));
+    // the run's budget is hidden (the default), so the prompt names no count
+    assert_eq!(content(&seen[0]["messages"][1]), "Play as far as you can.");
+    assert_eq!(tool_texts(&seen[1]), [String::from_utf8(cli_look.stdout).unwrap()]);
+    assert!(tool_texts(&seen[2])[1].starts_with("error[usage]: the arguments for `step` are not valid JSON"));
+    assert!(!tool_texts(&seen[3])[2].contains("error["));
+
+    let p = Path::new(&run).join("play");
+    let log: Vec<Value> = fs::read_to_string(p.join("log.jsonl")).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert_eq!(log.len(), 4);
+    assert_eq!(log[2]["calls"][0]["envelope"]["tick_after"], 5);
+    assert_eq!(log[1]["calls"][0]["is_error"], true);
+    assert!(fs::read_to_string(p.join("transcript.jsonl")).unwrap().lines().count() >= 9);
+    let cfg: Value = serde_json::from_str(&fs::read_to_string(p.join("config.json")).unwrap()).unwrap();
+    let s = &cfg["segments"][0];
+    assert_eq!((s["from_tick"].as_u64(), s["to_tick"].as_u64(), s["template_id"].as_str()), (Some(0), Some(5), Some("player-2")));
+    assert_eq!(s["totals"]["acts"], 1, "only `step` counts");
+    assert_eq!(s["totals"]["tool_errors"], 1);
+    assert_eq!(s["totals"]["requests"], 4);
+    assert_eq!(s["stop_reason"], "model_done");
+    assert_eq!(s["data_policy"], json!({"view": true, "store": true, "train": false, "derived": "default-closed"}));
+    assert_eq!(s["provider_facts"]["note"], "not reported");
+    assert_eq!(s["tools"], json!(["step", "look", "help"]));
+
+    // the run is open, so its turns are not stored yet; once closed they are
+    assert!(turns(&run).is_empty());
+    assert!(!pt(&["turns", "ingest", &run]).status.success());
+    let o = pt(&["close", &run, "--reason", "quit"]);
+    assert!(o.status.success() && !String::from_utf8_lossy(&o.stderr).contains("not stored"), "{}", String::from_utf8_lossy(&o.stderr));
+    assert_eq!(turns(&run).len(), 4, "closing it stored them");
+    let o = pt(&["turns", "ingest", &run]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let said: Value = serde_json::from_slice(&o.stdout).unwrap();
+    let counts: Value = serde_json::from_slice(&pt(&["run-counts", &run, "--json"]).stdout).unwrap();
+    assert_eq!((&said["turns"], &said["turns_sha256"]), (&json!(4), &counts["turns_sha256"]));
+    let t = turns(&run);
+    assert_eq!(t.iter().map(|t| t[3].clone()).collect::<Vec<_>>(), [json!([["look", "{}", 0, null]]), json!([["step", "{\"invalid_json\":\"{bad json\"}", 1, null]]), json!([["step", "{\"action\":\"hold right 5\"}", 0, 1]]), json!([])].map(|v| Value::from(v.to_string())), "each call with its arguments, error flag and step");
+    assert_eq!((&t[3][0], &t[3][1], &t[3][2]), (&json!("mock"), &json!("mock-reported"), &json!("I moved right.")));
+
+    let surf: Value = serde_json::from_str(&fs::read_to_string(p.parent().unwrap().join("cycle/surface.json")).unwrap()).unwrap();
+    assert_eq!(surf["isolation"], "pass");
+    assert_eq!(surf["transport"]["value"], "api");
+    assert_eq!(surf["tool_names_seen"]["value"], json!(["help", "look", "step"]), "sorted");
+    assert_eq!(surf["client"]["value"]["name"], "playtrace-play");
+    assert_eq!(surf["template_id"]["value"], "player-2");
+    assert!(surf["help"]["value"].as_str().unwrap().contains("hold <button>... <ticks>"));
+}
+
+/// `turns import` over a whole runs folder, as for the runs recorded before turns were stored.
+#[test]
+fn old_runs_are_imported_from_their_files() {
+    let (g, run) = new_run("play_import");
+    let _stop = Stop(run.clone());
+    let (base, _) = mock(vec![call_reply("c1", "step", r#"{"action":"hold right 5"}"#), text_reply("I moved right.")]);
+    assert!(play(&run, &g, &base, &[]).status.success());
+    let (dir, runs) = (PathBuf::from(&run), PathBuf::from(&run).parent().unwrap().to_path_buf());
+    // an old run: closed without its turns stored, its log without the fields added since
+    fs::rename(dir.join("play"), g.join("play")).unwrap();
+    assert!(pt(&["close", &run, "--reason", "quit"]).status.success());
+    assert!(turns(&run).is_empty());
+    fs::rename(g.join("play"), dir.join("play")).unwrap();
+    let log: String = fs::read_to_string(dir.join("play/log.jsonl")).unwrap().lines().map(|l| {
+        let mut v: Value = serde_json::from_str(l).unwrap();
+        v.as_object_mut().unwrap().retain(|k, _| k != "t_wall" && k != "model_requested");
+        format!("{v}\n")
+    }).collect();
+    fs::write(dir.join("play/log.jsonl"), &log).unwrap();
+    // a run Claude played of which only agent.jsonl is left, one whose log is damaged, and a folder that is no run of the database
+    let other = |file: &str, text: &str| {
+        let out = pt(&["new", g.to_str().unwrap(), "--start", "level1", "--seed", "0"]);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let r = PathBuf::from(String::from_utf8_lossy(&out.stdout).lines().find_map(|l| l.strip_prefix("run ").map(str::to_owned)).unwrap());
+        assert!(pt(&["close", r.to_str().unwrap(), "--reason", "quit"]).status.success());
+        fs::create_dir_all(r.join(file).parent().unwrap()).unwrap();
+        fs::write(r.join(file), text).unwrap();
+        r.to_str().unwrap().to_string()
+    };
+    let claude = other("agent.jsonl", &format!("{}\n", json!({"kind": "model_request", "source": "agent", "agent": "claude-code", "seq": 1, "t_wall": "2026-11-30T10:00:00.000Z", "session": "s", "model": "claude-haiku-5-5", "input_tokens": 5})));
+    let bad = other("play/log.jsonl", "{not json\n");
+    let legacy = runs.join("legacy");
+    fs::create_dir_all(&legacy).unwrap();
+    let all = [run.as_str(), &claude, &bad, legacy.to_str().unwrap()];
+    let import = |all: &[&str]| pt(&[&["turns", "import"], all].concat());
+    let o = import(&all);
+    let said = String::from_utf8_lossy(&o.stdout).to_string();
+    assert!(!o.status.success() && said.contains("2 imported, 0 without player files, 1 skipped, 1 failed") && said.contains(&format!("{bad}: NOT imported")), "{said}{}", String::from_utf8_lossy(&o.stderr));
+    assert_eq!((turns(&run).len(), turns(&claude).len(), turns(&bad).len()), (2, 1, 0));
+    assert_eq!(turns(&run)[0][3], Value::from(json!([["step", "{\"action\":\"hold right 5\"}", 0, 1]]).to_string()), "joined to its step");
+    let c = rusqlite::Connection::open(runs.join("playtrace.db")).unwrap();
+    assert_eq!(c.query_row("SELECT count(*) FROM model_turns WHERE parser NOT LIKE 'backfill-%'", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+    // again: nothing is read twice
+    let o = import(&all[..2]);
+    assert!(o.status.success() && String::from_utf8_lossy(&o.stdout).contains("0 imported, 0 without player files, 2 skipped, 0 failed"), "{}", String::from_utf8_lossy(&o.stdout));
+}
+
+#[test]
+fn max_acts_stops_the_loop() {
+    let (g, run) = new_run("play_max_acts");
+    let _stop = Stop(run.clone());
+    let (base, seen) = mock((0..6).map(|i| call_reply(&format!("c{i}"), "step", &format!(r#"{{"action":"hold right {}"}}"#, i + 1))).collect());
+    let out = play(&run, &g, &base, &["--max-acts", "2"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(seen.lock().unwrap().len(), 2);
+    let cfg: Value = serde_json::from_str(&fs::read_to_string(Path::new(&run).join("play/config.json")).unwrap()).unwrap();
+    assert_eq!(cfg["segments"][0]["stop_reason"], "max_acts");
+}
+
+#[test]
+fn tool_error_cap_stops_the_loop() {
+    let (g, run) = new_run("play_tool_errors");
+    let _stop = Stop(run.clone());
+    let (base, seen) = mock((0..6).map(|i| call_reply(&format!("c{i}"), "nope", "{}")).collect());
+    let out = play(&run, &g, &base, &["--max-tool-errors", "3"]);
+    assert!(out.status.success());
+    assert_eq!(seen.lock().unwrap().len(), 3);
+}
+
+#[test]
+fn openrouter_refuses_non_free_before_any_network() {
+    let (g, run) = new_run("play_refuse");
+    let out = pt(&["play", "--run", &run, "--game", g.to_str().unwrap(), "--provider", "openrouter", "--model", "deepseek/deepseek-chat"]);
+    assert!(!out.status.success());
+    let e = String::from_utf8_lossy(&out.stderr);
+    assert!(e.contains("not a `:free` model") && e.contains("--allow-paid"), "{e}");
+    let out = pt(&["play", "--run", &run, "--game", g.to_str().unwrap(), "--provider", "openrouter", "--model", "deepseek/deepseek-chat", "--allow-paid"]);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--max-cost-usd"));
+}
+
+#[test]
+fn gemini_without_key_exits_2() {
+    let (g, run) = new_run("play_gemini");
+    let out = Std::new(BIN).args(["play", "--run", &run, "--game", g.to_str().unwrap(), "--provider", "gemini", "--model", "m"]).env_remove("GEMINI_API_KEY").env_remove("GEMINT_API_KEY").output().unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("neither GEMINI_API_KEY nor GEMINT_API_KEY"));
+}
+
+/// A run whose config says `store = false` for the model: the producer writes none of the model's output.
+#[test]
+fn store_false_writes_no_assistant_output() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("play_store_false");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("runs/cfg")).unwrap();
+    let mock_adapter = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/mock_adapter.py");
+    fs::write(dir.join("playtrace.toml"), format!("adapter = [\"python3\", {:?}]\nhash_interval = 30\n\n[settings]\nspeed = 2\n", mock_adapter.to_str().unwrap())).unwrap();
+    let cfg = dir.join("runs/cfg/run.toml");
+    fs::write(&cfg, "[data_policy.\"local/mock\"]\nstore = false\n").unwrap();
+    let out = pt(&["new", dir.to_str().unwrap(), "--config", cfg.to_str().unwrap()]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let run = String::from_utf8(out.stdout).unwrap().lines().next().unwrap().strip_prefix("run ").unwrap().to_string();
+    let _stop = Stop(run.clone());
+    let (base, _) = mock(vec![call_reply("c1", "step", r#"{"action":"hold right 5"}"#), text_reply("SECRET-REPLY-TEXT")]);
+    let out = play(&run, &dir, &base, &[]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let p = Path::new(&run).join("play");
+    let tr = fs::read_to_string(p.join("transcript.jsonl")).unwrap();
+    assert!(!tr.contains("SECRET-REPLY-TEXT") && !tr.contains("\"assistant\""), "{tr}");
+    let cfgj: Value = serde_json::from_str(&fs::read_to_string(p.join("config.json")).unwrap()).unwrap();
+    assert_eq!(cfgj["segments"][0]["data_policy"], json!({"view": true, "store": false, "train": false, "derived": "config"}));
+    // nothing else in the run dir holds it either
+    let all = Std::new("grep").args(["-rl", "SECRET-REPLY-TEXT", &run]).output().unwrap();
+    assert!(all.stdout.is_empty(), "{}", String::from_utf8_lossy(&all.stdout));
+    // an agent's note by that model is model output too: the core refuses it
+    let cfg2 = dir.join("runs/cfg/notes.toml");
+    fs::write(&cfg2, "preset = \"learn-free\"\n[who]\nplayer_model = \"local/mock\"\n[data_policy.\"local/mock\"]\nstore = false\n").unwrap();
+    let out = pt(&["new", dir.to_str().unwrap(), "--config", cfg2.to_str().unwrap()]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let run2 = String::from_utf8(out.stdout).unwrap().lines().next().unwrap().strip_prefix("run ").unwrap().to_string();
+    let o = pt(&["note", &run2, "--game", dir.to_str().unwrap(), "--", "a fact"]);
+    assert!(!o.status.success() && String::from_utf8_lossy(&o.stderr).contains("data policy"), "{}", String::from_utf8_lossy(&o.stderr));
+}
+
+/// The run closes on the step that spends its budget: play stops on that step's closed envelope, it does not keep asking until the tool-error cap.
+#[test]
+fn a_budget_closed_run_stops_play_at_once() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("play_budget_closed");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("runs/cfg")).unwrap();
+    let mock_adapter = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/mock_adapter.py");
+    fs::write(dir.join("playtrace.toml"), format!("adapter = [\"python3\", {:?}]\nhash_interval = 30\n\n[settings]\nspeed = 2\n", mock_adapter.to_str().unwrap())).unwrap();
+    let cfg = dir.join("runs/cfg/run.toml");
+    fs::write(&cfg, "[store]\nstep_budget = 1\nbudget_shown = \"start\"\nclaims_told = true\nnote_limit = 77\nturn_cap = 9\n").unwrap();
+    let out = pt(&["new", dir.to_str().unwrap(), "--config", cfg.to_str().unwrap()]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let run = String::from_utf8(out.stdout).unwrap().lines().next().unwrap().strip_prefix("run ").unwrap().to_string();
+    let _stop = Stop(run.clone());
+    let (base, seen) = mock((0..6).map(|i| call_reply(&format!("c{i}"), "step", &format!(r#"{{"action":"hold right {}"}}"#, i + 1))).collect());
+    let out = play(&run, &dir, &base, &["--max-acts", "50"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(seen.lock().unwrap().len(), 1, "one request: the first step spent the budget");
+    let cfgj: Value = serde_json::from_str(&fs::read_to_string(Path::new(&run).join("play/config.json")).unwrap()).unwrap();
+    let s = &cfgj["segments"][0];
+    assert_eq!(s["stop_reason"], "run_closed");
+    // the mock reports no cost, so the request counts as cost-unknown
+    assert_eq!((s["totals"]["requests"].as_u64(), s["totals"]["cost_unknown_requests"].as_u64()), (Some(1), Some(1)));
+    // run-counts carries the run row's effective settings, after the existing keys
+    let o = pt(&["run-counts", &run]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let j = String::from_utf8(o.stdout).unwrap();
+    let v: Value = serde_json::from_str(&j).unwrap();
+    assert_eq!((v["budget_shown"].as_str(), v["claims_told"].as_bool(), v["note_limit"].as_u64(), v["turn_cap"].as_u64()), (Some("start"), Some(true), Some(77), Some(9)), "{j}");
+    assert!(j.find("\"run_sha256\"").unwrap() < j.find("\"budget_shown\"").unwrap(), "new keys come last: {j}");
+}
+
+/// The OpenRouter route end to end with no key and no network: `--base-url` points the model list, the endpoint facts and the chat at a local mock.
+#[test]
+fn openrouter_runs_against_a_local_mock() {
+    let (g, run) = new_run("play_openrouter_mock");
+    let _stop = Stop(run.clone());
+    let with_cost = |mut v: Value| {
+        v["usage"]["cost"] = json!(0);
+        v
+    };
+    let (base, seen) = mock(vec![with_cost(call_reply("c1", "step", r#"{"action":"hold right 5"}"#)), with_cost(text_reply("done"))]);
+    let out = Std::new(BIN).args(["play", "--run", &run, "--game", g.to_str().unwrap(), "--provider", "openrouter", "--base-url", &base]).env("OPENROUTER_API_KEY", "test-key").output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(seen.lock().unwrap().len(), 2);
+    let cfg: Value = serde_json::from_str(&fs::read_to_string(Path::new(&run).join("play/config.json")).unwrap()).unwrap();
+    let s = &cfg["segments"][0];
+    assert_eq!((s["model_used"].as_str(), s["stop_reason"].as_str(), s["totals"]["cost_unknown_requests"].as_u64()), (Some("mock/tool:free"), Some("model_done"), Some(0)));
+    assert_eq!(s["provider_facts"]["endpoints"][0]["provider_name"], "MockHost");
+}
+
+/// A run whose config is `cfg` (the `[store]` text) and whose told lines come from `--told-file`.
+fn told_run(name: &str, cfg: &str) -> (PathBuf, String) {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("runs/cfg")).unwrap();
+    let mock_adapter = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/mock_adapter.py");
+    fs::write(dir.join("playtrace.toml"), format!("adapter = [\"python3\", {:?}]\nhash_interval = 30\n\n[settings]\nspeed = 2\n", mock_adapter.to_str().unwrap())).unwrap();
+    let (c, t) = (dir.join("runs/cfg/run.toml"), dir.join("runs/cfg/told.txt"));
+    fs::write(&c, cfg).unwrap();
+    fs::write(&t, "the hero jumps 5 units high\nthe wall is at 40\n").unwrap();
+    let out = pt(&["new", dir.to_str().unwrap(), "--config", c.to_str().unwrap(), "--facts", "told", "--told-file", t.to_str().unwrap()]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let run = String::from_utf8(out.stdout).unwrap().lines().next().unwrap().strip_prefix("run ").unwrap().to_string();
+    (dir, run)
+}
+
+fn msgs_of(req: &Value) -> Vec<Value> {
+    req["messages"].as_array().unwrap().clone()
+}
+
+/// `told_placement`: `help` (default) sends the told text only in help; `system` puts it in the system prompt; `every_turn` appends it to the last message of each request only.
+#[test]
+fn told_placement_decides_where_the_player_reads_the_told_text() {
+    const TOLD: &str = "the wall is at 40";
+    let script = || vec![call_reply("c1", "step", r#"{"action":"hold right 5"}"#), call_reply("c2", "step", r#"{"action":"hold right 5"}"#), text_reply("done")];
+    let sent = |placement: Option<&str>| {
+        let cfg = placement.map_or(String::new(), |p| format!("[store]\ntold_placement = \"{p}\"\n"));
+        let (g, run) = told_run(&format!("play_told_{}", placement.unwrap_or("default")), &cfg);
+        let _stop = Stop(run.clone());
+        let (base, seen) = mock(script());
+        let out = play(&run, &g, &base, &[]);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let cfgj: Value = serde_json::from_str(&fs::read_to_string(Path::new(&run).join("play/config.json")).unwrap()).unwrap();
+        assert_eq!(cfgj["segments"][0]["told_placement"], placement.unwrap_or("help"));
+        let log = fs::read_to_string(Path::new(&run).join("play/log.jsonl")).unwrap();
+        let tr = fs::read_to_string(Path::new(&run).join("play/transcript.jsonl")).unwrap();
+        let surf = fs::read_to_string(Path::new(&run).join("cycle/surface.json")).unwrap();
+        let seen = seen.lock().unwrap().clone();
+        (seen, log, tr, surf)
+    };
+    let in_msgs = |req: &Value| msgs_of(req).iter().map(content).collect::<Vec<_>>();
+
+    let (seen, log, tr, _) = sent(None);
+    assert!(seen.iter().all(|r| in_msgs(r).iter().all(|c| !c.contains(TOLD))), "default: no told text before a help call");
+    assert!(!log.contains("told_shown") && !tr.contains(TOLD));
+
+    let (seen, _, tr, surf) = sent(Some("system"));
+    let sys = |r: &Value| content(&msgs_of(r)[0]);
+    assert!(seen.iter().all(|r| sys(r).ends_with(&format!("\n\n{TOLD}").replace("\n\n", "\n\nthe hero jumps 5 units high\n"))), "{}", sys(&seen[0]));
+    assert!(surf.contains(TOLD), "surface.json records the system prompt with the told text");
+    assert!(tr.contains(TOLD), "the transcript's system message has it");
+
+    let (seen, log, tr, _) = sent(Some("every_turn"));
+    assert_eq!(seen.len(), 3);
+    for r in &seen {
+        let m = in_msgs(r);
+        assert!(m.last().unwrap().ends_with(&format!("\n\nthe hero jumps 5 units high\n{TOLD}")), "{m:?}");
+        assert_eq!(m.iter().filter(|c| c.contains(TOLD)).count(), 1, "only the last message of a request carries it");
+    }
+    assert!(!tr.contains(TOLD), "never in the transcript");
+    assert_eq!(log.lines().filter(|l| l.contains("\"told_shown\":true")).count(), 3);
+}
+
+/// `why = true`: the step schema and the system prompt ask for it; log.jsonl and the transcript keep it; the history sent back and the tool never see it.
+#[test]
+fn why_is_logged_and_never_fed_back() {
+    let (g, run) = told_run("play_why", "[store]\nwhy = true\n");
+    let _stop = Stop(run.clone());
+    let (base, seen) = mock(vec![call_reply("c1", "step", r#"{"action":"hold right 5","why":"reach the coin"}"#), call_reply("c2", "step", r#"{"action":"hold right 5","why":null}"#), call_reply("c3", "step", r#"{"action":"hold right 5"}"#), text_reply("done")]);
+    let out = play(&run, &g, &base, &[]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 4);
+    let step = &seen[0]["tools"][0]["function"];
+    assert_eq!(step["parameters"]["properties"]["why"]["type"], "string");
+    assert_eq!(step["parameters"]["required"], json!(["action"]), "a step without its reason is allowed");
+    assert!(content(&msgs_of(&seen[0])[0]).contains("`why` field"));
+    // no request carries a why in a call it sends back
+    for r in seen.iter() {
+        for m in msgs_of(r).iter().filter(|m| m["role"] == "assistant") {
+            for c in m["tool_calls"].as_array().unwrap() {
+                assert!(!c["function"]["arguments"].as_str().unwrap().contains("why"), "{c}");
+            }
+        }
+    }
+    let p = Path::new(&run).join("play");
+    let log: Vec<Value> = fs::read_to_string(p.join("log.jsonl")).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert_eq!(log[0]["calls"][0]["why"], "reach the coin");
+    assert!(log[1]["calls"][0].get("why").is_none() && log[2]["calls"][0].get("why").is_none(), "a missing or null why is not an error");
+    assert!(log.iter().all(|e| e["calls"].as_array().unwrap().iter().all(|c| c["is_error"] == false)));
+    assert!(fs::read_to_string(p.join("transcript.jsonl")).unwrap().contains("reach the coin"), "the transcript keeps it");
+    let cfg: Value = serde_json::from_str(&fs::read_to_string(p.join("config.json")).unwrap()).unwrap();
+    assert_eq!(cfg["segments"][0]["why"], true);
+}
+
+/// All four settings together against the mock game: the told text ends every request, the player's `why` is logged and never sent back,
+/// and a request holds at most `history_steps` rounds.
+#[test]
+fn told_every_turn_why_and_history_steps_together() {
+    const TOLD: &str = "the wall is at 40";
+    let (g, run) = told_run("play_all_four", "[store]\ntold_placement = \"every_turn\"\nwhy = true\nhistory_steps = 2\n");
+    let _stop = Stop(run.clone());
+    let mut script: Vec<Value> = (1..=5).map(|i| call_reply(&format!("c{i}"), "step", &format!(r#"{{"action":"hold right {i}","why":"because{i}"}}"#))).collect();
+    script.push(text_reply("done"));
+    let (base, seen) = mock(script);
+    let out = play(&run, &g, &base, &["--max-acts", "9"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 6);
+    for (n, r) in seen.iter().enumerate() {
+        let m = msgs_of(r);
+        let rounds = m.iter().filter(|x| x["role"] == "assistant").count();
+        assert_eq!(rounds, n.min(2), "request {n}");
+        assert_eq!((m[0]["role"].as_str(), m[1]["role"].as_str()), (Some("system"), Some("user")));
+        assert!(content(m.last().unwrap()).ends_with(TOLD), "request {n}");
+        assert_eq!(m.iter().filter(|x| content(x).contains(TOLD)).count(), 1);
+        assert!(!r.to_string().contains("because"), "why is never sent back (request {n})");
+        // every tool result follows its call
+        let mut ids = vec![];
+        for x in &m {
+            if x["role"] == "assistant" {
+                ids.extend(x["tool_calls"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap().to_string()));
+            } else if x["role"] == "tool" {
+                assert!(ids.contains(&x["tool_call_id"].as_str().unwrap().to_string()), "orphaned result in request {n}");
+            }
+        }
+    }
+    // the last request carries rounds 4 and 5, not 1 to 3
+    let last = msgs_of(&seen[5]);
+    let all = last.iter().map(|m| m.to_string()).collect::<String>();
+    assert!(all.contains("hold right 4") && all.contains("hold right 5") && !all.contains("hold right 3"));
+    let p = Path::new(&run).join("play");
+    let log: Vec<Value> = fs::read_to_string(p.join("log.jsonl")).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert_eq!(log[4]["calls"][0]["why"], "because5");
+    assert_eq!(log[0]["told_shown"], true);
+    assert_eq!(log[4]["messages_sent"], 2 + 2 * 2, "system, user and 2 rounds of call and result");
+    let tr = fs::read_to_string(p.join("transcript.jsonl")).unwrap();
+    assert!(tr.contains("because1") && tr.contains("hold right 1") && !tr.contains(TOLD), "the transcript keeps the whole history and the whys, and not the told text");
+    let cfg: Value = serde_json::from_str(&fs::read_to_string(p.join("config.json")).unwrap()).unwrap();
+    let s = &cfg["segments"][0];
+    assert_eq!((s["told_placement"].as_str(), s["why"].as_bool(), s["history_steps"].as_u64()), (Some("every_turn"), Some(true), Some(2)));
+    assert!(pt(&["replay", &run]).status.success());
+}
+
+/// `why` is model output: with `store = false` for the model it is in neither log.jsonl nor the transcript.
+#[test]
+fn why_is_not_logged_when_the_data_policy_forbids_storing() {
+    let (g, run) = told_run("play_why_nostore", "[store]\nwhy = true\n[data_policy.\"local/mock\"]\nstore = false\n");
+    let _stop = Stop(run.clone());
+    let (base, _) = mock(vec![call_reply("c1", "step", r#"{"action":"hold right 5","why":"SECRET-WHY"}"#), text_reply("done")]);
+    let out = play(&run, &g, &base, &[]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let all = Std::new("grep").args(["-rl", "SECRET-WHY", &run]).output().unwrap();
+    assert!(all.stdout.is_empty(), "{}", String::from_utf8_lossy(&all.stdout));
+    assert!(fs::read_to_string(Path::new(&run).join("play/log.jsonl")).unwrap().contains("\"envelope\""), "the log itself is still written");
+}
+
+/// `resume-prompt` is the tool loop's resume rule for an outside launcher: it reads the open run's step count and config while the daemon lives.
+#[test]
+fn resume_prompt_follows_the_run_settings() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("play_resume_prompt");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("runs/cfg")).unwrap();
+    let mock_adapter = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/mock_adapter.py");
+    fs::write(dir.join("playtrace.toml"), format!("adapter = [\"python3\", {:?}]\nhash_interval = 30\n\n[settings]\nspeed = 2\n", mock_adapter.to_str().unwrap())).unwrap();
+    let cfg = dir.join("runs/cfg/run.toml");
+    fs::write(&cfg, "[store]\nstep_budget = 3\ncontinue_until_budget = true\nmax_resumes = 2\n").unwrap();
+    let out = pt(&["new", dir.to_str().unwrap(), "--config", cfg.to_str().unwrap()]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let run = String::from_utf8(out.stdout).unwrap().lines().next().unwrap().strip_prefix("run ").unwrap().to_string();
+    let _stop = Stop(run.clone());
+    let ask = |n: &str| {
+        let o = Std::new(BIN).args(["resume-prompt", &run, "--resumes", n]).env("PLAYTRACE_ROLE", "player").output().unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        String::from_utf8(o.stdout).unwrap()
+    };
+    assert_eq!(ask("0"), "", "no step taken yet");
+    assert!(pt(&["daemon", "start", &run, "--game", dir.to_str().unwrap()]).status.success());
+    assert!(pt(&["act", &run, "wait 1"]).status.success());
+    assert_eq!(ask("0"), "The run continues: 2 steps left. Keep playing.\n");
+    assert_eq!(ask("2"), "", "resume cap reached");
+    assert!(pt(&["act", &run, "wait 1"]).status.success());
+    assert!(pt(&["act", &run, "wait 1"]).status.success());
+    assert_eq!(ask("0"), "", "the budget closed the run");
+}

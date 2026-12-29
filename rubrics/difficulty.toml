@@ -1,0 +1,19 @@
+aspect = "difficulty"
+version = "1"
+title = "Difficulty"
+question = "Is the challenge set so the player can make steady progress, with failures that teach rather than block?"
+projection = "gameplay"
+caps = ["stuck"]
+not_assessable = "The run contains no challenge (no enemies, puzzles, timers, or fail states), or it is too short to show a retry."
+look_for = [
+  "Count retries per challenge (deaths, failed attempts). Cite the rows.",
+  "Does the first challenge appear before the game has explained how to meet it?",
+  "Does difficulty rise from one encounter to the next, or jump or fall?",
+  "Time spent on one challenge in seconds, compared with the others.",
+  "After a failure, how fast can the player try again?",
+  "Was the player stuck, with no action making progress?",
+]
+[anchors]
+"1" = "Defects first: the player is stuck, dies 5+ times on one encounter, hits a hard challenge before any teaching, or finishes every challenge on the first try with no threat. Reads as an AI prototype."
+"3" = "Most challenges pass in 1 to 3 attempts, but a jump in difficulty or an encounter that takes much longer than the others stands out. Retry is slow or unexplained. Missing for a 5: a smooth ramp."
+"5" = "Difficulty rises gradually across encounters, retries per challenge stay at 0 to 2 with quick restart, no stuck period appears, and each failure points to something the player can change."

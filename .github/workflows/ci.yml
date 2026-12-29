@@ -1,0 +1,68 @@
+# The same checks as `make test` plus `make lint`. No game checkout, model login or secret is needed: games are mocks and the
+# model is a stub. The one test that needs a real local game (`real_probe_deaths`) is #[ignore]d and does not run here.
+name: ci
+
+on:
+  push:
+    branches: [main]   # a branch is tested through its pull request; without this line every commit of one ran twice
+  pull_request:
+
+  workflow_dispatch:   # runs macOS too
+
+permissions:
+  contents: read
+
+concurrency:   # a new commit on a pull request stops the run of the one before
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        # In a private repository a Mac minute counts as ten, so macOS runs there only by hand. Once the repository is public, runs are free and every run has both.
+        os: ${{ fromJSON((github.event.repository.private && github.event_name != 'workflow_dispatch') && '["ubuntu-24.04"]' || '["ubuntu-24.04", "macos-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      UV_PYTHON_PREFERENCE: only-managed   # the experiment layer needs SQLite >= 3.51.3; a runner's own Python may be older
+      RUSTUP_TOOLCHAIN: "1.97.1"           # pinned so a new clippy lint cannot fail an unchanged tree
+    steps:
+      - uses: actions/checkout@v7
+      - name: No game data in the repo
+        shell: bash
+        run: |
+          files=$(git ls-files)
+          test -n "$files"
+          if grep -iE '(^|/)(prince|cavestory-data)/|\.dat$|(^|/)doukutsu\.exe$' <<<"$files"; then
+            echo "::error::game data is tracked (listed above); games' data is supplied by the user, never committed"; exit 1
+          fi
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y luajit ffmpeg
+      - if: runner.os == 'macOS'
+        run: brew install luajit ffmpeg
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          version: "0.13.5"
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy
+      # Several Rust tests return early, and report ok, when their tool is missing. Fail here instead.
+      - name: Required tools
+        run: |
+          luajit -v
+          node --version
+          cc --version
+          ffmpeg -version
+          python3 --version
+          shasum --version
+      - run: make venv
+      - run: make test-rust
+      - run: make lint
+      - run: make test-python
+      - run: make test-relay
+      - run: make test-pins
+      - run: make test-quickstart
+      # make test-python skips the two exporter tests that need the optional MLflow group; this installs it and runs them.
+      - run: make test-mlflow
+      # make test-python skips the LangChain player's tests until its own environment is there.
+      - run: make test-langchain

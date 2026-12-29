@@ -1,0 +1,9 @@
+/target
+__pycache__/
+/tools/
+/games/
+.env
+.env.*
+.claude/worktrees/
+.venv/
+.venv-langchain/

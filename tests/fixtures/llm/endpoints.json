@@ -1,0 +1,1 @@
+{"data":{"id":"a/b:free","endpoints":[{"name":"Acme | a/b:free","provider_name":"Acme","tag":"acme","context_length":8000,"data_policy":{"training":false,"retains_prompts":true}}]}}

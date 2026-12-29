@@ -1,0 +1,37 @@
+{
+  "total_cost_usd": 0.1624781,
+  "modelUsage": {
+    "claude-haiku-5-5": {
+      "inputTokens": 38,
+      "outputTokens": 7363,
+      "cacheReadInputTokens": 819120,
+      "cacheCreationInputTokens": 41793,
+      "webSearchRequests": 0,
+      "costUSD": 0.020235100000000002,
+      "contextWindow": 1000000,
+      "maxOutputTokens": 128000,
+      "thinkingTokens": 3956,
+      "cacheCreationEphemeral5mInputTokens": 0,
+      "cacheCreationEphemeral1hInputTokens": 41793,
+      "canonicalModel": "claude-haiku-5-5",
+      "provider": "firstParty",
+      "costBasis": "list"
+    },
+    "claude-sonnet-5-5": {
+      "inputTokens": 26,
+      "outputTokens": 2661,
+      "cacheReadInputTokens": 397560,
+      "cacheCreationInputTokens": 30330,
+      "webSearchRequests": 0,
+      "costUSD": 0.14224299999999998,
+      "contextWindow": 1000000,
+      "maxOutputTokens": 128000,
+      "thinkingTokens": 963,
+      "cacheCreationEphemeral5mInputTokens": 30330,
+      "cacheCreationEphemeral1hInputTokens": 0,
+      "canonicalModel": "claude-sonnet-5-5",
+      "provider": "firstParty",
+      "costBasis": "list"
+    }
+  }
+}

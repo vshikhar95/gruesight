@@ -1,0 +1,172 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Request",
+  "description": "One line from core to adapter.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "description": "Increments from 1 per adapter process; the response echoes it.",
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    }
+  },
+  "oneOf": [
+    {
+      "description": "First request of every process. Response: `Hello`.",
+      "type": "object",
+      "properties": {
+        "op": {
+          "type": "string",
+          "const": "hello"
+        }
+      },
+      "required": [
+        "op"
+      ]
+    },
+    {
+      "description": "Sent once, right after `hello`. Response: `ResetResponse` with `tick: 0`.",
+      "type": "object",
+      "properties": {
+        "op": {
+          "type": "string",
+          "const": "reset"
+        },
+        "seed": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "settings": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "start": {
+          "description": "One of `Hello.starts`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "seed",
+        "start",
+        "settings"
+      ]
+    },
+    {
+      "description": "Hold `buttons` for `frames` ticks (frames >= 1). Response: `StepResponse`.",
+      "type": "object",
+      "properties": {
+        "buttons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "frames": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 1
+        },
+        "op": {
+          "type": "string",
+          "const": "step"
+        }
+      },
+      "required": [
+        "op",
+        "buttons",
+        "frames"
+      ]
+    },
+    {
+      "description": "Response: `Perception`. Must not change the simulation.",
+      "type": "object",
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/Mode"
+        },
+        "op": {
+          "type": "string",
+          "const": "perceive"
+        }
+      },
+      "required": [
+        "op",
+        "mode"
+      ]
+    },
+    {
+      "description": "Response: `StateHashResponse`. Must not change the simulation.",
+      "type": "object",
+      "properties": {
+        "op": {
+          "type": "string",
+          "const": "state_hash"
+        }
+      },
+      "required": [
+        "op"
+      ]
+    },
+    {
+      "description": "Capability `layout` only. Response: `LayoutResponse`. Must not change the simulation.",
+      "type": "object",
+      "properties": {
+        "op": {
+          "type": "string",
+          "const": "layout"
+        }
+      },
+      "required": [
+        "op"
+      ]
+    },
+    {
+      "description": "Capability `state_dump` only. Response: `StateDumpResponse`. Must not change the simulation.",
+      "type": "object",
+      "properties": {
+        "op": {
+          "type": "string",
+          "const": "state_dump"
+        }
+      },
+      "required": [
+        "op"
+      ]
+    },
+    {
+      "description": "Response: `{}`; the adapter then exits.",
+      "type": "object",
+      "properties": {
+        "op": {
+          "type": "string",
+          "const": "quit"
+        }
+      },
+      "required": [
+        "op"
+      ]
+    }
+  ],
+  "required": [
+    "id"
+  ],
+  "$defs": {
+    "Mode": {
+      "oneOf": [
+        {
+          "description": "Only what a human would perceive.",
+          "type": "string",
+          "const": "blind"
+        },
+        {
+          "description": "Adds internals and admissible actions.",
+          "type": "string",
+          "const": "assisted"
+        }
+      ]
+    }
+  }
+}

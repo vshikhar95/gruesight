@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ListReq",
+  "type": "object",
+  "properties": {
+    "run": {
+      "description": "`game/run`.",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "run"
+  ]
+}

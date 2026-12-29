@@ -1,0 +1,19 @@
+aspect = "overall"
+version = "1"
+title = "Overall impression"
+question = "Does this run look like a shipped game or a prototype, judged by the three strongest tells?"
+projection = "screenplay"
+caps = ["story_active", "entrances", "teleport", "overlap", "contrast", "proportions", "objective_target", "banner", "dead_walk", "stuck", "coverage", "hud_words", "hud_panels"]
+not_assessable = "The run is too short or too broken to judge (it never leaves a menu or crashes before any play), so no tells can be named."
+look_for = [
+  "Name the three strongest tells that this is a shipped game, or that it is a prototype. Each tell must carry a quote or a timestamp.",
+  "Does the writing have specific, consistent voices (see the screenplay)?",
+  "Does the run flow without stalls or sudden jumps in the staging?",
+  "Are the interface and the first minute clear without outside help?",
+  "Do choices and actions change what follows?",
+  "Does any check failure, even outside your main tells, show up as a visible flaw?",
+]
+[anchors]
+"1" = "Defects first: three or more tells say prototype: placeholder-sounding text, a stall or teleport, unreadable or missing UI, choices with no effect. A player would stop within minutes."
+"3" = "Playable and coherent, with a mix: some tells point to a shipped game (clear goal, working flow) and some to a prototype (generic lines, uniform pacing). Missing for a 5: polish in every area."
+"5" = "The three strongest tells all say shipped game: distinct voices quoted from the screenplay, smooth flow with no cap-level check failures, and a clear interface. Nothing in the run would make a player doubt it."

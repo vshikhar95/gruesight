@@ -1,0 +1,402 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Perception",
+  "type": "object",
+  "properties": {
+    "admissible": {
+      "description": "Assisted mode only: actions that would have an effect now.",
+      "type": [
+        "array",
+        "null"
+      ],
+      "default": null,
+      "items": true
+    },
+    "entities": {
+      "description": "Everything on screen or story-active.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Entity"
+      }
+    },
+    "lines": {
+      "description": "`text` split into lines with provenance (optional; `text` stays for compatibility).",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "$ref": "#/$defs/Line"
+      }
+    },
+    "mode": {
+      "$ref": "#/$defs/Mode"
+    },
+    "sounds": {
+      "description": "Audible now.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Sound"
+      }
+    },
+    "t_ms": {
+      "description": "Milliseconds since reset (tick * 1000 / tick_rate).",
+      "type": "number",
+      "format": "double"
+    },
+    "text": {
+      "description": "The observation an agent reads. With `lines`, the join of their texts with \"\\n\".",
+      "type": "string"
+    },
+    "tick": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "ui": {
+      "$ref": "#/$defs/Ui",
+      "default": {
+        "card": null,
+        "choices": [],
+        "dialogue": null,
+        "objective": null,
+        "objective_target": null,
+        "prompts": []
+      }
+    }
+  },
+  "required": [
+    "tick",
+    "t_ms",
+    "mode",
+    "text"
+  ],
+  "$defs": {
+    "Box": {
+      "description": "`{x, y, w, h}`, top-left origin.",
+      "type": "object",
+      "properties": {
+        "h": {
+          "type": "number",
+          "format": "double"
+        },
+        "w": {
+          "type": "number",
+          "format": "double"
+        },
+        "x": {
+          "type": "number",
+          "format": "double"
+        },
+        "y": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ]
+    },
+    "Choice": {
+      "type": "object",
+      "properties": {
+        "detail": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label"
+      ]
+    },
+    "Dialogue": {
+      "type": "object",
+      "properties": {
+        "line": {
+          "type": "string"
+        },
+        "page": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "pages": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "speaker": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "line",
+        "page",
+        "pages"
+      ]
+    },
+    "Entity": {
+      "type": "object",
+      "properties": {
+        "drawn": {
+          "type": "boolean"
+        },
+        "facing": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Facing"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "scale": {
+          "type": "number",
+          "format": "double"
+        },
+        "screen": {
+          "description": "Screen pixels; null when off screen.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Box"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source": {
+          "description": "Provenance of the whole entity.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Source"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sources": {
+          "description": "Per-field override of `source` (e.g. `{\"name\": \"authored\", \"screen\": \"game\"}`).",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "$ref": "#/$defs/Source"
+          }
+        },
+        "state": {
+          "description": "Visible pose or telegraph (blind), plus internals (assisted)."
+        },
+        "story_active": {
+          "description": "The story needs this character in view (checks: it must stay drawn or exit on record).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "world": {
+          "description": "World units.",
+          "$ref": "#/$defs/Box"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "world",
+        "drawn",
+        "scale"
+      ]
+    },
+    "Facing": {
+      "type": "string",
+      "enum": [
+        "left",
+        "right",
+        "up",
+        "down"
+      ]
+    },
+    "Line": {
+      "description": "One line of a perception's text, with where it comes from.",
+      "type": "object",
+      "properties": {
+        "rule": {
+          "description": "For `derived` lines: the rule, e.g. \"distance = |x_you - x_it|\".",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Source"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "Mode": {
+      "oneOf": [
+        {
+          "description": "Only what a human would perceive.",
+          "type": "string",
+          "const": "blind"
+        },
+        {
+          "description": "Adds internals and admissible actions.",
+          "type": "string",
+          "const": "assisted"
+        }
+      ]
+    },
+    "Sound": {
+      "type": "object",
+      "properties": {
+        "gain": {
+          "type": "number",
+          "format": "double"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/SoundKind"
+        },
+        "position_s": {
+          "type": "number",
+          "format": "double"
+        },
+        "source": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "source",
+        "position_s",
+        "gain"
+      ]
+    },
+    "SoundKind": {
+      "type": "string",
+      "enum": [
+        "music",
+        "sfx",
+        "ambience",
+        "voice"
+      ]
+    },
+    "Source": {
+      "description": "Where a piece of perceived content comes from. Absent means unspecified (never an error).",
+      "oneOf": [
+        {
+          "description": "Read directly from the running game: its state, its own names, text it draws.",
+          "type": "string",
+          "const": "game"
+        },
+        {
+          "description": "Computed from game state by a rule the adapter states (relative distance, \"touching\").",
+          "type": "string",
+          "const": "derived"
+        },
+        {
+          "description": "The adapter author's judgement: place names the game lacks, hint phrasing, descriptions.",
+          "type": "string",
+          "const": "authored"
+        }
+      ]
+    },
+    "Ui": {
+      "type": "object",
+      "properties": {
+        "card": true,
+        "choices": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Choice"
+          }
+        },
+        "dialogue": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Dialogue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "objective": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "objective_target": {
+          "description": "Id of the entity (or layout item) the objective points at, if any.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "prompts": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "sources": {
+          "description": "Provenance by ui field name (objective, prompts, dialogue, choices, card, objective_target).",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "$ref": "#/$defs/Source"
+          }
+        }
+      }
+    }
+  }
+}

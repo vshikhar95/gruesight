@@ -1,0 +1,22 @@
+# Determinism hazards and fixes
+
+Part of [the adapter skill](../SKILL.md), section 4. Replay re-runs everything in fresh processes and compares hashes. Concrete bugs the four adapters hit:
+
+| Hazard | What happened | Fix |
+|---|---|---|
+| `pairs()` over string or object keys | LuaJIT randomises string hashing and uses addresses (ASLR). Mari0 physics and update loops; Hawkthorne's HardonCollider (a 5 px x difference at tick 254); an `actor_enter` order varying inside a tick | `det.install_pairs()` (via `boot.load{ pairs = true }`) before the game loads; a module that did `local pairs = pairs` first keeps the builtin. Key never-seen tables by number or string |
+| Object-keyed tables in libraries | hump `Timer` and `tween` keep callbacks keyed by handle objects; two hippy timers due on one tick fired in address order (found only by real agent play, at tick 5088) | stamp handles with a creation id at creation and iterate in id order (copies of `Timer:update`, `tween.update`; reach upvalues with `debug.getupvalue`). Random-input stress tests in quiet rooms did not find it |
+| Wall clock | `love.timer.getTime` (Hawkthorne `cornelius_head`), `os.time` seeding, `SDL_GetTicks`, `SDL_GetPerformanceCounter` | `Stub.set_tick(tick)` so `getTime = tick / tick_rate`; replace SDL timing with the tick |
+| RNG | Hawkthorne never seeds `math.random` (80 files); Mari0's `love.draw` consumes `math.random`; SDLPoP seeds from `time(NULL)` | `boot.seed(req.seed)` / `srand(seed)` / write the game's seed variable before boot; draw with `freeze_rng`. LuaJIT RNG state is unreadable: swap in an adapter-owned generator so its state can be hashed (see state_hash) |
+| Draw writes state read by update | Mari0 camera globals `xscroll/yscroll` set by `game_draw`, read by update; a `perceive` between steps changed the simulation; plain `lint` missed it (it showed only in `act` replay, which ends with a perceive and replays none). Hawkthorne `costumeselect` fills its character table lazily inside draw, so an adapter that drew only in `perceive` crashed on the first key press (found by `lint --stress`) | always call `love.draw()` after every `love.update` in `step`, as `love.run` does (`boot.step(..., { draw = "every" })`); never assume draw is side-effect free; make `perceive` draw with a throwaway RNG; `lint --stress` catches both |
+| Variable or clamped `dt` | Hawkthorne clamps to 1/30, Mari0 `min(0.01666667, dt)` | pass the constant `1 / tick_rate`; below the clamp so it never fires |
+| Float accumulation | `t = t + dt` across split steps | integer tick counters; derive time from them |
+| Uninitialised memory (C) | malloc garbage, struct padding, stack garbage differ per process | `calloc`/`memset`; hash fields; ASan/UBSan during bring-up. SDLPoP was clean because its state is packed zero-initialised globals |
+| Pointer order (C) | `qsort` by pointer, `%p`, iterating pointer tables | sort by creation id |
+| Files | Hawkthorne `hawk/store.lua` writes `{}` at load; SDLPoP writes `SDLPoP.cfg`, `PRINCE.SAV`, `PRINCE.HOF`; replays; screenshots | in-memory `love.filesystem` writes (stub `Stub.saves`); private empty `HOME`; never send the key; stop before the end-of-game write |
+| Audio-gated logic | SDLPoP death delay, level exit, level-1 crouch and feather-fall length wait on `check_sound_playing`; stub sources never finish (TEsound channels accumulate) | game's own replay path skips sound and synthesises the "effect ended" input; or give sounds fixed tick lengths; document the consequence |
+| Press edges | held state kept in locals of `step` | persist previous mask; include in the dump |
+| Pointer-keyed ids (C/C++) | NXEngine matched `Object*` against last tick's list; malloc reused addresses differently with perceives and split steps, so `next_id` read 18/19/18 across processes at tick 100 | stamp ids at creation (hook the create function) |
+| Menu or state names missing | Hawkthorne menu states had no `.name`, so the adapter said "Screen: ?" | look names up through `package.loaded`; capture draw text |
+| Stub objects are tables | Mari0 `game.lua` and `enemy.lua` test `type(x) == "table"` to mean "list of quads" | patch the source text at `require` time (a regex that makes the test ignore stub objects), not on disk |
+| `.gitignore` swallows adapter files | upstream ignored `tmx2lua*`, so `tmx_to_lua.py` was never committed and the snapshot lacked it | rename; `git check-ignore -v <file>`; `new` fails and names the missing file |

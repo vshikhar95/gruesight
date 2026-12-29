@@ -1,0 +1,179 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Hello",
+  "type": "object",
+  "properties": {
+    "buttons": {
+      "description": "Every button name a `step` may hold.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    },
+    "capabilities": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Capability"
+      }
+    },
+    "continuous_starts": {
+      "description": "Starts that are continuous game flow (e.g. New Game); the others jump in mid-story.\nEach must be in `starts`.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    },
+    "event_kinds": {
+      "description": "Every game event kind the adapter may emit. Must not use a core-reserved kind.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/EventKindDecl"
+      }
+    },
+    "game": {
+      "type": "string"
+    },
+    "game_version": {
+      "type": "string"
+    },
+    "hints": {
+      "description": "Free text for agents (e.g. \"walking speed ~ 6 tiles/s\"); printed after `new`/`session`\nand recorded in the trace header.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    },
+    "protocol": {
+      "description": "\"playtrace/1\" (or its identical alias \"playtrace/0\").",
+      "type": "string"
+    },
+    "screen": {
+      "$ref": "#/$defs/Screen"
+    },
+    "settings": {
+      "description": "Every setting `reset` accepts, with its default. When declared, the core rejects\nunknown keys in playtrace.toml and records the merged settings in the trace header.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": true,
+      "default": null
+    },
+    "starts": {
+      "description": "Named start points for `reset`; the first is the default. Non-empty.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    },
+    "tick_rate": {
+      "description": "Ticks per second (integer).",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 1
+    }
+  },
+  "required": [
+    "protocol",
+    "game",
+    "game_version",
+    "tick_rate",
+    "screen"
+  ],
+  "$defs": {
+    "Capability": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "layout",
+            "blind",
+            "assisted"
+          ]
+        },
+        {
+          "description": "Answers `state_dump`: the canonical text behind `state_hash`.",
+          "type": "string",
+          "const": "state_dump"
+        }
+      ]
+    },
+    "EventKindDecl": {
+      "type": "object",
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "fields": {
+          "description": "Field name -> description of the event's `data` fields (documentation only).",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "kind": {
+          "type": "string"
+        },
+        "standard": {
+          "description": "The standard kind this game kind maps onto, if any. A mapped event's `data` must\ncarry that standard kind's fields (see `StandardEvent`); extra fields are kept.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StandardKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "description"
+      ]
+    },
+    "Screen": {
+      "type": "object",
+      "properties": {
+        "h": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "w": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "w",
+        "h"
+      ]
+    },
+    "StandardKind": {
+      "description": "The common event vocabulary generic projections (screenplay, gameplay) read.",
+      "type": "string",
+      "enum": [
+        "scene",
+        "actor_enter",
+        "actor_exit",
+        "dialogue_line",
+        "choice",
+        "objective",
+        "attempt",
+        "fail",
+        "retry",
+        "success",
+        "music_cue",
+        "sfx"
+      ]
+    }
+  }
+}

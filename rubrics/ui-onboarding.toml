@@ -1,0 +1,20 @@
+aspect = "ui-onboarding"
+version = "1"
+title = "UI and onboarding"
+question = "Can a new player tell what to do and read the interface, using only what the game shows and says?"
+projection = "screenplay"
+caps = ["overlap", "contrast", "objective_target", "hud_words", "hud_panels", "coverage", "banner"]
+not_assessable = "The bundle has no frames and the screenplay carries no UI text or tutorial prompts, so the interface cannot be read."
+look_for = [
+  "Within the first 60 seconds, does the game say what the goal is and how to move or act? Quote it.",
+  "Does the objective marker point at something that exists (objective_target)?",
+  "Is HUD text short and readable (hud_words), and are panels few enough (hud_panels)?",
+  "Check the frames: is text legible against the background (contrast) and free of overlap?",
+  "Are controls taught one at a time, or all at once in one box?",
+  "Do banners and popups cover the play area or block input longer than needed?",
+  "Does the tutorial cover every mechanic the run then uses (coverage)?",
+]
+[anchors]
+"1" = "Defects first: no goal or controls are stated in the first 60 seconds, the marker points at nothing, HUD text overlaps or is unreadable in frames, or panels crowd the screen. Reads as an AI prototype."
+"3" = "The goal and controls are stated, but in one block, or with a few HUD words that are long or low contrast. Some mechanics are used without a prompt. Missing for a 5: one control taught at a time, legible everywhere."
+"5" = "Goal and first control appear within 30 seconds, each new control is introduced when needed, markers point at real targets, HUD text is short and legible in every frame checked, and no popup blocks play."

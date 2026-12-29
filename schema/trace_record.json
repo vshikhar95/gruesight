@@ -1,0 +1,794 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TraceRecord",
+  "description": "One line of `trace.jsonl`: a header first, then events.",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "header"
+        }
+      },
+      "$ref": "#/$defs/Header",
+      "required": [
+        "type"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "event"
+        }
+      },
+      "$ref": "#/$defs/TraceEvent",
+      "required": [
+        "type"
+      ]
+    }
+  ],
+  "$defs": {
+    "AgentRef": {
+      "description": "Which agent session drives a run. Metadata only: `transcript` is a path, never read.",
+      "type": "object",
+      "properties": {
+        "session_id": {
+          "type": "string"
+        },
+        "source": {
+          "description": "\"claude-code\".",
+          "type": "string"
+        },
+        "transcript": {
+          "description": "The agent's own transcript file, when it exists on this machine.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "source",
+        "session_id"
+      ]
+    },
+    "Build": {
+      "description": "Where a run's game code lives: a commit snapshot, or a copy of a dirty tree inside the run.",
+      "type": "object",
+      "properties": {
+        "adapter": {
+          "description": "The adapter argv the run was recorded with; empty in runs recorded before argv pinning\n(those use the live playtrace.toml).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "commit": {
+          "description": "Full sha of HEAD of the repo containing the adapter workdir.",
+          "type": "string"
+        },
+        "paths": {
+          "description": "Repo paths the snapshot holds: the workdir prefix plus the directories of adapter and\nrenderer files outside it (e.g. \"src/\" and \"playtrace/\"). Empty means just the prefix.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "prefix": {
+          "description": "The workdir relative to the repo root (\"\" or \"sub/dir/\").",
+          "type": "string"
+        },
+        "prepare": {
+          "description": "The `prepare` argv at creation. Only meaningful when `adapter` is recorded.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "renderer": {
+          "description": "The renderer config at creation. Only meaningful when `adapter` is recorded.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RendererRecord"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "snapshot": {
+          "description": "\"snapshot\" when the run carries its own copy of a dirty tree (`<run>/snapshot/`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tree": {
+          "description": "Git tree hash of `commit`. For a fetched game (`adapter fetch`) this is the pin in `adapter.toml`.\nAbsent for a dirty tree (`snapshot`) and for runs recorded before it existed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "commit",
+        "prefix"
+      ]
+    },
+    "ConfigRef": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "description": "The config file's name.",
+          "type": "string"
+        },
+        "sha256": {
+          "description": "sha256 (hex) of the config's normalized serialization (not its raw bytes).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "file",
+        "sha256"
+      ]
+    },
+    "CoreKind": {
+      "oneOf": [
+        {
+          "description": "An agent step. `tick` = tick before the step; data: `ActData`.",
+          "type": "string",
+          "const": "act"
+        },
+        {
+          "description": "An oracle failure (later milestones).",
+          "type": "string",
+          "const": "check_failed"
+        },
+        {
+          "description": "Run closed; data: `RunEndData`.",
+          "type": "string",
+          "const": "run_end"
+        },
+        {
+          "description": "An autoplay policy decision at `tick`; data: `{action, buttons, latency_ms, policy, confidence?, probabilities?, invalid?, invalid_len?, invalid_raw?, error?}`.",
+          "type": "string",
+          "const": "decision"
+        },
+        {
+          "description": "An autoplay planner goal at `tick`; data: `{text, summary?, trigger, latency_ms, planner, error?}`.",
+          "type": "string",
+          "const": "goal"
+        }
+      ]
+    },
+    "CoreStamp": {
+      "description": "Which core build made a run: derived data (deltas, projections) depends on core code.",
+      "type": "object",
+      "properties": {
+        "sha": {
+          "description": "`git rev-parse HEAD` of the core repo at build time, \"-dirty\" suffixed if uncommitted changes; absent without git.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "version": {
+          "description": "CARGO_PKG_VERSION.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "version"
+      ]
+    },
+    "EventKind": {
+      "description": "Core-reserved kinds, or a game kind declared in `Hello.event_kinds`.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CoreKind"
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "EventKindDecl": {
+      "type": "object",
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "fields": {
+          "description": "Field name -> description of the event's `data` fields (documentation only).",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "kind": {
+          "type": "string"
+        },
+        "standard": {
+          "description": "The standard kind this game kind maps onto, if any. A mapped event's `data` must\ncarry that standard kind's fields (see `StandardEvent`); extra fields are kept.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StandardKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "description"
+      ]
+    },
+    "Header": {
+      "type": "object",
+      "properties": {
+        "agent": {
+          "description": "The AI agent session that created the run (pointer only; see `agent-ingest`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AgentRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "auto_advance": {
+          "description": "`autoplay --auto-advance`: the button the harness presses through dialogue (a run mode).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "build": {
+          "description": "The game code the run is pinned to; absent in runs recorded before pinning (and non-git games).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Build"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "config": {
+          "description": "The run config file copied into the run as `config.toml`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ConfigRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "core": {
+          "description": "The core that recorded the run; absent in older runs.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CoreStamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "created": {
+          "description": "RFC 3339 UTC.",
+          "type": "string"
+        },
+        "event_kinds": {
+          "description": "The adapter's `hello.event_kinds` (with standard mappings), so the trace reads on its own.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/EventKindDecl"
+          }
+        },
+        "experience_window": {
+          "description": "Which flights EXPERIENCE shows: the whole run, or only this fork's own.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Window"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "facts": {
+          "description": "The fact channels shown to the agent (`told`, `experience`; facts-channels-0.md 11). Absent on\nruns recorded before channels existed: those show everything and no EXPERIENCE lines.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "game": {
+          "type": "string"
+        },
+        "game_version": {
+          "type": "string"
+        },
+        "git": {
+          "description": "`git rev-parse HEAD` of the game dir, suffixed \"-dirty\" if uncommitted changes.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "hash_interval": {
+          "description": "Ticks between periodic hashes.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "hints": {
+          "description": "The adapter's `hello.hints`, recorded so the run reads on its own.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "lexicon": {
+          "description": "The disguise (docs/run-settings-and-memory-0.md 3): the lexicon copied into the run as `private/lexicon.toml`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LexiconRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "memory": {
+          "description": "What the agent may read from, and write to, the notebook.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MemorySettings"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "mode": {
+          "description": "Perception mode of this run.",
+          "$ref": "#/$defs/Mode"
+        },
+        "overrides": {
+          "description": "Settings where a flag differed from the config file.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SettingOverride"
+          }
+        },
+        "parent": {
+          "description": "Set on a run made by `playtrace fork`: the run and tick it was cut from.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ParentRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "preset": {
+          "description": "The preset the settings were expanded from (a label; the expansion is in the fields).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "profile": {
+          "description": "The genre profile (`platformer/0`) whose primer and EXPERIENCE lines the run shows; absent = none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "protocol": {
+          "type": "string"
+        },
+        "screen": {
+          "$ref": "#/$defs/Screen"
+        },
+        "seed": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "settings": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "start": {
+          "type": "string"
+        },
+        "strict": {
+          "description": "The run shows the agent only non-authored content (`--strict`); absent means false.",
+          "type": "boolean"
+        },
+        "tick_rate": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "told_override": {
+          "description": "`new --told-file`: the `told:` hints in `hints` were replaced by this file's lines (an A/B control such as\na deliberately wrong hint). Absent = the adapter's own hints.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ToldOverride"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "who": {
+          "description": "Labels: the models playing and writing.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Who"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "protocol",
+        "game",
+        "game_version",
+        "seed",
+        "start",
+        "settings",
+        "tick_rate",
+        "screen",
+        "mode",
+        "hash_interval",
+        "created"
+      ]
+    },
+    "LexiconRef": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "description": "The lexicon file's name.",
+          "type": "string"
+        },
+        "sha256": {
+          "description": "sha256 (hex) of the normalized map (sorted entries; no `forbid`, no comments).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "file",
+        "sha256"
+      ]
+    },
+    "MemWrite": {
+      "type": "string",
+      "enum": [
+        "off",
+        "free",
+        "reflect-self",
+        "reflect-writer"
+      ]
+    },
+    "MemorySettings": {
+      "type": "object",
+      "properties": {
+        "filter": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NoteFilter"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "notebook": {
+          "description": "Relative to the runs dir when inside it, else absolute; absent = the game's default notebook.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "read": {
+          "$ref": "#/$defs/OnOff"
+        },
+        "shown": {
+          "description": "NOTES shows at most this many entries.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "write": {
+          "$ref": "#/$defs/MemWrite"
+        }
+      },
+      "required": [
+        "read",
+        "write",
+        "shown"
+      ]
+    },
+    "Mode": {
+      "oneOf": [
+        {
+          "description": "Only what a human would perceive.",
+          "type": "string",
+          "const": "blind"
+        },
+        {
+          "description": "Adds internals and admissible actions.",
+          "type": "string",
+          "const": "assisted"
+        }
+      ]
+    },
+    "NoteFilter": {
+      "description": "Which notes a reader is restricted to (notes without the field never match).",
+      "type": "object",
+      "properties": {
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "OnOff": {
+      "type": "string",
+      "enum": [
+        "off",
+        "on"
+      ]
+    },
+    "ParentRef": {
+      "description": "The run a fork was cut from.",
+      "type": "object",
+      "properties": {
+        "run": {
+          "description": "The parent's run directory name.",
+          "type": "string"
+        },
+        "tick": {
+          "description": "The tick the fork holds the parent up to.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "run",
+        "tick"
+      ]
+    },
+    "RendererRecord": {
+      "description": "`[renderer]` as recorded in `Build`: frames and audio argv, and whether it logs to a file.",
+      "type": "object",
+      "properties": {
+        "audio": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "frames": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "log": {
+          "type": "boolean"
+        }
+      }
+    },
+    "Screen": {
+      "type": "object",
+      "properties": {
+        "h": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "w": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "w",
+        "h"
+      ]
+    },
+    "SettingOverride": {
+      "type": "object",
+      "properties": {
+        "config": {
+          "type": "string"
+        },
+        "field": {
+          "type": "string"
+        },
+        "flag": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "field",
+        "config",
+        "flag"
+      ]
+    },
+    "Source": {
+      "description": "Where a piece of perceived content comes from. Absent means unspecified (never an error).",
+      "oneOf": [
+        {
+          "description": "Read directly from the running game: its state, its own names, text it draws.",
+          "type": "string",
+          "const": "game"
+        },
+        {
+          "description": "Computed from game state by a rule the adapter states (relative distance, \"touching\").",
+          "type": "string",
+          "const": "derived"
+        },
+        {
+          "description": "The adapter author's judgement: place names the game lacks, hint phrasing, descriptions.",
+          "type": "string",
+          "const": "authored"
+        }
+      ]
+    },
+    "StandardKind": {
+      "description": "The common event vocabulary generic projections (screenplay, gameplay) read.",
+      "type": "string",
+      "enum": [
+        "scene",
+        "actor_enter",
+        "actor_exit",
+        "dialogue_line",
+        "choice",
+        "objective",
+        "attempt",
+        "fail",
+        "retry",
+        "success",
+        "music_cue",
+        "sfx"
+      ]
+    },
+    "ToldOverride": {
+      "description": "What `--told-file` replaced the told hints with.",
+      "type": "object",
+      "properties": {
+        "lines": {
+          "description": "How many hints the file supplied.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "sha256": {
+          "description": "sha256 (hex) of the file's bytes.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sha256",
+        "lines"
+      ]
+    },
+    "TraceEvent": {
+      "type": "object",
+      "properties": {
+        "data": true,
+        "kind": {
+          "$ref": "#/$defs/EventKind"
+        },
+        "sources": {
+          "description": "Provenance of `data` fields, as the adapter reported it.",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "$ref": "#/$defs/Source"
+          }
+        },
+        "span": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "t_ms": {
+          "description": "floor(tick * 1000 / tick_rate).",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "tick": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "tick",
+        "t_ms",
+        "kind",
+        "data"
+      ]
+    },
+    "Who": {
+      "type": "object",
+      "properties": {
+        "player_model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "writer_model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Window": {
+      "oneOf": [
+        {
+          "description": "EXPERIENCE uses every flight of the run.",
+          "type": "string",
+          "const": "run"
+        },
+        {
+          "description": "Only flights after the fork tick.",
+          "type": "string",
+          "const": "fork"
+        }
+      ]
+    }
+  }
+}

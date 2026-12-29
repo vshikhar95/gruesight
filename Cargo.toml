@@ -1,0 +1,33 @@
+[package]
+name = "playtrace"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+rust-version = "1.97.1"
+
+[dependencies]
+anyhow = "1.0.104"
+clap = { version = "4.6.9", features = ["derive", "env"] }
+humantime = "2.4.0"
+libc = "0.2.191"
+opentelemetry-proto = { version = "0.33.1", default-features = false, features = ["logs", "gen-tonic-messages", "with-serde"] }
+rig-core = { version = "=0.47.2", default-features = false, features = ["reqwest", "rustls"] }
+rmcp = { version = "3.12.0", default-features = false, features = ["server", "transport-io"] }
+schemars = "1.2.3"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
+serde_path_to_error = "0.1.20"
+sha2 = "0.11.1"
+base64 = "0.22.1"
+tempfile = "3.27.0"
+tokio = { version = "1", default-features = false, features = ["rt", "io-std", "sync", "time", "net"] }
+toml = "1.2.2"
+ureq = { version = "3", features = ["json", "platform-verifier"] }
+rusqlite = { version = "0.43", features = ["bundled", "hooks", "fallible_uint"] }
+
+[dev-dependencies]
+serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
+rmcp = { version = "3.12.0", default-features = false, features = ["client", "transport-child-process"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "process"] }
+serde_yaml_ng = { version = "0.10.0", default-features = false }
+pulldown-cmark = { version = "0.13.6", default-features = false }

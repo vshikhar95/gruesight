@@ -1,0 +1,8 @@
+{
+ "player": "human",
+ "player_tag": "first try",
+ "tick_rate": 12,
+ "ticks": 81,
+ "adapter_build": "82367711b7ac640a",
+ "recorder": "playtrace/record.py"
+}

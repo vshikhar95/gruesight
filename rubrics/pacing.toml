@@ -1,0 +1,19 @@
+aspect = "pacing"
+version = "1"
+title = "Pacing"
+question = "Does the run keep a steady rhythm of activity, with no long empty stretches or rushed beats?"
+projection = "gameplay"
+caps = ["dead_walk", "stuck"]
+not_assessable = "The run is too short (under about 60 seconds of play) to show a rhythm, or the gameplay projection has no timestamps."
+look_for = [
+  "Longest gap in seconds between meaningful events (dialogue, pickup, fight, objective change).",
+  "How long is the player walking with nothing happening (dead_walk)?",
+  "Time spent in each phase (intro, play, story) compared with the others.",
+  "Does the game ever stall with no way forward (stuck)?",
+  "Do story beats arrive in bursts that interrupt play for more than 30 seconds at a time?",
+  "Does intensity vary, or is every minute the same kind of activity?",
+]
+[anchors]
+"1" = "Defects first: a gap of 40+ seconds with no event, the player stuck or walking with nothing to do, or three story beats back to back with no play between. Reads as an AI prototype."
+"3" = "Events arrive every 15 to 30 seconds with one or two lulls above 30 seconds. Activity is uniform, with no build or release. Missing for a 5: variation and no dead stretches."
+"5" = "No gap longer than about 15 seconds, phases alternate (play, story, reward), story interruptions stay under 30 seconds, and the timings show a rise and release."

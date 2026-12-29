@@ -1,0 +1,6 @@
+{
+  "name": "playtrace",
+  "version": "0.1.0",
+  "description": "Write, audit and refine playtrace adapters, so LLM agents can play-test a game as text with replayable runs.",
+  "license": "Apache-2.0"
+}

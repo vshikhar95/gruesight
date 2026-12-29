@@ -1,0 +1,19 @@
+aspect = "consequence-agency"
+version = "1"
+title = "Consequence and agency"
+question = "Do the player's choices and actions visibly change what the game says or does afterwards?"
+projection = "screenplay"
+caps = []
+not_assessable = "The run offers no choices or actions that could change later text, or it ends before any consequence could appear."
+look_for = [
+  "Find each choice or notable action. Quote the text that follows it. Does it differ from the alternative?",
+  "Do characters refer to what the player did earlier (a callback in a later line)?",
+  "Are choices labelled so the player can predict their meaning, or are they opaque?",
+  "Do failures and successes get different responses, or the same message?",
+  "Is the consequence immediate, delayed, or never visible within the run?",
+  "Does the player drive progress, or does the game advance by itself with only the appearance of input?",
+]
+[anchors]
+"1" = "Defects first: choices all lead to the same next line, actions get no acknowledgement, success and failure read the same, no callback appears in the whole run. Reads as an AI prototype."
+"3" = "Some choices get different immediate replies, but later text ignores them. One or two callbacks exist. Missing for a 5: consequences that carry forward and are visible in a later scene."
+"5" = "At least two choices or actions show a different immediate response and a later callback quoted in the screenplay. Success and failure read differently, and the player visibly drives progress."

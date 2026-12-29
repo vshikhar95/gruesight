@@ -1,0 +1,6 @@
+{
+  "name": "playtrace",
+  "description": "The playtrace plugin: write, audit and refine game adapters for LLM play-testing.",
+  "owner": { "name": "The playtrace authors" },
+  "plugins": [{ "name": "playtrace", "source": "./" }]
+}

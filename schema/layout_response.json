@@ -1,0 +1,190 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LayoutResponse",
+  "type": "object",
+  "properties": {
+    "camera": {
+      "$ref": "#/$defs/Camera"
+    },
+    "items": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/LayoutItem"
+      }
+    },
+    "tick": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "tick",
+    "camera"
+  ],
+  "$defs": {
+    "Box": {
+      "description": "`{x, y, w, h}`, top-left origin.",
+      "type": "object",
+      "properties": {
+        "h": {
+          "type": "number",
+          "format": "double"
+        },
+        "w": {
+          "type": "number",
+          "format": "double"
+        },
+        "x": {
+          "type": "number",
+          "format": "double"
+        },
+        "y": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ]
+    },
+    "Camera": {
+      "type": "object",
+      "properties": {
+        "h": {
+          "type": "number",
+          "format": "double"
+        },
+        "w": {
+          "type": "number",
+          "format": "double"
+        },
+        "x": {
+          "type": "number",
+          "format": "double"
+        },
+        "y": {
+          "type": "number",
+          "format": "double"
+        },
+        "zoom": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "zoom",
+        "w",
+        "h"
+      ]
+    },
+    "LayoutItem": {
+      "type": "object",
+      "properties": {
+        "alpha": {
+          "type": "number",
+          "format": "double"
+        },
+        "bg": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "box": {
+          "description": "Screen pixels, post-origin.",
+          "$ref": "#/$defs/Box"
+        },
+        "collidable": {
+          "description": "Scenery items: whether the player can stand on or collide with it.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "entity": {
+          "description": "Entity id this item draws, if any.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "feature": {
+          "description": "Scenery items: annotated feature (\"door\", \"spawn\", \"shutter\", \"stall\", \"ledge\", \"solid\", \"background\").",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fg": {
+          "description": "Text items: foreground and background colours, `[r, g, b]` or `[r, g, b, a]` in 0..1.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "font_size": {
+          "description": "Text items: font size in pixels.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/LayoutKind"
+        },
+        "scale": {
+          "type": "number",
+          "format": "double"
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "z": {
+          "description": "Draw order (higher is later).",
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "box",
+        "scale",
+        "z",
+        "alpha"
+      ]
+    },
+    "LayoutKind": {
+      "type": "string",
+      "enum": [
+        "sprite",
+        "label",
+        "prompt",
+        "panel",
+        "scenery"
+      ]
+    }
+  }
+}

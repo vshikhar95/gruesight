@@ -1,0 +1,221 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Review",
+  "description": "What a judge plugin writes to `review.json`. List defects before the score; every defect\ncites a verbatim quote from the run or an `evidence_ref` into the judge input folder.",
+  "type": "object",
+  "properties": {
+    "aspect": {
+      "description": "Rubric aspect, e.g. \"staging-continuity\".",
+      "type": "string"
+    },
+    "capped": {
+      "description": "Set by the core when an in-range check failure capped the judge's score at 3.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Cap"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "defects": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Defect"
+      }
+    },
+    "judge": {
+      "$ref": "#/$defs/JudgeId"
+    },
+    "range": {
+      "description": "Tick range judged, inclusive.",
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "format": "uint64",
+        "minimum": 0
+      },
+      "maxItems": 2,
+      "minItems": 2
+    },
+    "rubric_version": {
+      "type": "string"
+    },
+    "run": {
+      "description": "Run id.",
+      "type": "string"
+    },
+    "score": {
+      "description": "1..=5 against the rubric's anchors, or \"not_assessable\" when the evidence can't decide.",
+      "$ref": "#/$defs/Score"
+    },
+    "strengths": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Strength"
+      }
+    },
+    "summary": {
+      "type": "string"
+    },
+    "verdict": {
+      "description": "One-line verdict, e.g. \"prototype: 3 tells\".",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "aspect",
+    "rubric_version",
+    "judge",
+    "run",
+    "range",
+    "score",
+    "summary"
+  ],
+  "$defs": {
+    "Cap": {
+      "type": "object",
+      "properties": {
+        "checks": {
+          "description": "The check failures in range that set the cap.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "judge_score": {
+          "description": "The judge's own score before the cap.",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        }
+      },
+      "required": [
+        "judge_score",
+        "checks"
+      ]
+    },
+    "Defect": {
+      "type": "object",
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "evidence_ref": {
+          "description": "Path inside the judge input folder, e.g. \"bundle/frames/120.png\" or \"projection.md#scene-2\".",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "quote": {
+          "description": "Verbatim text from the projection or bundle (dialogue, HUD text, trace line).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "severity": {
+          "$ref": "#/$defs/DefectSeverity"
+        },
+        "tick": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "description",
+        "severity"
+      ]
+    },
+    "DefectSeverity": {
+      "type": "string",
+      "enum": [
+        "minor",
+        "major",
+        "critical"
+      ]
+    },
+    "JudgeId": {
+      "type": "object",
+      "properties": {
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "NotAssessable": {
+      "type": "string",
+      "enum": [
+        "not_assessable"
+      ]
+    },
+    "Score": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 5,
+          "minimum": 1
+        },
+        {
+          "$ref": "#/$defs/NotAssessable"
+        }
+      ]
+    },
+    "Strength": {
+      "type": "object",
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "evidence_ref": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "quote": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tick": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "description"
+      ]
+    }
+  }
+}

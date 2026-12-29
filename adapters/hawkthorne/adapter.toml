@@ -1,0 +1,7 @@
+# `playtrace adapter fetch hawkthorne`: Journey to the Center of Hawkthorne at this commit, plus the files beside this one.
+upstream = "https://github.com/hawkthorne/hawkthorne-journey"
+commit = "158021f53198dbbb0b7363970ab198057a982229"
+tree = "be92b3cd342771e50d120e9ccc8a87c24f0cde04"
+
+[sdk]
+"lua/playtrace/canonical.lua" = "playtrace/canonical.lua"

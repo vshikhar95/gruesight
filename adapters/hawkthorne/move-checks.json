@@ -1,0 +1,5 @@
+{"checks": [
+ {"name": "walk_jump_attack", "start": "studyroom", "seed": 0, "steps": ["wait 30; hold right 40", "hold right jump 20; wait 40", "hold attack 5; hold left 30; wait 20"], "tick": 185, "hash": "857ef67111bffdc0"},
+ {"name": "door_to_hallway", "start": "studyroom", "seed": 1, "steps": ["wait 60; hold right 70; wait 20", "hold up 40; wait 30", "hold up 1; wait 30", "hold right 240; wait 240", "hold attack 30; wait 60"], "tick": 821, "hash": "acb9b548c43d5719"},
+ {"name": "title_menu", "start": "title", "seed": 0, "steps": ["wait 200", "hold down 1; wait 10", "hold jump 1; wait 60"], "tick": 272, "hash": "5409b7633d979e52"}
+]}

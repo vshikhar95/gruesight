@@ -1,0 +1,21 @@
+{
+  "total_cost_usd": 0.020306190000000005,
+  "modelUsage": {
+    "claude-haiku-5-5": {
+      "inputTokens": 76,
+      "outputTokens": 14166,
+      "cacheReadInputTokens": 673979,
+      "cacheCreationInputTokens": 32379,
+      "webSearchRequests": 0,
+      "costUSD": 0.020306190000000005,
+      "contextWindow": 1000000,
+      "maxOutputTokens": 128000,
+      "thinkingTokens": 4228,
+      "cacheCreationEphemeral5mInputTokens": 0,
+      "cacheCreationEphemeral1hInputTokens": 32379,
+      "canonicalModel": "claude-haiku-5-5",
+      "provider": "firstParty",
+      "costBasis": "list"
+    }
+  }
+}

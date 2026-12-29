@@ -1,0 +1,178 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Manifest",
+  "description": "`manifest.json` of an evidence bundle (`<run>/bundles/<from>-<to>/`): everything a judge needs.",
+  "type": "object",
+  "properties": {
+    "created": {
+      "description": "RFC 3339 UTC.",
+      "type": "string"
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ManifestFile"
+      }
+    },
+    "from": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "from_s": {
+      "type": "number",
+      "format": "double"
+    },
+    "game": {
+      "type": "string"
+    },
+    "game_version": {
+      "type": "string"
+    },
+    "git": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "mode": {
+      "$ref": "#/$defs/Mode"
+    },
+    "notes": {
+      "description": "Things a judge should know: missing checks.json, a silent video, a clamped range.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "run": {
+      "description": "Run id (the run directory's name).",
+      "type": "string"
+    },
+    "sampled_ticks": {
+      "description": "Ticks the perception/layout files (and frames) cover, ascending.",
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "format": "uint64",
+        "minimum": 0
+      }
+    },
+    "seed": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "start": {
+      "type": "string"
+    },
+    "tick_rate": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "to": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "to_s": {
+      "type": "number",
+      "format": "double"
+    }
+  },
+  "required": [
+    "run",
+    "game",
+    "game_version",
+    "seed",
+    "start",
+    "mode",
+    "tick_rate",
+    "from",
+    "to",
+    "from_s",
+    "to_s",
+    "created",
+    "files",
+    "sampled_ticks",
+    "notes"
+  ],
+  "$defs": {
+    "ManifestFile": {
+      "type": "object",
+      "properties": {
+        "bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "description": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ManifestKind"
+        },
+        "path": {
+          "description": "Relative to the bundle directory.",
+          "type": "string"
+        },
+        "tick": {
+          "description": "The tick of a frame.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "ticks": {
+          "description": "The tick range an audio or video file covers.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "maxItems": 2,
+          "minItems": 2
+        }
+      },
+      "required": [
+        "path",
+        "kind",
+        "bytes",
+        "description"
+      ]
+    },
+    "ManifestKind": {
+      "type": "string",
+      "enum": [
+        "trace",
+        "perception",
+        "layout",
+        "checks",
+        "frame",
+        "audio",
+        "video"
+      ]
+    },
+    "Mode": {
+      "oneOf": [
+        {
+          "description": "Only what a human would perceive.",
+          "type": "string",
+          "const": "blind"
+        },
+        {
+          "description": "Adds internals and admissible actions.",
+          "type": "string",
+          "const": "assisted"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "StepResponse",
+  "type": "object",
+  "properties": {
+    "events": {
+      "description": "Events in tick order, each with previous tick < event.tick <= tick.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Event"
+      }
+    },
+    "tick": {
+      "description": "Tick after the step: previous tick + frames.",
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "tick"
+  ],
+  "$defs": {
+    "Event": {
+      "description": "A game event, emitted during the tick it happened on.",
+      "type": "object",
+      "properties": {
+        "data": {
+          "default": {}
+        },
+        "kind": {
+          "description": "Declared in `Hello.event_kinds`.",
+          "type": "string"
+        },
+        "sources": {
+          "description": "Provenance of `data` fields (e.g. `{\"place\": \"authored\"}`); copied into the trace event.",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "$ref": "#/$defs/Source"
+          }
+        },
+        "span": {
+          "description": "Span id (e.g. \"phase:market\", \"dialogue:12\") grouping related events.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tick": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "tick",
+        "kind"
+      ]
+    },
+    "Source": {
+      "description": "Where a piece of perceived content comes from. Absent means unspecified (never an error).",
+      "oneOf": [
+        {
+          "description": "Read directly from the running game: its state, its own names, text it draws.",
+          "type": "string",
+          "const": "game"
+        },
+        {
+          "description": "Computed from game state by a rule the adapter states (relative distance, \"touching\").",
+          "type": "string",
+          "const": "derived"
+        },
+        {
+          "description": "The adapter author's judgement: place names the game lacks, hint phrasing, descriptions.",
+          "type": "string",
+          "const": "authored"
+        }
+      ]
+    }
+  }
+}

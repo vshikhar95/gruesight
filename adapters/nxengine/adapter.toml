@@ -1,0 +1,7 @@
+# `playtrace adapter fetch nxengine`: NXEngine-evo at this commit, plus the files beside this one.
+upstream = "https://github.com/nxengine/nxengine-evo"
+commit = "decfe2406e5b640153d0b77d34fc2d5c486ea433"
+tree = "f2f87ad2cc53e3f0501331b23b322933a8d0d3bb"
+
+[sdk]
+"c/playtrace.h" = "playtrace/playtrace.h"

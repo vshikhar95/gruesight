@@ -1,0 +1,14 @@
+The only buttons are `left`, `right`, `up`, `down` and `shift`; there is no button named attack, fight, sword or jump.
+To hold several buttons at the same time, list them before the number of ticks: `hold up right 5` holds up and right together for 5 ticks, and `hold shift left 3` holds shift and left together for 3 ticks. The order of the buttons does not matter.
+One step can hold several inputs separated by `;`. Each input runs after the previous one has finished, and its buttons are released when its ticks are over: `hold left 10; hold up 5` holds left for 10 ticks, then holds up for 5 ticks (left is no longer held); `hold left 10; wait 3; hold up right 5` has 3 ticks with nothing held in between.
+The Prince has a sword at the start of level 2.
+Left or right: turns the Prince if he faces the other way, otherwise starts a run; he keeps running while it is held and stops when it is released.
+Next to a wall, left or right makes a single small step instead of a run.
+Up: jumps straight up, and grabs a ledge above if one is in reach; next to an open level door that is not the entry door, up goes through it.
+Up together with left or right: a jump forward (a longer jump if already running).
+Down: crouches; at a floor edge with no floor behind the Prince, down climbs down over the edge.
+Shift together with left or right: one careful step, which stops at the floor edge.
+Shift held while falling or jumping past a ledge: grabs the ledge. While hanging, up climbs up, and releasing shift drops.
+Shift while standing on or next to a potion or sword: crouches, then picks it up on the next press.
+With the sword drawn, shift strikes, up parries, the direction toward the opponent advances, the direction away retreats, down sheathes the sword.
+The Prince draws his sword by himself when an opponent in view is close; a parry only works while the opponent is mid-strike.

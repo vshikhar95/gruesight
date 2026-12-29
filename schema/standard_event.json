@@ -1,0 +1,390 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "StandardEvent",
+  "description": "A mapped event's data, typed by its standard kind: `{\"standard\": kind, \"data\": {...}}`.",
+  "oneOf": [
+    {
+      "description": "A new scene begins (screenplay heading).",
+      "type": "object",
+      "properties": {
+        "data": {
+          "type": "object",
+          "properties": {
+            "place": {
+              "type": "string"
+            },
+            "time": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "place"
+          ]
+        },
+        "standard": {
+          "type": "string",
+          "const": "scene"
+        }
+      },
+      "required": [
+        "standard",
+        "data"
+      ]
+    },
+    {
+      "description": "A character comes into the scene (`from`: \"left edge\", \"door\", ...).",
+      "type": "object",
+      "properties": {
+        "data": {
+          "type": "object",
+          "properties": {
+            "actor": {
+              "type": "string"
+            },
+            "from": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "actor"
+          ]
+        },
+        "standard": {
+          "type": "string",
+          "const": "actor_enter"
+        }
+      },
+      "required": [
+        "standard",
+        "data"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "data": {
+          "type": "object",
+          "properties": {
+            "actor": {
+              "type": "string"
+            },
+            "to": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "actor"
+          ]
+        },
+        "standard": {
+          "type": "string",
+          "const": "actor_exit"
+        }
+      },
+      "required": [
+        "standard",
+        "data"
+      ]
+    },
+    {
+      "description": "A line of dialogue became visible. One event per page shown; `page`/`pages` (each optional,\nintegers >= 1; page <= pages only when both are present) say which page of how many.",
+      "type": "object",
+      "properties": {
+        "data": {
+          "type": "object",
+          "properties": {
+            "line": {
+              "type": "string"
+            },
+            "page": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 1
+            },
+            "pages": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 1
+            },
+            "speaker": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "line"
+          ]
+        },
+        "standard": {
+          "type": "string",
+          "const": "dialogue_line"
+        }
+      },
+      "required": [
+        "standard",
+        "data"
+      ]
+    },
+    {
+      "description": "An option was committed (not a cursor move).",
+      "type": "object",
+      "properties": {
+        "data": {
+          "type": "object",
+          "properties": {
+            "consequence": {
+              "description": "What the pick changes, in words.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "options": {
+              "type": "array",
+              "default": [],
+              "items": {
+                "type": "string"
+              }
+            },
+            "picked": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "picked"
+          ]
+        },
+        "standard": {
+          "type": "string",
+          "const": "choice"
+        }
+      },
+      "required": [
+        "standard",
+        "data"
+      ]
+    },
+    {
+      "description": "The objective shown to the player changed.",
+      "type": "object",
+      "properties": {
+        "data": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "text"
+          ]
+        },
+        "standard": {
+          "type": "string",
+          "const": "objective"
+        }
+      },
+      "required": [
+        "standard",
+        "data"
+      ]
+    },
+    {
+      "description": "The player started a challenge.",
+      "type": "object",
+      "properties": {
+        "data": {
+          "type": "object",
+          "properties": {
+            "challenge": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "challenge"
+          ]
+        },
+        "standard": {
+          "type": "string",
+          "const": "attempt"
+        }
+      },
+      "required": [
+        "standard",
+        "data"
+      ]
+    },
+    {
+      "description": "The player failed (died, fell, timed out). `challenge` defaults to the latest attempt.",
+      "type": "object",
+      "properties": {
+        "data": {
+          "type": "object",
+          "properties": {
+            "challenge": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "reason": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        "standard": {
+          "type": "string",
+          "const": "fail"
+        }
+      },
+      "required": [
+        "standard",
+        "data"
+      ]
+    },
+    {
+      "description": "The player was put back to try again.",
+      "type": "object",
+      "properties": {
+        "data": {
+          "type": "object",
+          "properties": {
+            "challenge": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "reason": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        "standard": {
+          "type": "string",
+          "const": "retry"
+        }
+      },
+      "required": [
+        "standard",
+        "data"
+      ]
+    },
+    {
+      "description": "The player cleared a challenge.",
+      "type": "object",
+      "properties": {
+        "data": {
+          "type": "object",
+          "properties": {
+            "challenge": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "challenge"
+          ]
+        },
+        "standard": {
+          "type": "string",
+          "const": "success"
+        }
+      },
+      "required": [
+        "standard",
+        "data"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "data": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "$ref": "#/$defs/CueAction"
+            },
+            "track": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "track",
+            "action"
+          ]
+        },
+        "standard": {
+          "type": "string",
+          "const": "music_cue"
+        }
+      },
+      "required": [
+        "standard",
+        "data"
+      ]
+    },
+    {
+      "description": "A sound effect fired (`name` is what a perceived sound's id or source should contain).",
+      "type": "object",
+      "properties": {
+        "data": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "source": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "name"
+          ]
+        },
+        "standard": {
+          "type": "string",
+          "const": "sfx"
+        }
+      },
+      "required": [
+        "standard",
+        "data"
+      ]
+    }
+  ],
+  "$defs": {
+    "CueAction": {
+      "type": "string",
+      "enum": [
+        "start",
+        "stop"
+      ]
+    }
+  }
+}

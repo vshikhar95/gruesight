@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Envelope",
+  "description": "Every response, ok or not.",
+  "type": "object",
+  "properties": {
+    "data": true,
+    "error": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ApiError"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "name": {
+      "type": "string"
+    },
+    "next_cursor": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "schema": {
+      "type": "string"
+    },
+    "warnings": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "schema",
+    "name",
+    "ok"
+  ],
+  "$defs": {
+    "ApiError": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/Code"
+        },
+        "fix": {
+          "type": "string"
+        },
+        "message": {
+          "description": "Carries no absolute paths.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "fix"
+      ]
+    },
+    "Code": {
+      "description": "Error codes (backend.md §5.2). Stable: the text of `message` may change, the code may not.",
+      "type": "string",
+      "enum": [
+        "usage",
+        "not_found",
+        "ambiguous_id",
+        "not_in_role",
+        "needs_owner",
+        "path_outside_root",
+        "config_invalid",
+        "cap_required",
+        "cap_mismatch",
+        "policy_forbids_store",
+        "busy",
+        "run_live",
+        "no_renderer",
+        "replay_failed",
+        "internal"
+      ]
+    }
+  }
+}

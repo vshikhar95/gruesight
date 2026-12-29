@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "InputRecord",
+  "description": "One line of `inputs.jsonl`: `buttons` held for `frames` ticks.",
+  "type": "object",
+  "properties": {
+    "buttons": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    },
+    "frames": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 1
+    }
+  },
+  "required": [
+    "frames"
+  ]
+}
