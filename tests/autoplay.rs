@@ -127,6 +127,17 @@ fn every_plugin_reply_is_a_stored_turn_once_the_run_is_closed() {
     let g = setup("ap_turns", &["--usage", usage, "--invalid-every", "3"], &[], "");
     let (o, run) = autoplay(&g, &["--max-time", "1s", "--planner", "mock"]);
     ok(&o);
+    // the code that asks the model is kept with the run, and the segment names it
+    let seg = &serde_json::from_str::<Value>(&fs::read_to_string(run.join("autoplay/config.json")).unwrap()).unwrap()["segments"][0];
+    for (cmd, script) in [(&seg["policy_cmd"], "mock_policy.py"), (&seg["planner"]["cmd"], "mock_planner.py")] {
+        let kept = cmd[1].as_str().unwrap();
+        assert!(cmd[0] == "python3" && kept.starts_with("plugins/") && kept.ends_with(script), "{cmd}");
+        assert_eq!(fs::read(run.join("autoplay").join(kept)).unwrap(), fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join(script)).unwrap());
+    }
+    let f = pt(&["fork", run.to_str().unwrap(), "--at", "30"]);
+    ok(&f);
+    let child = String::from_utf8_lossy(&f.stdout).lines().find_map(|l| l.strip_prefix("run ").map(PathBuf::from)).unwrap();
+    assert!(child.join("autoplay").join(seg["policy_cmd"][1].as_str().unwrap()).is_file(), "a fork keeps the scripts its segments name");
     type Row = (String, u64, Option<String>, Option<u64>, Option<String>, Option<u64>);
     let rows = || -> Vec<Row> {
         let c = rusqlite::Connection::open(g.join("runs/playtrace.db")).unwrap();

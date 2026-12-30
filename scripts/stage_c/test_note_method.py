@@ -272,6 +272,24 @@ def test_run_child_under_run_mode_writer_builds_a_command_line_with_no_tools(tmp
     assert r.returncode in (0, 2)   # 2: it asks the binary for the timeout, which is not there; the writer branch above never did
 
 
+def test_run_child_keeps_what_it_told_the_player_in_the_run(tmp_path):
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin/claude").write_text("#!/bin/sh\n")
+    (tmp_path / "bin/claude").chmod(0o755)
+    run = tmp_path / "run"
+    run.mkdir()
+    folder = Path(__file__).resolve().parents[2] / "players" / "claude-mcp"
+    env = {**{k: v for k, v in PLAYER_ENV.items() if k != "PLAYTRACE_BIN"}, "PATH": "%s:%s" % (tmp_path / "bin", os.environ["PATH"]), "TMPDIR": str(tmp_path), "PLAYTRACE_RUN": str(run), "MCP_TOOL_TIMEOUT": "5", "PLAYTRACE_MODEL": "m-1"}
+    said = "Goal: \"reach\" level 2.\nUse $HOME & 'keys'."
+    for args in ([said], ["And now?", "--resume", "sid"]):
+        r = subprocess.run([str(folder / "run-child.sh"), "3", *args], env=env, capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+    one, two = run / "cycle/claude/launch-1", run / "cycle/claude/launch-2"
+    assert (one / "prompt.txt").read_text() == said and (two / "prompt.txt").read_text() == "And now?"
+    assert (one / "player.md").read_bytes() == (folder / ".claude/agents/player.md").read_bytes()
+    assert "m-1" in (one / "flags.txt").read_text().split() and (two / "flags.txt").read_text().split()[-2:] == ["--resume", "sid"]
+
+
 def test_an_undeclared_call_is_refused_logged_and_fails_the_method(tmp_path):
     ctx = {"run_dir": "r", "game": "g", "notebook": "n", "calls": str(tmp_path / "calls.jsonl"), "declared": ["resume"], "scratch": str(tmp_path), "files": [], "launcher": [], "source": "m", "bin_env": {}, "session_json": "x", "turns": 6}
     (tmp_path / "calls.jsonl").write_text("")

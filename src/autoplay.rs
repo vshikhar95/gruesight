@@ -176,6 +176,23 @@ fn call(dir: &Path, jc: &JudgeConfig, stem: &str, input: &Value) -> (Result<Stri
     (r, t0.elapsed().as_millis() as u64)
 }
 
+/// The plugin's command with its script kept in the run (`autoplay/plugins/<sha>-<name>`), named in place of its path: what a plugin asks its model is made from the
+/// recorded state by this code, so the run can answer "what was the model asked" when the plugin has changed. Only scripts are copied, never another file the command names.
+fn keep_plugin(dir: &Path, jc: &JudgeConfig) -> Result<Vec<String>> {
+    jc.cmd.iter().map(|arg| {
+        let p = dir.join(arg); // where the plugin runs
+        if !p.is_file() || !matches!(p.extension().and_then(|e| e.to_str()), Some("py" | "js" | "mjs" | "ts" | "sh" | "rb")) {
+            return Ok(arg.clone());
+        }
+        let bytes = std::fs::read(&p).with_context(|| p.display().to_string())?;
+        let name = format!("plugins/{}-{}", &crate::notebook::sha_hex(&bytes)[..12], p.file_name().unwrap_or_default().to_string_lossy());
+        let to = dir.join("autoplay").join(&name);
+        std::fs::create_dir_all(dir.join("autoplay/plugins"))?;
+        std::fs::write(&to, &bytes).with_context(|| to.display().to_string())?;
+        Ok(name)
+    }).collect()
+}
+
 /// Append one plugin reply to `autoplay/turns.jsonl`, the record the model turns are stored from (`crate::turns`). A plugin may
 /// add `usage` to its output: `{model, input_tokens, output_tokens, cost_usd}`, each optional and as its provider reported it.
 /// A call that returned nothing is no turn: its error is on the decision or goal. An
@@ -835,14 +852,14 @@ fn write_config(dir: &Path, from_tick: u64, o: &Opts, seg: &Segment, actions: &[
     // Segments without `action_space` (older runs) are combos.
     let mut s = json!({
         "from_tick": from_tick, "interval_ticks": seg.interval, "reaction_ticks": seg.reaction, "action_space": o.space.name(), "buttons": allowed,
-        "combo": o.combo, "strict": o.strict, "actions": actions, "window": o.window, "policy": o.policy, "model": policy.model,
+        "combo": o.combo, "strict": o.strict, "actions": actions, "window": o.window, "policy": o.policy, "model": policy.model, "policy_cmd": keep_plugin(dir, policy)?,
         "facts": seg.facts.names(), "experience_renderer": crate::experience::RENDERER,
     });
     if let Some(b) = seg.advance {
         s["auto_advance"] = json!(b);
     }
     if let Some(p) = planner {
-        s["planner"] = json!({"name": o.planner, "model": p.model, "on": o.planner_on, "every_s": o.planner_every_s,
+        s["planner"] = json!({"name": o.planner, "model": p.model, "cmd": keep_plugin(dir, p)?, "on": o.planner_on, "every_s": o.planner_every_s,
             "min_gap_s": o.planner_min_gap_s, "summarize_at": o.summarize_at});
     }
     if o.notes.on() {

@@ -62,6 +62,15 @@ else
   if [ -n "${PLAYTRACE_NOTEBOOK:-}" ]; then TOOLS=$TOOLS,${P}list_notes; [ "${PLAYTRACE_MEMORY_WRITE:-free}" = off ] || TOOLS=$TOOLS,${P}save_note,${P}replace_note; fi
 fi
 ALLOWED=(); for t in ${TOOLS//,/ }; do ALLOWED+=("$t"); done
+# What this launch tells the player, kept with the run: the prompt, our player text and the flags. (The tools and the server's instructions are in cycle/surface.json;
+# what Claude Code adds of its own, such as its environment section, is in neither.)
+if [ -n "${PLAYTRACE_RUN:-}" ]; then
+  N=1; mkdir -p "$PLAYTRACE_RUN/cycle/claude" || exit 2
+  while ! mkdir "$PLAYTRACE_RUN/cycle/claude/launch-$N" 2> /dev/null; do N=$((N + 1)); [ "$N" -le 10000 ] || { echo "run-child.sh: cannot keep the prompt in $PLAYTRACE_RUN/cycle/claude" >&2; exit 2; }; done
+  SAID=$PLAYTRACE_RUN/cycle/claude/launch-$N
+  { printf %s "$PROMPT" > "$SAID/prompt.txt" && cp "$CWD/.claude/agents/player.md" "$SAID/player.md" \
+    && printf '%s\n' --model "$PLAYTRACE_MODEL" --max-turns "$TURNS" --tools "$TOOLS" "$@" > "$SAID/flags.txt"; } || { echo "run-child.sh: cannot keep the prompt in $SAID" >&2; exit 2; }
+fi
 # The Stop hook of .claude/settings.json asks playtrace when the player wants to stop: it is told to go on until the run is over, and playtrace itself gives up after
 # `[store] max_resumes` reminders in a row, so claude's own cap on them (8) is lifted out of the way.
 exec env -u CLAUDE_CODE_SESSION_ID CLAUDE_CODE_STOP_HOOK_BLOCK_CAP=100000 CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1 CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 MCP_TOOL_TIMEOUT="$MCP_TOOL_TIMEOUT" \
