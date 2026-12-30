@@ -47,6 +47,7 @@ mod until;
 mod view;
 mod protocol;
 mod recap;
+mod remind;
 mod run;
 mod run_store;
 mod score;
@@ -311,12 +312,12 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
-    /// For an outside launcher of a player: print the "keep playing" message when `[store] continue_until_budget` says to resume it, else nothing.
+    /// For an outside launcher of a player: the player stopped; print the "keep playing" message while its run is not over, else nothing. After `[store] max_resumes` messages in a row with no step between them it closes the run `player_stuck`.
     ResumePrompt {
         run: PathBuf,
-        /// How many times this player has been resumed so far.
+        /// Print it as a Stop hook's answer (Claude Code, Codex).
         #[arg(long)]
-        resumes: u64,
+        hook: bool,
     },
     /// Print the filled player prompts (templates compiled in): relay-0 is today's relay prompt, player-1 the spec template.
     Prompt(prompt::PromptArgs),
@@ -699,7 +700,7 @@ fn run(mut cli: Cli) -> Result<()> {
         }
         Cmd::McpTimeouts { run, json } => mcp::print_timeouts(&run, json),
         Cmd::Prompt(a) => prompt::run(a),
-        Cmd::ResumePrompt { run, resumes } => play::print_resume_prompt(&run, resumes),
+        Cmd::ResumePrompt { run, hook } => remind::print(&run, hook),
         Cmd::SurfaceFill { file, tool_names_seen, source, client_json } => surface::fill(&file, &tool_names_seen, source.as_deref(), client_json.as_deref()),
         Cmd::New(a) => {
             let game = Game::load(&a.game)?;

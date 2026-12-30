@@ -200,8 +200,11 @@ player_text! {
     TELL_OPERATOR_FIX = "tell the operator";
     /// `playtrace play` asks the model to use its tool when it answers in words only.
     NUDGE = "Use the step tool for every action.";
-    /// `playtrace play` with `[store] continue_until_budget`: the player stopped with steps left.
-    CONTINUE = "The run continues: {left} steps left. Keep playing.";
+    /// The player stopped before the run was over (`remind`); `{why}` is empty or ": " and what is left.
+    CONTINUE = "The run continues{why}. Keep playing.";
+    REMIND_GOAL = "the goal is not reached yet";
+    REMIND_STEPS = "{left} steps left";
+    REMIND_TICKS = "{left} ticks left";
     /// The answer to a call the player's session ended before, when that session is continued after the run.
     SESSION_OVER = "nothing ran: the session is over";
 
@@ -235,7 +238,7 @@ player_text! {
     D_QUIT_AS_STEP = "`quit` is not an input";
     /// The operator's wording for a step-shaped line sent to the `look` op (a CLI or a script; a connector never does this).
     OP_NOT_A_READ = "`{read}` is not a read; send an action as a `step`, and `quit` as a `close`";
-    OP_CLOSE_REASON = "`close` ends a run for quit, closed_by_harness or turn_cap, not {reason}";
+    OP_CLOSE_REASON = "`close` ends a run for quit, closed_by_harness, turn_cap or player_stuck, not {reason}";
     OP_BAD_REQUEST = "error: bad request: {why}";
     D_NO_STEP = "the call committed no step";
     // draft player text: harness-authored sentences that were literals or `format!`s outside this table; a detail from outside is a `{detail}` slot with paths removed
@@ -325,6 +328,8 @@ player_text! {
     DIED = "You died. {n} later input(s) in this step were not run.";
     /// The last line of a call whose dying input itself was cut short and which has no later input to drop.
     DIED_CUT = "You died. The rest of this input was not run.";
+    /// The last line of a call that its own `stop-if` ended.
+    STOPPED_IF = "Stopped by {kind} at tick {tick}, as you asked. Whatever was left of this step was not run.";
     /// After many one-or-two-tick waits in a row; `{hz}` ticks are one second, `{ten}` ten seconds.
     IDLE_TIP = "tip: {streak} tiny waits in a row. The game is frozen between commands; `wait N` advances N ticks at once ({hz} = 1 s), e.g. `wait {ten}`.";
 
@@ -337,6 +342,8 @@ player_text! {
     G_STEP_GONE = "`{verb}` is gone: use `hold <button>... <ticks>` (`wait <ticks>` for no buttons)";
     G_USAGE_WAIT = "usage: wait <ticks>";
     G_USAGE_WAIT_UNTIL = "usage: wait-until <event-kind>[key=value] [--max <ticks>]";
+    G_USAGE_STOP_IF = "usage: stop-if <event-kind>[key=value]; <input>; ...";
+    G_STOP_IF_FIRST = "`stop-if` goes at the start of a call, before the inputs it may stop, e.g. `stop-if <event-kind>; hold <button> 10`; nothing ran";
     G_USAGE_TAP = "usage: tap <button> [--until <event-kind>[key=value]] [--max <taps>] [--press <ticks>] [--release <ticks>] [--wait-max <ticks>] [--mash]";
     G_USAGE_LOOK = "usage: look [json]";
     G_NO_LAYOUT = "adapter lacks the layout capability";

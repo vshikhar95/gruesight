@@ -17,7 +17,8 @@ run, cmd, role = os.environ["PLAYTRACE_RUN"], sys.argv[1], os.environ.get("PLAYT
 if cmd == "prompt":
     print(json.dumps({"template_id": "t", "system": "SYSTEM", "user": "", "flags": sys.argv[2:]}))
 elif cmd == "resume-prompt":
-    if int(sys.argv[4]) < int(open(run + "/resumes").read()): print("Keep playing.")
+    left = int(open(run + "/resumes").read())
+    if left: open(run + "/resumes", "w").write(str(left - 1)); print("Keep playing.")
 elif cmd == "surface-fill":
     json.dump(sys.argv[2:], open(run + "/fill.json", "w"))
 elif cmd == "mcp":

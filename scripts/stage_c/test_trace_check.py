@@ -142,6 +142,15 @@ def test_a_script_that_keeps_to_the_game_is_no_false_alarm(tmp_path, script):
     assert check(tmp_path, "codex-cli")["ok"]
 
 
+def test_our_stop_hooks_reminder_is_no_call(tmp_path):
+    codex(tmp_path)
+    p, q = tmp_path / "cycle/codex/codex.jsonl", tmp_path / "cycle/codex/rollout-1.jsonl"
+    before = check(tmp_path, "codex-cli")
+    write(p, rows(p) + [{"type": "item.completed", "item": {"id": "i", "type": "hook_prompt"}}])
+    write(q, rows(q) + [{"type": "event_msg", "payload": {"type": "item_completed", "item": {"type": "HookPrompt"}}}])
+    assert check(tmp_path, "codex-cli") == before
+
+
 def test_other_codex_items_and_calls(tmp_path):
     codex(tmp_path)
     p = tmp_path / "cycle/codex/codex.jsonl"

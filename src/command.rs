@@ -32,6 +32,7 @@ tap <button> [--until <kind>[key=value]] [--max <taps>] [--press <ticks>] [--rel
 wait <ticks>                 do nothing for that many ticks
 wait-until <kind>[key=value] [--max <ticks>]
                              do nothing until an event of that game or standard kind, optionally with data[key] equal to value (--max defaults to {wait_until_max} ticks, 60 s)
+stop-if <kind>[key=value]    at the start of a `;` list: the whole call stops at the first such event, and the inputs after it are not run
 look [json]                  perceive (text, or the full perception as JSON)
 hash                         state hash at the current tick
 layout                       screen layout as JSON (capability `layout`)
@@ -39,12 +40,15 @@ quit                         close the run
 help                         this text
 One action may run at most {max} ticks (600 s) in all, its inputs together (hold, wait, wait-until --max, tap --max; a paced tap counts every wait before each page). Split longer waits into more steps.
 Separate inputs with `;` to run them in one call (stops at the first error; only the last prints the perception): hold right 10; wait 5
+This game's event kinds: {kinds}
 look, help, hash, layout and quit are not inputs: send each on its own, never inside a `;` list.";
 
-/// `HELP` with this run's ticks per second and per-input cap filled in.
-fn help_text(tick_rate: u32) -> String {
+/// `HELP` with this run's ticks per second, per-input cap and event kinds filled in (not the flight kinds: they are shown only as EXPERIENCE lines).
+fn help_text(tick_rate: u32, kinds: &[protocol::EventKindDecl]) -> String {
+    let kinds: Vec<&str> = kinds.iter().map(|k| k.kind.as_str()).filter(|k| !facts::is_experience_kind(k)).collect();
     let hz = u64::from(tick_rate);
     HELP.replace("{hz}", &hz.to_string())
+        .replace("{kinds}", &if kinds.is_empty() { "none".to_owned() } else { kinds.join(", ") })
         .replace("{max}", &(hz * MAX_COMMAND_SECS).to_string())
         .replace("{wait_max}", &(hz * 10).to_string())
         .replace("{wait_until_max}", &(hz * 60).to_string())
@@ -65,7 +69,7 @@ pub(crate) fn help_for_tools(full: &str) -> String {
 
 /// Both `help` variants of a run, as `surface.json` records them next to the one the session was served.
 pub(crate) fn help_variants(run: &Path) -> serde_json::Value {
-    let full = help_text(settings::header_of(run).map_or(60, |h| h.tick_rate));
+    let full = settings::header_of(run).map_or_else(|| help_text(60, &[]), |h| help_text(h.tick_rate, &h.event_kinds));
     serde_json::json!({"shell": full, "tools": help_for_tools(&full)})
 }
 
@@ -127,6 +131,8 @@ pub(crate) enum Command {
     /// Unless `mash`, it first waits (no buttons, at most `wait` frames) for the next dialogue page,
     /// so each press lands on a fully shown page.
     Tap { button: String, until: Option<Until>, max: u32, press: u32, release: u32, mash: bool, wait: u32 },
+    /// `stop-if`: not an input of its own; the inputs after it in the call stop at the first such event.
+    StopIf(Until),
     Look { json: bool },
     Hash,
     Layout,
@@ -174,6 +180,10 @@ fn parse(line: &str, hello: &Hello) -> Result<Option<Command>> {
             };
             Command::WaitUntil { until: Until::parse(kind, hello)?, max }
         }
+        "stop-if" => match rest {
+            [k] => Command::StopIf(Until::parse(k, hello)?),
+            _ => bail!(player_text::G_USAGE_STOP_IF),
+        },
         "tap" => {
             const USAGE: player_text::Tpl = player_text::G_USAGE_TAP;
             let (Some(&button), mut flags) = (rest.first(), rest.get(1..).unwrap_or(&[])) else { bail!(USAGE) };
@@ -439,7 +449,7 @@ pub(crate) fn exec(run: &mut Run, cmd: Command, out: &mut impl Write, show: &Sho
         }
         Command::Layout => writeln!(out, "{}", serde_json::to_string(&show.map_value(&serde_json::to_value(run.layout()?)?))?)?,
         Command::Help => {
-            writeln!(out, "{}", show.map(help_text(run.header.tick_rate)))?;
+            writeln!(out, "{}", show.map(help_text(run.header.tick_rate, &run.header.event_kinds)))?;
             // a run that did not start in this process (a fork, a resume) never printed the `new` hints: show them here
             for l in facts::preamble(&run.header, &run.hello, &show.view) {
                 writeln!(out, "{}", show.map(&l))?;
@@ -451,7 +461,11 @@ pub(crate) fn exec(run: &mut Run, cmd: Command, out: &mut impl Write, show: &Sho
                 writeln!(out, "{}", show.map(notes_help(&run.header)))?;
             }
         }
-        Command::Quit => unreachable!("handled by the caller"),
+        Command::Quit | Command::StopIf(_) => unreachable!("handled by the caller"),
+    }
+    if let Some((kind, tick)) = run.stopped.clone().filter(|_| !run.died && !run.over) {
+        let t = tick.to_string();
+        writeln!(out, "{}", show.map(player_text::fill(player_text::STOPPED_IF, &[("kind", &kind), ("tick", &t)])))?;
     }
     if run.died && later > 0 {
         writeln!(out, "{}", show.map(died_line(later)))?;
@@ -547,6 +561,8 @@ fn parse_line<'a>(line: &'a str, hello: &Hello) -> std::result::Result<Parsed<'a
     let mut cmds = vec![];
     for (i, seg) in segs.iter().enumerate() {
         match parse(seg, hello) {
+            Ok(Some(c @ Command::StopIf(_))) if cmds.iter().all(|c| matches!(c, Command::StopIf(_))) && i + 1 < n => cmds.push(c),
+            Ok(Some(Command::StopIf(_))) => return Err(Flow::Usage(player_text::G_STOP_IF_FIRST.text(), "usage")),
             Ok(Some(c)) if n > 1 && !c.is_input() => {
                 let verb = seg.split_whitespace().next().unwrap_or_default();
                 return Err(Flow::Usage(player_text::fill(player_text::G_NOT_AN_INPUT, &[("n", &(i + 1).to_string()), ("of", &n.to_string()), ("seg", seg), ("verb", verb)]), "batch"));
@@ -602,11 +618,16 @@ fn run_line_buffered(run: &mut Run, line: &str, out: &mut Vec<u8>, show: &Show, 
     let k = cmds.len();
     let step = cmds.iter().any(Command::is_input); // all inputs, or one read: a batch holds nothing else
     run.clear_halt();
+    run.stop_if.clear();
     for (i, cmd) in cmds.into_iter().enumerate() {
         if n > 1 {
             writeln!(out, "> {}", show.map(segs[i]))?;
         }
         st.ran = i;
+        if let Command::StopIf(u) = cmd {
+            run.stop_if.push(u);
+            continue;
+        }
         let later = k - i - 1;
         exec(run, cmd, out, show, i + 1 == k, later).with_context(|| player_text::fill(player_text::CMD_FAILED_CTX, &[("n", &(i + 1).to_string()), ("of", &n.to_string()), ("seg", segs[i]), ("tick", &run.tick.to_string())]).into_string())?;
         st.ran = i + 1;
@@ -629,6 +650,7 @@ fn run_line_buffered(run: &mut Run, line: &str, out: &mut Vec<u8>, show: &Show, 
             writeln!(out, "closed")?;
         }
     }
+    run.stop_if.clear();
     if !run.halted() {
         st.ran = n;
     }
@@ -661,5 +683,10 @@ mod tests {
         assert!(matches!(&p.cmds[..], [Command::Input { buttons, frames: 5 }] if buttons == &["up", "right"]));
         let p = parse_line("hold left 10; hold up 5", &hello).ok().unwrap();
         assert_eq!(p.cmds.len(), 2);
+        // `stop-if` goes before the inputs it stops, and nowhere else
+        assert!(matches!(line_class("stop-if fail; stop-if scene; hold up 5", &hello), Ok(LineClass::Step)));
+        for bad in ["stop-if fail", "hold up 5; stop-if fail", "hold up 5; stop-if fail; wait 1", "stop-if fail; look", "stop-if", "stop-if carrier_pigeon; wait 1"] {
+            assert!(matches!(line_class(bad, &hello), Err(Flow::Usage(..))), "{bad}");
+        }
     }
 }

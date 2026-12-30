@@ -41,7 +41,7 @@ trap 'KILLED=1' TERM  # a wall-clock kill (relay-child.sh) ends codex and forbid
 # Codex's own HOME is an empty folder (its login comes from CODEX_HOME); only the MCP server gets the real one, which a game adapter it starts may need.
 CENV=(env -i HOME="$UH" PATH="$BINDIR:$PATH" USER="${USER:-}" TERM="${TERM:-xterm}" CODEX_HOME="$CH" ${PT_ENV[@]+"${PT_ENV[@]}"})   # bash 3.2 calls an empty array unset
 MCP=(-c "mcp_servers.playtrace.tool_timeout_sec=$TOOL_TIMEOUT_SEC" -c "mcp_servers.playtrace.env.HOME=\"$HOME\""); [ "$AFTER" != ask ] || MCP=()
-CFLAGS=(${MCP[@]+"${MCP[@]}"} --skip-git-repo-check --strict-config --ignore-rules --json -m "$MODEL" -o "$OUT/last.txt")
+CFLAGS=(${MCP[@]+"${MCP[@]}"} --skip-git-repo-check --strict-config --ignore-rules --dangerously-bypass-hook-trust --json -m "$MODEL" -o "$OUT/last.txt")
 case $AFTER in
   "") "${CENV[@]}" codex exec "${CFLAGS[@]}" -s read-only -C "$WD" "$PROMPT" < /dev/null > "$OUT/codex.jsonl" 2> "$OUT/codex.err" ;;
   ask) rm -f "$OUT/last.txt"; "${CENV[@]}" codex exec "${CFLAGS[@]}" -s read-only -C "$WD" "$PROMPT" < /dev/null >> "$OUT/codex.jsonl" 2>> "$OUT/codex.err" ;;
@@ -59,14 +59,14 @@ if [ -n "$SF" ]; then
   "$PLAYTRACE_BIN" surface-fill "$SF" --tool-names-seen "$NAMES" --source "$CODEX_TOOLS_SOURCE" \
     --client-json "{\"codex_version\":\"$CV\",\"model\":\"$MODEL\",\"code_mode\":true}" || echo "run-child.sh: surface-fill failed" >&2
 fi
-# `[store] continue_until_budget`: resume the same session while `playtrace resume-prompt` (settings, budget, max_resumes, run still open) prints a message.
+# The Stop hook of config.toml keeps the player going inside its session. If codex ended all the same, resume that session while `playtrace resume-prompt` prints a message.
 # This stays AFTER surface-fill: each resume restarts the MCP server, which writes surface-N.json, and the ledger hashes only the first surface.json.
 if [ -z "$AFTER" ]; then
 RESUMES=0; echo 0 > "$OUT/resumes.txt"
 SID=$(python3 -I -c 'import json,sys
 print(next(d["thread_id"] for d in map(json.loads, open(sys.argv[1])) if d.get("type") == "thread.started"))' "$OUT/codex.jsonl" 2> /dev/null)
 while [ "$rc" = 0 ] && [ -z "$KILLED" ]; do
-  MSG=$("$PLAYTRACE_BIN" resume-prompt "$PLAYTRACE_RUN" --resumes "$RESUMES") || { echo "run-child.sh: resume-prompt failed, not resuming" >&2; break; }
+  MSG=$("$PLAYTRACE_BIN" resume-prompt "$PLAYTRACE_RUN") || { echo "run-child.sh: resume-prompt failed, not resuming" >&2; break; }
   [ -n "$MSG" ] && [ -z "$KILLED" ] || break
   [ -n "$SID" ] || { echo "run-child.sh: no thread.started in codex.jsonl, cannot resume" >&2; break; }
   RESUMES=$((RESUMES + 1)); echo "$RESUMES" > "$OUT/resumes.txt"

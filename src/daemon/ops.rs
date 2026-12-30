@@ -76,7 +76,7 @@ pub(super) fn handle(h: &mut Holder, ctx: &Ctx, req: Request) -> (Value, Next) {
 
 pub(super) fn close_op(h: &mut Holder, reason: &str) -> (Value, Next) {
     let reason = match reason.parse::<EndReason>() {
-        Ok(r @ (EndReason::Quit | EndReason::ClosedByHarness | EndReason::TurnCap)) => r,
+        Ok(r @ (EndReason::Quit | EndReason::ClosedByHarness | EndReason::TurnCap | EndReason::PlayerStuck)) => r,
         _ => return (usage(player_text::fill(player_text::OP_CLOSE_REASON, &[("reason", &format!("{reason:?}"))]), "usage", 2, &Stats::default()), Next::Go),
     };
     match h {

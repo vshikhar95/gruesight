@@ -109,7 +109,7 @@ if "@TERM@":  # the wall kill, with a codex that still exits 0
 RESUME_BIN = """#!/usr/bin/env bash
 case $1 in
   mcp-timeouts) echo 1000 ;;
-  resume-prompt) n=$(wc -c < "$2/steps"); [ "$n" -gt 0 ] && [ "$n" -lt 7 ] && [ "$4" -lt "$PLAYTRACE_FAKE_MAX" ] && echo "left $((7 - n))" ;;
+  resume-prompt) n=$(wc -c < "$2/steps"); [ "$n" -gt 0 ] && [ "$n" -lt 7 ] && [ "$(cat "$2/asked" 2> /dev/null | wc -c)" -lt "$PLAYTRACE_FAKE_MAX" ] && printf x >> "$2/asked" && echo "left $((7 - n))" ;;
 esac
 exit 0
 """
