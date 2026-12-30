@@ -515,7 +515,7 @@ The harness may schedule a reflect turn whose prompt asks for notes, while writi
 
 **Static rules live in the profile folder** (owner direction, after the resume spike).
 - **The spike's finding:** a resume without the flags lost the allow rule (`playtrace act look` was denied).
-- **Where the rules move:** Claude Code reads `players/claude/.claude/settings.json` (not published) and `.mcp.json` on every launch, including a resume. So the static rules go there:
+- **Where the rules move:** Claude Code reads `players/claude/.claude/settings.json` and `.mcp.json` on every launch, including a resume. So the static rules go there:
   - the allow rule `Bash(playtrace:*)`;
   - the existing denies (Read, Write, Edit);
   - the MCP config, once MCP lands.

@@ -1,5 +1,6 @@
 # The same checks as `make test` plus `make lint`. No game checkout, model login or secret is needed: games are mocks and the
 # model is a stub. The one test that needs a real local game (`real_probe_deaths`) is #[ignore]d and does not run here.
+# On a pull request each job runs only what the changed files can affect: scripts/ci_scope.py has the rules. On main, and by hand, everything runs.
 name: ci
 
 on:
@@ -12,24 +13,39 @@ on:
 permissions:
   contents: read
 
-concurrency:   # a new commit on a pull request stops the run of the one before
-  group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+concurrency:   # a newer commit stops the run of the one before: a pull request's, or main's, whose newer commit holds the older one
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_PYTHON_PREFERENCE: only-managed   # the experiment layer needs SQLite >= 3.51.3; a runner's own Python may be older
+  RUSTUP_TOOLCHAIN: "1.97.1"           # pinned so a new clippy lint cannot fail an unchanged tree
+  # The tests need a correct binary, not a fast one: without optimisation and debug info it compiles in a fraction of the time. release.yml builds the optimised one.
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_RELEASE_OPT_LEVEL: "0"
 
 jobs:
-  test:
+  rust:
     strategy:
       fail-fast: false
       matrix:
         # In a private repository a Mac minute counts as ten, so macOS runs there only by hand. Once the repository is public, runs are free and every run has both.
-        os: ${{ fromJSON((github.event.repository.private && github.event_name != 'workflow_dispatch') && '["ubuntu-24.04"]' || '["ubuntu-24.04", "macos-latest"]') }}
+        os: &os ${{ fromJSON((github.event.repository.private && github.event_name != 'workflow_dispatch') && '["ubuntu-24.04"]' || '["ubuntu-24.04", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
-    env:
-      UV_PYTHON_PREFERENCE: only-managed   # the experiment layer needs SQLite >= 3.51.3; a runner's own Python may be older
-      RUSTUP_TOOLCHAIN: "1.97.1"           # pinned so a new clippy lint cannot fail an unchanged tree
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2   # a pull request is checked out as its merge commit, whose first parent is the base: the diff between them is the change
+      - &scope
+        name: What the change needs
+        id: scope
+        shell: bash
+        run: |
+          set -o pipefail
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then git diff --name-only --no-renames HEAD^1 HEAD | python3 scripts/ci_scope.py
+          else printf 'rust=all\npipeline=true\npins=true\n'; fi | tee -a "$GITHUB_OUTPUT"
       - name: No game data in the repo
         shell: bash
         run: |
@@ -38,16 +54,21 @@ jobs:
           if grep -iE '(^|/)(prince|cavestory-data)/|\.dat$|(^|/)doukutsu\.exe$' <<<"$files"; then
             echo "::error::game data is tracked (listed above); games' data is supplied by the user, never committed"; exit 1
           fi
-      - if: runner.os == 'Linux'
+      # luajit: the tests of sdk/lua, the kit for games written in Lua. ffmpeg: the tests of `playtrace bundle`.
+      - if: steps.scope.outputs.rust == 'all' && runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y luajit ffmpeg
-      - if: runner.os == 'macOS'
+      - if: steps.scope.outputs.rust == 'all' && runner.os == 'macOS'
         run: brew install luajit ffmpeg
-      - uses: astral-sh/setup-uv@v10.4.0
+      - if: steps.scope.outputs.rust != 'none'
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy
+      - if: steps.scope.outputs.rust != 'none'
+        uses: Swatinem/rust-cache@v2.9.3   # the compiled dependencies. Saved on main only: a pull request can read main's cache, but no other pull request's.
         with:
-          version: "0.13.5"
-      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-bin: "false"
       # Several Rust tests return early, and report ok, when their tool is missing. Fail here instead.
       - name: Required tools
+        if: steps.scope.outputs.rust == 'all'
         run: |
           luajit -v
           node --version
@@ -55,14 +76,47 @@ jobs:
           ffmpeg -version
           python3 --version
           shasum --version
+      - if: steps.scope.outputs.rust == 'all'
+        run: make test-rust
+      - if: steps.scope.outputs.rust == 'all'
+        run: make lint
+      - name: Only the tests that read the README, skills, commands, adapters and the relay
+        if: steps.scope.outputs.rust == 'texts'
+        run: cargo test --test plugin --test doctor
+
+  python:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: *os
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - *scope
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          version: "0.13.5"
       - run: make venv
-      - run: make test-rust
-      - run: make lint
       - run: make test-python
-      - run: make test-relay
-      - run: make test-pins
-      - run: make test-quickstart
+      - if: steps.scope.outputs.pipeline == 'true' || steps.scope.outputs.pins == 'true'
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - if: steps.scope.outputs.pipeline == 'true' || steps.scope.outputs.pins == 'true'
+        uses: Swatinem/rust-cache@v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-bin: "false"
+      - if: steps.scope.outputs.pins == 'true'
+        run: make test-pins
+      # Before the relay test, which skips its LangChain case until that player's environment is there.
+      - if: steps.scope.outputs.pipeline == 'true'
+        run: make test-langchain
+      - if: steps.scope.outputs.pipeline == 'true'
+        run: make test-relay
+      - if: steps.scope.outputs.pipeline == 'true'
+        run: make test-quickstart
       # make test-python skips the two exporter tests that need the optional MLflow group; this installs it and runs them.
-      - run: make test-mlflow
-      # make test-python skips the LangChain player's tests until its own environment is there.
-      - run: make test-langchain
+      - if: steps.scope.outputs.pipeline == 'true'
+        run: make test-mlflow

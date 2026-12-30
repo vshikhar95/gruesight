@@ -3,12 +3,18 @@
 # run: scripts/stage_c/test_relay.sh   (uses target/release/playtrace of this checkout; builds it if missing; PY = a python with pytest, as relay.sh needs)
 # Every case runs `relay.sh --experiment` (gate -> start -> fork -> play through MCP -> note method -> ledger row -> finish) on a small manifest, exploratory unless the case is
 # about the freeze; case 8 freezes a real manifest after its plumbing run and case 11 plumbing-runs manifests of other plan shapes. The stub child is stub_child.sh (its control file is described in its header), its MCP
-# client is stub_mcp.py. ONLY="1 3" runs just those numbered cases.
+# client is stub_mcp.py. ONLY="1 3" runs just those numbered cases. JOBS=4 runs four cases at a time, each in a process and a temporary folder of its own.
 set -u
 HERE=$(cd "$(dirname "$0")/../.." && pwd)
 if [ -z "${PY:-}" ]; then if [ -x "$HERE/.venv/bin/python" ]; then PY=$HERE/.venv/bin/python; else echo "test_relay: no .venv and PY is unset (run 'make venv', or set PY to a Python 3.11+ with pytest)" >&2; exit 2; fi; fi; export PY
 [ -x "$HERE/target/release/playtrace" ] || (cd "$HERE" && cargo build --release -q) || exit 2
 RB=$HERE/target/release/playtrace
+if [ "${JOBS:-1}" -gt 1 ] && [ -z "${ONLY:-}" ]; then   # the case numbers are read from this file, so a new case cannot be left out; xargs exits non-zero when any case failed
+  L=$(mktemp -d "${TMPDIR:-/tmp}/relay-jobs.XXXXXX"); trap 'rm -rf "$L"' EXIT
+  sed -n 's/^if want \([0-9]*\); then$/\1/p' "$0" > "$L/cases"; [ -s "$L/cases" ] || { echo "test_relay: found no cases in $0" >&2; exit 2; }
+  L=$L xargs -P "$JOBS" -n 1 sh -c 'JOBS=1 ONLY=$1 "$0" > "$L/$1.log" 2>&1; rc=$?; grep -v "this is not a full run" "$L/$1.log"; [ $rc = 0 ] || { echo "test_relay: case $1 FAILED (exit $rc)"; exit 1; }' "$0" < "$L/cases" || { echo "test_relay: FAILED (above)"; exit 1; }
+  echo "test_relay: ok ($(wc -l < "$L/cases" | tr -d ' ') cases, $JOBS at a time)"; exit 0
+fi
 T=$(cd "$(mktemp -d "${TMPDIR:-/tmp}/relay-test.XXXXXX")" && pwd -P); [ -n "${KEEP:-}" ] || trap 'rm -rf "$T"' EXIT
 GAME=$T/game; mkdir -p "$GAME"
 printf 'adapter = ["python3", "%s", "--flights"]\nhash_interval = 30\n' "$HERE/tests/mock_adapter.py" > "$GAME/playtrace.toml"

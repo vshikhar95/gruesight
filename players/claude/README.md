@@ -6,7 +6,7 @@ folder with:
 - `--agent player`: `.claude/agents/player.md` is the system prompt (the game-agnostic rules); the per-cycle prompt only names the
   binary, the run and the act budget. Model haiku, Bash only.
 - `--setting-sources project,local`: the user settings layer (user hooks, `advisorModel`, plugins) is not loaded; only this
-  folder's `.claude/settings.json` (not published) (deny everything but Bash, `dontAsk`, no hooks).
+  folder's `.claude/settings.json` (deny everything but Bash, `dontAsk`, no hooks).
 - `--strict-mcp-config --mcp-config empty-mcp.json`: no MCP servers (claude.ai connectors included).
 - `CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1`: the server-side advisor tool is off. `--disallowedTools advisor` does not do this
   (2026-11-27: a child with that flag still called it).

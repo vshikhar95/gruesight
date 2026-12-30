@@ -1,7 +1,7 @@
 # The test suites, in the order a change should meet them. `make test` stops at the first failure.
 #   test-rust    cargo test
 #   test-python  the experiment layer's pytest suite, under the repo venv, one pytest-xdist worker per core (about 2 minutes on 10 cores; serial: uv run pytest -q)
-#   test-relay   scripts/stage_c/test_relay.sh: the relay against the mock game with a stub player (builds the release binary first)
+#   test-relay   scripts/stage_c/test_relay.sh: the relay against the mock game with a stub player (builds the release binary first), JOBS cases at a time
 #   test-pins    the recorded tree hash of every adapter in adapters/ (`playtrace adapter check`): about 10 seconds, needs the network, builds no game
 #   test-quickstart  the README's quickstart experiment with its scripted player (not part of `make test`; CI runs it)
 #   test-mlflow  the MLflow exporter's tests with MLflow installed (the optional `mlflow` dependency group; in `make test` those two are skipped)
@@ -25,10 +25,11 @@ test-rust:
 test-python:
 	$(UV) run pytest -q -n auto
 
+JOBS ?= 4
 test-relay:
 	$(UV) sync
 	cargo build --release -q
-	PY=$(VENV_PY) scripts/stage_c/test_relay.sh
+	PY=$(VENV_PY) JOBS=$(JOBS) scripts/stage_c/test_relay.sh
 
 test-pins:
 	cargo build --release -q

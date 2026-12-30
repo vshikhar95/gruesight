@@ -130,7 +130,7 @@ mod tests {
         for d in ["reports", "tests/fixtures"] {
             walk(&Path::new(env!("CARGO_MANIFEST_DIR")).join(d), &mut files);
         }
-        assert!(files.len() > 150, "{}", files.len()); // the fixtures alone hold enough: the public copy leaves most of reports/ out
+        assert!(files.len() > 150, "{}", files.len()); // the fixtures alone hold enough
         let (_d, mut c) = open_tmp();
         write_tx(&mut c, |tx| {
             for f in &files {
