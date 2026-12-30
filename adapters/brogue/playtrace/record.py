@@ -3,17 +3,19 @@
 
   python3 playtrace/record.py --seed 500
 
-Only the keys a model has: arrows or h j k l to move, y u b n (or the numpad) for diagonals, z to rest a turn, Z to rest until healthy, s to search;
-when the game asks something, Enter, Space or y for yes, Esc or n for no. Close the window to stop.
+The game's own keys, the same commands a model has (? in the game lists them). They play the game only from the keyboard: the mouse, saving, quitting (Q),
+the autopilot (A) and running with Shift do nothing. Close the window to stop.
 With --config a person plays for the goal and the limits a model gets ([store] goal, lose, tick_budget): the window closes when the run is over.
 The keys go through `playtrace session`, the run is replayed, and every state hash of the live game must match.
 Needs the playtrace program on the PATH, or its path in PLAYTRACE. Stdlib only."""
 import argparse, json, os, re, shutil, subprocess, sys, tempfile, time, tomllib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-KEYS = "Arrow keys move, y u b n move diagonally (up-left, up-right, down-left, down-right), s searches.\n" \
-       "z rests one turn; Z (with Shift) rests until you are healthy or an enemy comes into view.\n" \
-       "Walk into a monster to attack it. When the game asks: Enter for yes, Esc for no. Close the window to stop."
+KEYS = "Arrow keys move, y u b n move diagonally (up-left, up-right, down-left, down-right). Walk into a monster to attack it.\n" \
+       "x explores by itself, > goes to stairs down you have seen; press them twice, the first press only shows the way.\n" \
+       "i shows your items; a uses one, e puts one on, r takes it off, t throws, d drops: then press the item's letter.\n" \
+       "To aim: arrows or Tab, then Enter. z rests a turn, Z rests until healthy, s searches, ? lists all keys.\n" \
+       "The mouse does nothing here. When the game asks: y or n. Esc closes a list. Close the window to stop."
 
 
 def rows(path):

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Policy plugin for "System One" decision models:
-systemone_policy.py [--url URL] [--openrouter | --nvidia] [--timeout S] <input.json> <output.json>   |   --self-test
+systemone_policy.py [--url URL] [--openrouter | --nvidia] [--act] [--timeout S] <input.json> <output.json>   |   --self-test
 
 Combos input (has "actions"): POST {model, state, questions:{action:{type:"choice", instructions, criteria}}}; reads
 answers.action.choice (+ confidence: probabilities[choice], else answer_confidence, else confidence).
@@ -10,7 +10,8 @@ the button name (any non-empty string is accepted); each answer's `noul` is p(ye
 (optional bearer). --openrouter: URL is OpenRouter's decisions endpoint, bearer is OPENROUTER_API_KEY, and only
 `:free` models are allowed. --nvidia: URL is NVIDIA's hosted decisions endpoint (free), bearer is NVIDIA_API_KEY;
 its request and reply have their own shape, translated in to_nvidia / from_nvidia (choice questions only, so use
-`--action-space combos`). An out-of-list choice is written through so autoplay counts it invalid.
+`--action-space combos`). --act leaves out "none" and "keep", for a turn-based game where
+waiting without a key does nothing. An out-of-list choice is written through so autoplay counts it invalid.
 """
 import json
 import os
@@ -72,11 +73,11 @@ def parse_buttons(data, buttons):
     return out
 
 
-def build_body(inp, model):
+def build_body(inp, model, act=False):
     state = (f"Goal: {inp.get('goal')}\nSummary: {inp.get('summary') or '(none)'}\n\n"
              f"Observation:\n{common.render_observation(inp.get('observation'))}\n\n"
              f"Recent changes:\n{common.render_deltas(inp.get('deltas'), 4)}\n\nLast action: {inp.get('last_action')}")
-    crit = {a: describe(a) for a in inp["actions"]}
+    crit = {a: f"press {a}" if act else describe(a) for a in inp["actions"] if not act or a not in ("none", "keep")}
     return {"model": model, "state": state,
             "questions": {"action": {"type": "choice", "instructions": INSTRUCTIONS, "criteria": crit}}}
 
@@ -189,7 +190,7 @@ def reported(data):
     return {"usage": used} if used else {}
 
 
-def decide(inp, model, url, key, timeout, openrouter=False, nvidia=False):
+def decide(inp, model, url, key, timeout, openrouter=False, nvidia=False, act=False):
     if openrouter and not (model or "").endswith(":free"):
         raise RuntimeError(f"--openrouter only allows models ending in ':free', got {model!r}")
     if not model:
@@ -200,7 +201,7 @@ def decide(inp, model, url, key, timeout, openrouter=False, nvidia=False):
         data = post(url, build_buttons_body(inp, model), key, timeout)
         probs = parse_buttons(data, inp["buttons"])
         return {"hold": {b: p >= 0.5 for b, p in probs.items()}, "probabilities": probs, **reported(data)}
-    body = build_body(inp, model)
+    body = build_body(inp, model, act)
     data = from_nvidia(post(url, to_nvidia(body), key, timeout)) if nvidia else post(url, body, key, timeout)
     choice, conf, probs = parse(data, inp["actions"])
     out = {"action": choice, **reported(data)}
@@ -213,13 +214,15 @@ def decide(inp, model, url, key, timeout, openrouter=False, nvidia=False):
 
 def run(argv, env=os.environ):
     url = env.get("SYSTEMONE_URL") or DEFAULT_URL
-    key, timeout, openrouter, nvidia, rest = env.get("SYSTEMONE_API_KEY"), 30.0, False, False, []
+    key, timeout, openrouter, nvidia, act, rest = env.get("SYSTEMONE_API_KEY"), 30.0, False, False, False, []
     it = iter(argv)
     for a in it:
         if a == "--openrouter":
             openrouter = True
         elif a == "--nvidia":
             nvidia = True
+        elif a == "--act":
+            act = True
         elif a in ("--url", "--timeout"):
             v = next(it, None)
             if v is None:
@@ -231,7 +234,7 @@ def run(argv, env=os.environ):
         else:
             rest.append(a)
     if len(rest) != 2:
-        common.die("usage: systemone_policy.py [--url URL] [--openrouter | --nvidia] [--timeout S] <input.json> <output.json>")
+        common.die("usage: systemone_policy.py [--url URL] [--openrouter | --nvidia] [--act] [--timeout S] <input.json> <output.json>")
     if openrouter:
         url, key = OPENROUTER_URL, env.get("OPENROUTER_API_KEY")
         if not key:
@@ -241,7 +244,7 @@ def run(argv, env=os.environ):
         if openrouter or not key:
             common.die("--nvidia needs NVIDIA_API_KEY in the environment, and not --openrouter")
     try:
-        res = decide(common.load(rest[0]), env.get("PLAYTRACE_MODEL"), url, key, timeout, openrouter, nvidia)
+        res = decide(common.load(rest[0]), env.get("PLAYTRACE_MODEL"), url, key, timeout, openrouter, nvidia, act)
     except Exception as e:  # message only: never the request headers
         common.die(f"{type(e).__name__}: {e}"[:300].replace("\n", " "))
     common.write(rest[1], res)
@@ -362,6 +365,8 @@ def _self_test():
     body = seen[-1][1]
     assert set(body) == {"model", "input", "questions"} and "Goal: g" in body["input"] and seen[-1][0] == "Bearer k"
     assert [c["value"] for c in body["questions"][0]["choices"]] == inp["actions"] and body["questions"][0]["name"] == "action"
+    decide(inp, "nv", url, "k", 5, nvidia=True, act=True)
+    assert seen[-1][1]["questions"][0]["choices"] == [{"value": a, "description": f"press {a}"} for a in ("right", "right+jump")]
     try:
         decide(binp, "nv", url, "k", 5, nvidia=True)
         raise AssertionError("buttons with --nvidia")

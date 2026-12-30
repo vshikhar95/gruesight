@@ -1,39 +1,47 @@
 #!/usr/bin/env python3
-"""Which players find their way to level 2 of a Brogue dungeon? Any player, many dungeons, one goal and one limit in keys. See README.md.
+"""Which players get down to level 4 of a Brogue dungeon? Any player, many dungeons, one goal and one limit in keys. See README.md.
 
   dungeons.py run GAME OUT --player builtin --model M --provider openrouter --seeds 500-503    resumes: finished games are kept
   dungeons.py run GAME OUT --player claude --model haiku --seeds 500-503                       Claude Code, signed in on this machine
-  dungeons.py run GAME OUT --player decide --policy nemotron --seeds 500-503                   a decision model, one key at a time
-  dungeons.py run GAME OUT --player script --seeds 500-503                                     no model: walks to the nearest unexplored place
+  dungeons.py run GAME OUT --player decide --policy nemotron-turns --seeds 500-503                   a decision model, one key at a time
+  dungeons.py run GAME OUT --player script --seeds 500-503                                     no model: presses the game's auto-explore and travel keys
   dungeons.py person GAME OUT RUN --try 1                                                      a game recorded by adapters/brogue/playtrace/record.py
   dungeons.py score OUT
   dungeons.py review GAME OUT DEST                                                             everything a playtest reviewer needs, copied to DEST
 
 Stdlib only."""
-import argparse, collections, concurrent.futures, itertools, json, os, pathlib, random, re, shutil, subprocess, sys, threading, time
+import argparse, collections, concurrent.futures, itertools, json, os, pathlib, re, shutil, subprocess, sys, threading, time
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "text-vs-screenshot"))
 import compare as c
 
-KEYS = 600  # the limit for everyone
-GOAL = "find the stairs down on this level and walk onto them. You start on level 1 and win by arriving on level 2 alive"
+KEYS, LEVEL = 600, 4  # the limit and the goal for everyone
+GOAL = f"get down to level {LEVEL} alive. You start on level 1; each level has stairs down somewhere. You win by arriving on level {LEVEL} alive"
 CONFIG = f"""[store]
-goal = "depth[place=Depth 2]"
+goal = "depth[place=Depth {LEVEL}]"
 goal_text = "{GOAL[0].upper() + GOAL[1:]}."
 lose = "death"
 tick_budget = {KEYS}
 """
+BUTTONS = """- Moving: up, down, left, right, upleft, upright, downleft, downright. Walk into a closed door to open it, into a creature to attack it, onto an item to pick it up. You can't step diagonally past the corner of a wall.
+- Many turns with one key: explore (walks to unseen places, picks up items, fights what stands next to you), travel_down and travel_up (go to stairs you have seen and take them), rest_until_better. The first press of explore or travel only marks the way, the next one goes. Each stops when a creature comes into view.
+- One turn: rest, search (looks for hidden doors; five in a row look harder).
+- Items: inventory (what you carry), apply (eat, drink, read, zap), equip, unequip, throw, throw_again, drop, swap (back to the last weapon or armor), call (name an item), relabel. They open a list: press the letter button of the line, letter_a to letter_z, or no to close it. In the inventory a letter describes the item.
+- Aiming a throw, staff or wand: the direction buttons or next_target move the cursor, yes fires, no stops.
+- look: moves a cursor over the map and describes what is under it; yes walks there, no puts it away.
+- yes and no answer a question; yes also dismisses --MORE--. To read: help, discoveries, messages (page_up, page_down), feats. erase deletes a typed letter."""
 RULES = f"""You are playing Brogue, a turn-based dungeon crawler seen from above on a grid of squares. The game is frozen between your steps.
 Your goal: {GOAL}. The dungeon exit you start beside is sealed and is not the way. You have {KEYS} key presses in all, however many you put in one step.
 
-- Use the `step` tool for every action. One tick is one key press: `hold right 5` walks five squares right. Every move needs the word `hold` and a number: `hold down 3`, never `down 3`. Join moves with `;`, as in `hold right 5; hold upright 2; hold up 3`.
-- A step runs to its end even if a creature appears on the way, unless you begin it with `stop-if creature_seen;`, as in `stop-if creature_seen; hold right 10; hold up 5`. Then the rest of the step is dropped and you decide again.
-- Buttons: up, down, left, right, upleft, upright, downleft, downright; search (`hold search 5` looks for hidden doors); rest; yes and no (answer a question the game asks; yes also dismisses --MORE--).
-- You can't step diagonally past the corner of a wall. Walk into a closed door to open it, into a creature to attack it, onto an item to pick it up.
-- The level is hidden until you explore it. Unexplored places lie behind doors and at the ends of corridors.
-- Say in a few words what you are doing and where you want to go next, together with each step.
+Use the `step` tool for every action. One tick is one key press: `hold right 5` walks five squares right. Every key needs the word `hold` and a number: `hold explore 1`, never `explore`. Join keys with `;`, as in `hold right 5; hold upright 2` or `hold throw 1; hold letter_c 1`.
+A step runs to its end even if a creature appears on the way, unless you begin it with `stop-if creature_seen;`, as in `stop-if creature_seen; hold right 10; hold up 5`. Then the rest of the step is dropped and you decide again.
+The keys are all the game's own commands:
+{BUTTONS}
+Each level is hidden until you explore it. Deeper levels have stronger creatures, so look after your health and use what you find.
+Say in a few words what you are doing and where you want to go next, together with each step.
 Start with `look`. Then send one step at a time and read its result. Keep playing until the game is over."""
+STEP = {"up": (0, -1), "down": (0, 1), "left": (-1, 0), "right": (1, 0), "upleft": (-1, -1), "downleft": (-1, 1), "upright": (1, -1), "downright": (1, 1)}
 ENDS = {"goal_reached": "reached", "lost": "died", "tick_budget": "out of keys"}
 
 
@@ -51,7 +59,7 @@ def claude(a, run):
 
 
 def decide(a, run):
-    goal = json.dumps(["python3", str(HERE.parents[1] / "plugins/fixed_goal.py"), GOAL + ". If you can't see them yet, go where the map is unexplored"])
+    goal = json.dumps(["python3", str(HERE.parents[1] / "plugins/fixed_goal.py"), GOAL + ". The buttons:\n" + BUTTONS])
     plugins = run / "plugins.toml"
     plugins.write_text((HERE.parents[1] / "plugins/players.toml").read_text().replace('"systemone_policy.py"', json.dumps(str(HERE.parents[1] / "plugins/systemone_policy.py")))
                        + f"\n[planners.fixed]\ncmd = {goal}\n")
@@ -60,14 +68,32 @@ def decide(a, run):
 
 
 def script_keys(game, seed):
-    """The scripted explorer of ../text-vs-screenshot, up to the limit: it plays the game on its own, and its keys are then given to the run."""
-    g, keys, rng = c.Game(game, seed), [], random.Random(seed)
+    """No model: rest when hurt, hit what is next to you, take stairs that are in sight, else auto-explore. It never uses an item. It plays the game on its own, and its keys are then given to the run."""
+    g, keys, searched, turn, same = c.Game(game, seed), [], 0, None, 0
     try:
-        card = g.card()
-        while len(keys) < KEYS and card["hp"] > 0 and card["depth"] == 1:
-            keys.append("no" if card["asking"] else c.wander(card, rng, 2))
-            g.press(keys[-1])
-            card = g.card()
+        while len(keys) < KEYS:
+            view = g.call(op="perceive", mode="assisted")
+            text, card = view["text"] if isinstance(view["text"], str) else "\n".join(view["text"]), view["ui"]["card"]
+            if card["hp"] <= 0 or card["depth"] >= LEVEL:
+                break
+            now = re.search(r"Turn (\d+)", text)[1]
+            turn, same = now, same + 1 if now == turn else 0  # presses that passed no time: a mark, a question, or a dead end
+            foes = [x for x in card["things"] if x["kind"] == "enemy"]
+            near = next((b for b, (x, y) in STEP.items() for f in foes if (f["x"], f["y"]) == (card["x"] + x, card["y"] + y) and card["open"][b]), None)
+            if card["asking"]:
+                key = "yes" if same % 2 else "no"
+            elif near:
+                key = near
+            elif card["hp"] < 0.6 * card["max_hp"] and not foes:
+                key = "rest_until_better"
+            elif same > 6 or "I see no path for further exploration" in text and not any(x["kind"] == "down" for x in card["things"]):
+                key = "search"
+            elif any(x["kind"] == "down" for x in card["things"]) and same < 4:
+                key = "travel_down"
+            else:
+                key = "explore"
+            keys.append(key)
+            g.press(key)
         return keys
     finally:
         g.close()
@@ -106,7 +132,7 @@ def outcome(trace, limit=KEYS):
     """How a game ended, read from its events; the run's own reason must agree. A person's run has no goal of its own, so the limit is applied here."""
     reason = next((e["data"].get("reason") for e in trace if e.get("kind") == "run_end"), None)
     first = lambda ok: next((e["tick"] for e in trace if e.get("type") == "event" and ok(e)), None)
-    dead, down = first(lambda e: e["kind"] == "death"), first(lambda e: e["kind"] == "depth" and e["data"]["place"] == "Depth 2")
+    dead, down = first(lambda e: e["kind"] == "death"), first(lambda e: e["kind"] == "depth" and e["data"]["place"] == f"Depth {LEVEL}")
     last = max((e["tick"] for e in trace if "tick" in e), default=0)
     if down is not None and (dead is None or down < dead) and (limit is None or down <= limit):
         end, keys = "reached", down
@@ -120,7 +146,8 @@ def outcome(trace, limit=KEYS):
         end, keys = "unfinished", last
     if reason in ENDS and ENDS[reason] != end:
         raise ValueError(f"the run says {reason}, its events say {end}")
-    return {"end": end, "reached": end == "reached", "keys": keys}
+    deepest = max((int(e["data"]["place"].split()[1]) for e in trace if e.get("kind") == "depth" and e["tick"] <= keys), default=1)
+    return {"end": end, "reached": end == "reached", "keys": keys, "level": deepest}
 
 
 def spent(run):
@@ -200,16 +227,16 @@ def score(out):
         by[r["player"]].append(r)
     fair = lambda r: r.get("try", 1) == 1 and r.get("limit", KEYS) == KEYS
     mean = lambda xs: f"{sum(xs) / len(xs):.0f}" if xs else "-"
-    print(f"Reached level 2 alive within {KEYS} keys.\n\n| Player | Games | Reached | Died | Out of keys | Gave up | Keys when reached, mean | Requests, mean | Tokens in / out, mean | Cost |\n|---|---|---|---|---|---|---|---|---|---|")
+    print(f"Reached level {LEVEL} alive within {KEYS} keys.\n\n| Player | Games | Reached | Died | Out of keys | Gave up | Deepest level, mean | Keys when reached, mean | Requests, mean | Tokens in / out, mean | Cost |\n|---|---|---|---|---|---|---|---|---|---|---|")
     for name, rows in by.items():
         rs = [r for r in rows if fair(r)]
         n = collections.Counter(r["end"] for r in rs)
         tokens = f"{mean([r['input_tokens'] for r in rs])} / {mean([r['output_tokens'] for r in rs])}" if rs and all("input_tokens" in r for r in rs) else "-"
         cost = f"${sum(r.get('cost_usd', 0) for r in rs):.2f}" + (" (plan)" if any("plan_usd" in r for r in rs) else "")
-        print(f"| {name} | {len(rs)} | {n['reached']} | {n['died']} | {n['out of keys']} | {n['gave up']} | {mean([r['keys'] for r in rs if r['reached']])} | {mean([r['requests'] for r in rs if 'requests' in r])} | {tokens} | {cost} |")
+        print(f"| {name} | {len(rs)} | {n['reached']} | {n['died']} | {n['out of keys']} | {n['gave up']} | {sum(r['level'] for r in rs) / len(rs) if rs else 0:.1f} | {mean([r['keys'] for r in rs if r['reached']])} | {mean([r['requests'] for r in rs if 'requests' in r])} | {tokens} | {cost} |")
     seeds = sorted({r["seed"] for rows in by.values() for r in rows})
     print("\n| Dungeon | " + " | ".join(by) + " |\n|---|" + "---|" * len(by))
-    cell = lambda r: f"{r['end']} at {r['keys']}" + ("" if fair(r) else f" (try {r.get('try', 1)}{', no limit' if r.get('limit', KEYS) is None else ''}: not counted above)")
+    cell = lambda r: f"{r['end']} at {r['keys']}, level {r['level']}" + ("" if fair(r) else f" (try {r.get('try', 1)}{', no limit' if r.get('limit', KEYS) is None else ''}: not counted above)")
     for s in seeds:
         print(f"| {s} | " + " | ".join("; ".join(cell(r) for r in rows if r["seed"] == s) or "-" for rows in by.values()) + " |")
 
@@ -291,7 +318,7 @@ if __name__ == "__main__":
     s = p.add_subparsers(dest="cmd", required=True)
     q = s.add_parser("run"); q.add_argument("game", type=pathlib.Path); q.add_argument("out", type=pathlib.Path); q.add_argument("--player", choices=("builtin", "claude", "decide", "script"), required=True)
     q.add_argument("--seeds", type=seeds, required=True, help="500,502 or 500-503"); q.add_argument("--name", help="the name in the results (default: the model)"); q.add_argument("--model"); q.add_argument("--playtrace", default="playtrace")
-    q.add_argument("--provider", choices=("local", "openrouter"), default="openrouter"); q.add_argument("--base-url"); q.add_argument("--host", help="OpenRouter: the one host to use"); q.add_argument("--policy", default="nemotron", help="decide: a policy of plugins/players.toml")
+    q.add_argument("--provider", choices=("local", "openrouter"), default="openrouter"); q.add_argument("--base-url"); q.add_argument("--host", help="OpenRouter: the one host to use"); q.add_argument("--policy", default="nemotron-turns", help="decide: a policy of plugins/players.toml")
     q.add_argument("--max-usd", type=float, help="paid models: the most this player's games may cost together"); q.add_argument("--max-game-usd", type=float, help="paid models: the most one game may cost"); q.add_argument("--workers", type=int, default=1)
     q = s.add_parser("person"); q.add_argument("game", type=pathlib.Path); q.add_argument("out", type=pathlib.Path); q.add_argument("run", type=pathlib.Path); q.add_argument("--try", type=int, required=True, help="1 if they had never played this dungeon")
     q.add_argument("--name", default="person"); q.add_argument("--seed", type=int); q.add_argument("--no-limit", action="store_true", help="they played without a limit in keys")

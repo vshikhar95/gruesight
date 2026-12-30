@@ -21,6 +21,10 @@ model = "perplexity/pplx-decider-v1.3:free"
 cmd = ["python3", "systemone_policy.py", "--nvidia"]
 model = "nvidia/nemotron-3.5-decision-8b"
 
+[policies.nemotron-turns]  # the same for a turn-based game: it must press a key each time
+cmd = ["python3", "systemone_policy.py", "--nvidia", "--act"]
+model = "nvidia/nemotron-3.5-decision-8b"
+
 [planners.qwen]
 cmd = ["python3", "ollama_planner.py"]
 model = "qwen3-coder:30b"

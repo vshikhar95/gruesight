@@ -14,13 +14,13 @@ def end(reason, tick):
 
 
 @pytest.mark.parametrize("trace, want", [
-    ([ev("depth", 0, place="Depth 1"), ev("depth", 90, place="Depth 2"), end("goal_reached", 90)], ("reached", 90)),
+    ([ev("depth", 0, place="Depth 1"), ev("depth", 90, place="Depth 4"), end("goal_reached", 90)], ("reached", 90)),
     ([ev("death", 40), end("lost", 40)], ("died", 40)),
-    ([ev("depth", 50, place="Depth 2"), ev("death", 50)], ("died", 50)),  # both on one key: lost, as in the core
+    ([ev("depth", 50, place="Depth 4"), ev("death", 50)], ("died", 50)),  # both on one key: lost, as in the core
     ([ev("act", 599), end("tick_budget", 600)], ("out of keys", 600)),
     ([ev("act", 30), end("player_stuck", 30)], ("gave up", 30)),
     ([ev("act", 30)], ("unfinished", 30)),
-    ([ev("depth", 700, place="Depth 2")], ("out of keys", 600)),  # a person who played on past the limit
+    ([ev("depth", 700, place="Depth 4")], ("out of keys", 600)),  # a person who played on past the limit
 ])
 def test_how_a_game_ended(trace, want):
     got = d.outcome(trace)
@@ -28,7 +28,7 @@ def test_how_a_game_ended(trace, want):
 
 
 def test_a_person_without_a_limit_and_a_run_that_contradicts_its_events():
-    assert d.outcome([ev("depth", 700, place="Depth 2")], None)["end"] == "reached"
+    assert d.outcome([ev("depth", 700, place="Depth 4")], None)["end"] == "reached"
     with pytest.raises(ValueError):
         d.outcome([ev("act", 5), end("goal_reached", 5)])
 
@@ -49,12 +49,12 @@ def test_steps_carry_the_words_of_the_built_in_player_and_of_claude_code(tmp_pat
 
 
 def test_a_later_try_is_shown_but_not_counted(tmp_path, capsys):
-    rows = [{"player": "person", "seed": 500, "end": "reached", "reached": True, "keys": 326, "try": 3, "limit": None},
-            {"player": "person", "seed": 1, "end": "died", "reached": False, "keys": 9, "try": 1, "limit": d.KEYS}]
+    rows = [{"player": "person", "seed": 500, "end": "reached", "reached": True, "keys": 326, "level": 4, "try": 3, "limit": None},
+            {"player": "person", "seed": 1, "end": "died", "reached": False, "keys": 9, "level": 1, "try": 1, "limit": d.KEYS}]
     (tmp_path / "games.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
     d.score(tmp_path)
     out = capsys.readouterr().out
-    assert "| person | 1 | 0 | 1 |" in out and "reached at 326 (try 3, no limit: not counted above)" in out
+    assert "| person | 1 | 0 | 1 |" in out and "reached at 326, level 4 (try 3, no limit: not counted above)" in out
 
 
 def test_a_paid_model_needs_a_money_limit(tmp_path):

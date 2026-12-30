@@ -19,18 +19,35 @@
 int brogue_main(int argc, char **argv); /* the game's main(), renamed at compile time (run.sh) */
 extern const char *brogueVersion;                /* src/variants/GlobalsBrogue.c */
 
-enum { B_UP, B_DOWN, B_LEFT, B_RIGHT, B_UPLEFT, B_DOWNLEFT, B_UPRIGHT, B_DOWNRIGHT, B_REST, B_SEARCH, B_YES, B_NO, NBUTTONS };
+/* Every command of the game that plays it. Left out: quit, save, load, new game, seed, easy mode, autopilot, and switches that only change colors. */
+#define COMMANDS(C) \
+    C(UP, "up", UP_ARROW) C(DOWN, "down", DOWN_ARROW) C(LEFT, "left", LEFT_ARROW) C(RIGHT, "right", RIGHT_ARROW) \
+    C(UPLEFT, "upleft", NUMPAD_7) C(DOWNLEFT, "downleft", NUMPAD_1) C(UPRIGHT, "upright", NUMPAD_9) C(DOWNRIGHT, "downright", NUMPAD_3) \
+    C(REST, "rest", REST_KEY) C(SEARCH, "search", SEARCH_KEY) C(YES, "yes", RETURN_KEY) C(NO, "no", ESCAPE_KEY) \
+    C(EXPLORE, "explore", EXPLORE_KEY) C(TRAVEL_DOWN, "travel_down", DESCEND_KEY) C(TRAVEL_UP, "travel_up", ASCEND_KEY) C(REST_LONG, "rest_until_better", AUTO_REST_KEY) \
+    C(INVENTORY, "inventory", INVENTORY_KEY) C(EQUIP, "equip", EQUIP_KEY) C(UNEQUIP, "unequip", UNEQUIP_KEY) C(APPLY, "apply", APPLY_KEY) \
+    C(THROW, "throw", THROW_KEY) C(THROW_AGAIN, "throw_again", RETHROW_KEY) C(DROP, "drop", DROP_KEY) C(SWAP, "swap", SWAP_KEY) C(CALL, "call", CALL_KEY) C(RELABEL, "relabel", RELABEL_KEY) \
+    C(LOOK, "look", RETURN_KEY) C(NEXT_TARGET, "next_target", TAB_KEY) \
+    C(HELP, "help", BROGUE_HELP_KEY) C(DISCOVERIES, "discoveries", DISCOVERIES_KEY) C(MESSAGES, "messages", MESSAGE_ARCHIVE_KEY) C(FEATS, "feats", FEATS_KEY) \
+    C(PAGE_UP, "page_up", PAGE_UP_KEY) C(PAGE_DOWN, "page_down", PAGE_DOWN_KEY) C(ERASE, "erase", DELETE_KEY)
+#define C_ID(id, name, key) B_##id,
+#define C_NAME(id, name, key) name,
+#define C_KEY(id, name, key) key,
+enum { COMMANDS(C_ID) B_LETTER, NBUTTONS = B_LETTER + 26 };
 /* the first eight are in the order of the game's nbDirs */
-static const char *const BUTTONS[NBUTTONS] = {"up", "down", "left", "right", "upleft", "downleft", "upright", "downright", "rest", "search", "yes", "no"};
-static const signed long KEYS[8] = {UP_ARROW, DOWN_ARROW, LEFT_ARROW, RIGHT_ARROW, NUMPAD_7, NUMPAD_1, NUMPAD_9, NUMPAD_3};
+static const char *const BUTTONS[NBUTTONS] = {COMMANDS(C_NAME) "letter_a", "letter_b", "letter_c", "letter_d", "letter_e", "letter_f", "letter_g", "letter_h", "letter_i",
+    "letter_j", "letter_k", "letter_l", "letter_m", "letter_n", "letter_o", "letter_p", "letter_q", "letter_r", "letter_s", "letter_t", "letter_u", "letter_v", "letter_w", "letter_x", "letter_y", "letter_z"};
+static const signed long KEYS[B_LETTER] = {COMMANDS(C_KEY)};
 enum { WIDTH = 1600, HEIGHT = 1000 };
 
 /* ---- the game thread ---- */
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t cv = PTHREAD_COND_INITIALIZER;
 static int game_turn, over, started;
+static int typing, dancing; /* what the game said when it asked for the key: it takes typed text; the map's colors move (not while you aim) */
 static signed long next_key;
 static short screen[ROWS][COLS]; /* the glyph the game last plotted in each cell */
+static short sidebar[ROWS][COLS]; /* the same, from when no box was open; only the columns left of the map are used */
 static char seed_arg[24], tmpdir[] = "/tmp/playtrace-brogue.XXXXXX";
 
 static void hand_over(int to_game) {
@@ -43,7 +60,7 @@ static void hand_over(int to_game) {
 static FILE *live; /* --live: a person plays in a window, and every key the game takes is written here */
 static signed long live_key(void);
 static void con_event(rogueEvent *e, boolean text, boolean dance) {
-    (void)text; (void)dance;
+    typing = text; dancing = dance;
     if (live) next_key = live_key(); else hand_over(0);
     e->eventType = KEYSTROKE; e->param1 = next_key; e->param2 = 0; e->controlKey = e->shiftKey = false;
 }
@@ -81,23 +98,47 @@ static void cleanup(void) { nftw(tmpdir, rm_entry, 8, FTW_DEPTH | FTW_PHYS); }
 
 /* ---- reading the screen ---- */
 /* The printable text of row y, columns x0..x1-1, trimmed. */
-static char *row_text(int y, int x0, int x1, char *out) {
+static char *text_of(const short grid[ROWS][COLS], int y, int x0, int x1, char *out) {
     int n = 0, x;
-    for (x = x0; x < x1; x++) { short g = screen[y][x]; out[n++] = g > 32 && g < 127 ? (char)g : ' '; }
+    for (x = x0; x < x1; x++) { short g = grid[y][x]; out[n++] = g > 32 && g < 127 ? (char)g : ' '; }
     while (n && out[n - 1] == ' ') n--;
     out[n] = 0;
     while (*out == ' ') out++;
     return out;
 }
+static char *row_text(int y, int x0, int x1, char *out) { return text_of(screen, y, x0, x1, out); }
 enum { MAPX = STAT_BAR_WIDTH + 1 };
 /* In tile graphics the map draws no letters, so letters over the map are a text box (a question, a list). */
 static int box_text(int y) { int x; for (x = MAPX; x < COLS; x++) if (screen[y][x] < 128 && isalpha(screen[y][x])) return 1; return 0; }
 static int has_box(void) { int y; for (y = MESSAGE_LINES; y < MESSAGE_LINES + DROWS; y++) if (box_text(y)) return 1; return 0; }
+/* An item's description can start left of the map, over the sidebar: its left edge is where the sidebar has changed. */
+static int box_left(void) {
+    int x, y, left = MAPX;
+    for (y = MESSAGE_LINES; y < MESSAGE_LINES + DROWS; y++) if (box_text(y)) for (x = 0; x < left; x++) if (screen[y][x] != sidebar[y][x] && screen[y][x] > 32) left = x;
+    return left;
+}
+/* A row of a box, with " | " for wide gaps (columns, buttons, a list beside a description). */
+static char *box_row(int y, int left, char *out) {
+    char b[COLS + 1], *t = row_text(y, left, COLS, b), *o = out; int gap;
+    while (*t) {
+        for (gap = 0; t[gap] == ' '; gap++) {}
+        if (gap > 3) { o += sprintf(o, " | "); t += gap; } else *o++ = *t++;
+    }
+    *o = 0;
+    return out;
+}
 static int has_more(void) {
     int y; char b[COLS + 1];
     for (y = MESSAGE_LINES - 1; y <= MESSAGE_LINES; y++) if (strstr(row_text(y, MAPX, COLS, b), "--MORE--")) return 1;
     return 0;
 }
+
+/* The game's cursor is on the map: while aiming, while looking around, or at the end of a marked route. */
+static int reading; /* the last key opened a page to read (help and the like) */
+static int has_cursor(void) { return !over && isPosInMap(rogue.cursorLoc) && !typing && !has_more() && !(reading && has_box()); }
+static int aiming(void) { return has_cursor() && !rogue.cursorMode && !dancing && !has_box(); }
+/* A box beside the cursor only describes what is under it. Any other box waits for an answer. */
+static int asks(void) { return has_more() || (has_box() && !has_cursor()); }
 
 /* ---- what the player knows about a cell ---- */
 static int known(int x, int y) { return isPosInMap((pos){x, y}) && (pmap[x][y].flags & (DISCOVERED | MAGIC_MAPPED)) != 0; }
@@ -216,10 +257,17 @@ typedef struct { int64_t tick; int depth, hp, dead; unsigned char seen[NUMBER_MO
 static int on_hello(void *gp, pt_w *w) {
     static const char *caps[] = {"blind", "assisted", "state_dump"}, *starts[] = {"new"};
     static const char *hints[] = {
-        "turn-based: one tick is one key press, and nothing moves while no button is held",
+        "turn-based: one tick is one key press, and nothing happens while no button is held",
         "a button held for several ticks is pressed once on each of them, so `hold left 3` walks three squares",
         "walk into a creature to attack it, onto an item to pick it up, and onto stairs to take them",
-        "yes and no answer a question on the screen; yes also dismisses --MORE--"};
+        "yes and no answer a question on the screen; yes also dismisses --MORE--, and no closes a list",
+        "some keys take many turns at once: explore walks to unseen places, picks up items and fights what stands next to you, travel_down and travel_up go to stairs you know of, rest_until_better rests until healthy or for 100 turns; each stops when something comes into view. The first press of explore or travel only marks the way, the next one goes",
+        "apply uses an item (eat, drink, read, zap), equip wields or wears it, unequip takes it off, throw and drop do what they say: each opens a list, where letter_a picks line a; no key at all is needed for an item you walk onto",
+        "inventory lists what you carry; a letter there describes the item and offers what can be done with it",
+        "to aim a throw, staff or wand, move the cursor with the direction buttons or next_target, then yes to fire or no to stop",
+        "look moves a cursor over the map and describes what is under it; yes walks there, no puts the cursor away",
+        "swap puts back the weapon or armor you wore before, throw_again throws the last thing again, call names an item, relabel changes its letter, erase deletes a typed letter",
+        "help lists the game's own keyboard keys, discoveries the kinds of items known so far, messages the old messages (page_up and page_down scroll), feats the feats"};
     static const struct { const char *kind, *desc, *std, *field, *fdesc; } EV[] = {
         {"depth", "you arrived on a dungeon level", "scene", "place", "the level, as the screen names it"},
         {"death", "you died", "fail", NULL, NULL},
@@ -235,7 +283,7 @@ static int on_hello(void *gp, pt_w *w) {
     pt_w_key(w, "capabilities"); pt_w_str_array(w, caps, 3);
     pt_w_key(w, "starts"); pt_w_str_array(w, starts, 1);
     pt_w_key(w, "continuous_starts"); pt_w_str_array(w, starts, 1);
-    pt_w_key(w, "hints"); pt_w_str_array(w, hints, 4);
+    pt_w_key(w, "hints"); pt_w_str_array(w, hints, sizeof hints / sizeof *hints);
     pt_w_key(w, "event_kinds"); pt_w_begin_array(w);
     for (i = 0; i < 4; i++) {
         pt_w_begin_object(w); pt_w_kstr(w, "kind", EV[i].kind); pt_w_kstr(w, "description", EV[i].desc);
@@ -281,33 +329,57 @@ static int on_reset(void *gp, const pt_val *req, pt_w *w) {
     pthread_attr_init(&at); pthread_attr_setstacksize(&at, 64 << 20);
     if (pthread_create(&th, &at, game_thread, NULL)) return pt_error(w, PT_INTERNAL, "no game thread");
     hand_over(1);
+    memcpy(sidebar, screen, sizeof sidebar);
     memset(g, 0, sizeof *g); g->hp = 100;
     pt_w_begin_object(w); pt_w_key(w, "events"); pt_w_begin_array(w); events(g, w); pt_w_end_array(w);
     pt_w_kint(w, "tick", 0); pt_w_end_object(w);
     return pt_ok(w);
 }
 
-/* The key for the held buttons (the first in the list wins), or 0 when the tick passes unused. */
-static signed long key_for(unsigned held) {
-    int b, more = has_more(), box = has_box();
-    for (b = 0; b < NBUTTONS && !(held & (1u << b)); b++) {}
-    if (b == NBUTTONS || over) return 0;
-    if (b == B_YES) return more ? ACKNOWLEDGE_KEY : box ? RETURN_KEY : 0;
-    if (b == B_NO) return more || box ? ESCAPE_KEY : 0;
-    if (more || box) return 0; /* a move never answers a question */
-    return b < 8 ? KEYS[b] : b == B_REST ? REST_KEY : SEARCH_KEY;
+/* The key for a button, or 0 when it means nothing now and the tick passes unused. */
+static signed long key_for(int b) {
+    int cursor = has_cursor(), box = has_box() && !cursor;
+    if (b < 0 || over) return 0;
+    if (has_more()) return b == B_YES ? ACKNOWLEDGE_KEY : b == B_NO ? ESCAPE_KEY : 0;
+    if (b == B_YES || b == B_NO) return box || typing || cursor ? KEYS[b] : 0;
+    if (b >= B_LETTER) return box || typing ? 'a' + b - B_LETTER : 0; /* on the map a letter would be a command */
+    if (b == B_PAGE_UP || b == B_PAGE_DOWN) return box ? KEYS[b] : 0;
+    if (b == B_ERASE) return typing && !box ? KEYS[b] : 0;
+    if (b == B_RELABEL && box) return KEYS[b]; /* a choice beside an item's description; its letter is a capital R */
+    if (box || typing) return 0; /* a move or a command never answers a question */
+    if (b < 8 || b == B_NEXT_TARGET) return KEYS[b];
+    return aiming() || (b == B_LOOK && cursor) ? 0 : KEYS[b];
+}
+static signed long press(int b) {
+    signed long key = key_for(b);
+    if (key && b != B_PAGE_UP && b != B_PAGE_DOWN) reading = b == B_HELP || b == B_DISCOVERIES || b == B_MESSAGES || b == B_FEATS;
+    return key;
+}
+/* The held button (the first in the list wins), -1 for none, -2 for an unknown name. */
+static int held_button(const pt_val *arr) {
+    int best = -1; size_t i;
+    if (pt_typeof(arr) == PT_NULL) return -1;
+    if (arr->type != PT_ARR) return -2;
+    for (i = 0; i < arr->len; i++) {
+        const char *n = pt_as_str(arr->kids[i]); int b = 0;
+        while (n && b < NBUTTONS && strcmp(n, BUTTONS[b])) b++;
+        if (!n || b == NBUTTONS) return -2;
+        if (best < 0 || b < best) best = b;
+    }
+    return best;
 }
 
 static int on_step(void *gp, const pt_val *req, pt_w *w) {
-    Game *g = (Game *)gp; int64_t frames, i; unsigned held;
+    Game *g = (Game *)gp; int64_t frames, i; int held;
     if (!started) return pt_error(w, PT_BAD_REQUEST, "reset first");
     if (!pt_get_int(req, "frames", &frames) || frames < 1) return pt_error(w, PT_BAD_REQUEST, "frames must be an integer >= 1");
-    if (pt_buttons_mask(pt_get(req, "buttons"), BUTTONS, NBUTTONS, &held) < 0) return pt_error(w, PT_BAD_REQUEST, "unknown button");
+    if ((held = held_button(pt_get(req, "buttons"))) == -2) return pt_error(w, PT_BAD_REQUEST, "unknown button");
     pt_w_begin_object(w); pt_w_key(w, "events"); pt_w_begin_array(w);
     for (i = 0; i < frames; i++) {
         g->tick++;
-        if (!(next_key = key_for(held))) continue;
+        if (!(next_key = press(held))) continue;
         hand_over(1);
+        if (!has_box()) memcpy(sidebar, screen, sizeof sidebar);
         events(g, w);
     }
     pt_w_end_array(w); pt_w_kint(w, "tick", g->tick); pt_w_end_object(w);
@@ -330,10 +402,10 @@ static int render(const char *path) {
     return bad;
 }
 
-static void perceive_sidebar(pt_lines *L) {
+static void perceive_sidebar(pt_lines *L, int covered) {
     char b[COLS + 1], line[400] = ""; int y;
     for (y = 0; y < ROWS - 1; y++) {
-        char *t = row_text(y, y ? 0 : 3, STAT_BAR_WIDTH, b); /* row 0 starts with your picture and a colon */
+        char *t = text_of(covered ? sidebar : screen, y, y ? 0 : 3, STAT_BAR_WIDTH, b); /* row 0 starts with your picture and a colon */
         if (!*t) break;
         if (*line) strcat(line, "; ");
         /* the label can carry the last change, as in "Health (-26%)" */
@@ -396,7 +468,7 @@ static void card(pt_w *w) {
     int x, y, d; char row[DCOLS + 1];
     pt_w_begin_object(w);
     pt_w_kint(w, "x", player.loc.x); pt_w_kint(w, "y", player.loc.y); pt_w_kint(w, "hp", player.currentHP); pt_w_kint(w, "max_hp", player.info.maxHP);
-    pt_w_kint(w, "depth", rogue.depthLevel); pt_w_kbool(w, "asking", has_more() || has_box());
+    pt_w_kint(w, "depth", rogue.depthLevel); pt_w_kbool(w, "asking", asks());
     pt_w_key(w, "open"); pt_w_begin_object(w); for (d = 0; d < 8; d++) pt_w_kbool(w, BUTTONS[d], can_step(d)); pt_w_end_object(w);
     /* ' ' unknown, '#' solid and blocks diagonals, 'o' solid, 'x' dangerous, '.' walkable */
     pt_w_key(w, "known"); pt_w_begin_array(w);
@@ -418,20 +490,32 @@ static void card(pt_w *w) {
     pt_w_end_object(w);
 }
 
+static void cursor_line(pt_lines *L, const char *before, const char *after) {
+    int x = rogue.cursorLoc.x, y = rogue.cursorLoc.y; char at[64]; creature *m = seen_monster(x, y); int k = known(x, y) ? item_kind(item_at(x, y)) : -1;
+    if (x == player.loc.x && y == player.loc.y) pt_line(L, PT_DERIVED, "the game's cursor", "%s yourself. %s", before, after);
+    else pt_line(L, PT_DERIVED, "the game's cursor", "%s %s, %s of you, at column %d row %d. %s", before,
+                 m ? monster_name(m) : k >= 0 ? ITEMS[k].name : known(x, y) ? tile_at(x, y)->description : "a square you have not seen", offset(x, y, at), x, y, after);
+}
+
 static int on_perceive(void *gp, const pt_val *req, pt_w *w) {
     Game *g = (Game *)gp; pt_lines L; const char *mode = pt_as_str(pt_get(req, "mode")), *png = pt_as_str(pt_get(req, "render"));
-    int assisted = mode && !strcmp(mode, "assisted"), y, x, d, n; char b[COLS + 1], at[64];
+    int assisted = mode && !strcmp(mode, "assisted"), y, x, d, n, left; char b[COLS + 1], row[3 * COLS + 1], at[64];
     if (!started) return pt_error(w, PT_BAD_REQUEST, "reset first");
     if (png && render(png)) return pt_error(w, PT_INTERNAL, "cannot write %s", png); /* asked for by render.py only */
     pt_lines_init(&L);
     pt_line(&L, PT_GAME, NULL, "Depth %d.", rogue.depthLevel);
-    perceive_sidebar(&L);
+    left = asks() ? box_left() : MAPX; /* a box beside the cursor never covers the sidebar */
+    perceive_sidebar(&L, left < MAPX);
     for (y = 0; y < MESSAGE_LINES; y++) { char *t = row_text(y, MAPX, COLS, b); if (*t) pt_line(&L, PT_GAME, NULL, "Message: %s", t); }
-    for (y = MESSAGE_LINES; y < MESSAGE_LINES + DROWS; y++) if (box_text(y)) pt_line(&L, PT_GAME, NULL, "On screen, over the map: %s", row_text(y, MAPX, COLS, b));
+    for (y = MESSAGE_LINES; y < MESSAGE_LINES + DROWS; y++) if (box_text(y)) pt_line(&L, PT_GAME, NULL, "On screen, over the map: %s", box_row(y, left, row));
     { char *t = row_text(ROWS - 2, MAPX, COLS, b); if (*t) pt_line(&L, PT_GAME, NULL, "Below the map: %s", t); }
     if (over) pt_line(&L, PT_DERIVED, "the game is waiting on its death screen", "The game is over.");
     else if (has_more()) pt_line(&L, PT_DERIVED, "--MORE-- is on the screen", "The game waits for you: press yes to go on.");
-    else if (has_box()) pt_line(&L, PT_DERIVED, "a text box is on the screen", "The game waits for an answer: yes or no.");
+    else if (typing && !has_box()) pt_line(&L, PT_DERIVED, "the game takes typed text", "The game waits for typing: letter buttons, then yes, or no to stop.");
+    else if (aiming()) cursor_line(&L, "Aiming: the cursor is on", "The direction buttons and next_target move it, yes confirms, no cancels.");
+    else if (has_cursor() && rogue.cursorMode) cursor_line(&L, "Looking around: the cursor is on", "The direction buttons and next_target move it, yes walks there, no puts it away.");
+    else if (asks()) pt_line(&L, PT_DERIVED, "a text box is on the screen", "The game waits for an answer: yes, no, or the letter button of a choice it shows.");
+    else if (has_cursor()) cursor_line(&L, "A route is marked to", "The same key again goes there (explore: explores on the way), no clears it. No time has passed yet.");
     for (n = 0, y = 0; y < DROWS; y++) for (x = 0; x < DCOLS; x++) {
         creature *m = seen_monster(x, y);
         if (!m) continue;
@@ -512,26 +596,22 @@ static int on_dump(void *gp, pt_dump *d, int64_t *tick) {
  * OUT: one line per tick with the key, and the state hash whenever the game waits. KEYS plays these letters instead (tests). */
 static Game live_game;
 static const char *live_script;
+/* the letters the game itself uses, by context */
 static int live_button(signed long c) {
-    static const char LETTERS[] = "kjhlybunzs"; /* the game's own letters, in the order of BUTTONS */
-    const char *p; int b;
-    if (has_more() || has_box()) return c == ESCAPE_KEY || c == 'n' ? B_NO : c == ' ' || c == RETURN_KEY || c == '\r' || c == 'y' ? B_YES : -1;
-    for (b = 0; b < 8; b++) if (c == KEYS[b]) return b;
-    if (c == NUMPAD_8) return B_UP; if (c == NUMPAD_2) return B_DOWN; if (c == NUMPAD_4) return B_LEFT; if (c == NUMPAD_6) return B_RIGHT;
-    return c > 0 && c < 128 && (p = strchr(LETTERS, (int)c)) ? (int)(p - LETTERS) : -1;
-}
-/* Z, as in the game: rest until healthy (100 turns if already healthy), and stop when an enemy is in view or it hurts.
- * Each turn is its own rest key, so the run looks like a model's "hold rest 100". */
-static int live_resting, live_hp;
-static int enemy_in_view(void) {
-    for (creatureIterator c = iterateCreatures(monsters); hasNextCreature(c);) { creature *m = nextCreature(&c); if (canSeeMonster(m) && monstersAreEnemies(m, &player)) return 1; }
-    return 0;
-}
-static int live_rest(void) {
-    int hp = player.currentHP, healed = live_hp < player.info.maxHP && hp >= player.info.maxHP;
-    if (live_resting && (over || healed || hp < live_hp || has_more() || has_box() || enemy_in_view())) live_resting = 0;
-    live_hp = hp;
-    return live_resting && live_resting--;
+    int b;
+    if (has_more()) return c == ESCAPE_KEY || c == 'n' ? B_NO : c == ' ' || c == RETURN_KEY || c == '\r' || c == 'y' ? B_YES : -1;
+    if (c == '\r') c = RETURN_KEY;
+    if (c == ' ') c = ESCAPE_KEY; /* the game takes the space bar as "no, close this" */
+    if (asks() || typing) {
+        if (c >= 'a' && c <= 'z') return B_LETTER + (int)c - 'a';
+        for (b = B_YES; b < B_LETTER; b++) if (c == KEYS[b] && (b == B_YES || b == B_NO || b >= B_PAGE_UP)) return b;
+        return -1;
+    }
+    if (c == RETURN_KEY) return has_cursor() ? B_YES : B_LOOK;
+    { static const signed long also[] = {UP_KEY, DOWN_KEY, LEFT_KEY, RIGHT_KEY, UPLEFT_KEY, DOWNLEFT_KEY, UPRIGHT_KEY, DOWNRIGHT_KEY, NUMPAD_8, NUMPAD_2, NUMPAD_4, NUMPAD_6};
+      for (b = 0; b < 12; b++) if (c == also[b]) return b % 8; }
+    for (b = 0; b < B_LETTER; b++) if (c == KEYS[b]) return b;
+    return -1;
 }
 static signed long live_key(void) {
     pt_dump d = {0}; char hash[17]; int64_t t; int b; signed long key;
@@ -540,13 +620,11 @@ static signed long live_key(void) {
     fprintf(live, "{\"tick\":%lld,\"hash\":\"%s\"}\n", (long long)t, hash); fflush(live);
     for (;;) {
         rogueEvent e = {0};
-        if (live_rest()) { e.eventType = KEYSTROKE; e.param1 = REST_KEY; }
-        else if (live_script) { if (!*live_script) exit(0); e.eventType = KEYSTROKE; e.param1 = *live_script++; }
-        else sdlConsole.nextKeyOrMouseEvent(&e, false, false); /* closing the window ends the process in here */
+        if (live_script) { if (!*live_script) exit(0); e.eventType = KEYSTROKE; e.param1 = *live_script++; }
+        else sdlConsole.nextKeyOrMouseEvent(&e, typing, false); /* closing the window ends the process in here */
         if (e.eventType != KEYSTROKE) continue;
         if (over) exit(0); /* dead: any key closes the window */
-        if (e.param1 == AUTO_REST_KEY && !live_resting) { live_resting = 100; live_hp = player.currentHP; continue; }
-        if ((b = live_button(e.param1)) < 0 || !(key = key_for(1u << b))) continue;
+        if ((b = live_button(e.param1)) < 0 || !(key = press(b))) continue;
         live_game.tick++;
         fprintf(live, "{\"button\":\"%s\"}\n", BUTTONS[b]); fflush(live);
         return key;
