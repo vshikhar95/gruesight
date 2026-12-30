@@ -16,7 +16,9 @@ changes; it keeps them in history.jsonl beside the input file, and drops the old
 """
 import json
 import os
+import random
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -27,6 +29,7 @@ DEFAULT_URL = "http://127.0.0.1:11434/v1/systemone"
 OPENROUTER_URL = "https://openrouter.ai/api/alpha/decisions"
 NVIDIA_URL = "https://integrate.api.nvidia.com/v1/decisions"
 HISTORY_CHARS = 200_000  # with the observation this stays under the 131,072 tokens NVIDIA's endpoint takes
+BUSY, RETRY_WAITS = (429, 502, 503), (2, 4, 8, 16, 30, 30, 30)  # a refused request would cost the game a key, so wait and send it again
 INSTRUCTIONS = "Which action should the player take next to make progress toward the goal?"
 
 
@@ -113,15 +116,19 @@ def post(url, body, key, timeout):
     if key:
         h["Authorization"] = "Bearer " + key
     req = urllib.request.Request(url, json.dumps(body).encode(), h)
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            return json.load(r)
-    except urllib.error.HTTPError as e:  # error bodies carry {"error":..} or {"detail":..}; headers are never echoed
+    for wait in (*RETRY_WAITS, None):
         try:
-            data = json.load(e)
-        except Exception:
-            data = {}
-        raise RuntimeError(f"HTTP {e.code}: {error_text(data) or e.reason}") from None
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return json.load(r)
+        except urllib.error.HTTPError as e:  # error bodies carry {"error":..} or {"detail":..}; headers are never echoed
+            if e.code in BUSY and wait is not None:
+                time.sleep(wait * random.uniform(0.5, 1))
+                continue
+            try:
+                data = json.load(e)
+            except Exception:
+                data = {}
+            raise RuntimeError(f"HTTP {e.code}: {error_text(data) or e.reason}") from None
 
 
 def to_nvidia(body):
@@ -288,6 +295,8 @@ def _self_test():
 
     seen = []
     replies = {}
+    busy = [(429, {}), (502, {})]
+    global RETRY_WAITS
 
     class H(http.server.BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -296,7 +305,7 @@ def _self_test():
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             seen.append((self.headers.get("Authorization"), body))
-            code, rep = replies[body["model"]]
+            code, rep = busy.pop() if body["model"] == "busy" and busy else replies[body["model"]]
             b = json.dumps(rep).encode()
             self.send_response(code)
             self.send_header("Content-Length", str(len(b)))
@@ -332,6 +341,15 @@ def _self_test():
     assert r["confidence"] == .3257 and r["probabilities"] == laya["probabilities"], r
     r = decide(dict(inp, actions=["none", "keep", "attack"]), "laya", url, None, 5)  # restricted to the allowed actions
     assert set(r["probabilities"]) == {"none", "attack"} and abs(sum(r["probabilities"].values()) - 1) < 1e-9, r
+    replies["busy"], n, waits, RETRY_WAITS = replies["ok"], len(seen), RETRY_WAITS, (0, 0)
+    assert decide(inp, "busy", url, None, 5) == d and len(seen) == n + 3  # refused twice, then answered
+    busy.extend([(429, {})] * 3)
+    try:
+        decide(inp, "busy", url, None, 5)
+        raise AssertionError("busy")
+    except RuntimeError as e:
+        assert "HTTP 429" in str(e) and not busy, e
+    RETRY_WAITS = waits
     ab = dict(inp, actions=["a", "b"])
     assert decide(ab, "nop", url, None, 5)["confidence"] == .4 and decide(ab, "onlyc", url, None, 5)["confidence"] == .1
     assert decide(ab, "miss", url, None, 5)["confidence"] == .4 and decide(ab, "sum", url, None, 5)["confidence"] == .5
