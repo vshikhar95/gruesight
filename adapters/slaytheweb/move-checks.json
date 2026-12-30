@@ -1,0 +1,5 @@
+{"checks": [
+ {"name": "first_fight", "seed": 3, "steps": ["hold path1 1", "hold card1 1", "hold card2 1", "hold card3 1", "hold end_turn 1"], "tick": 5, "hash": "0d5433d5205e4bb5d74c99974a6aa5a3ddb4257ac41f6f3c4613be06d7e96acc"},
+ {"name": "two_turns", "seed": 10, "steps": ["hold path1 1", "hold card1 1", "hold card2 1", "hold end_turn 2", "hold card1 1"], "tick": 6, "hash": "58810d65946d4ee2c90cc0a3c3b653f84f0092e40cca1efad257358e5cd5ca30"},
+ {"name": "cancel_and_empty_press", "seed": 7, "steps": ["hold path2 1", "hold pick40 3", "hold card5 1", "hold cancel 1", "hold end_turn 3"], "tick": 9, "hash": "4d32df01c2800b8a81af6489533c13c3859b4917c038ee5d9b9a058959f464b1"}
+]}
