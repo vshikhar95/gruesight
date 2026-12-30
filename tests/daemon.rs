@@ -346,7 +346,7 @@ fn protocol_replies_have_the_documented_shapes() {
     assert_eq!(raw(&s, json!({"op": "look", "read": "look foo"})).unwrap()["err"], "usage");
     let r = raw(&s, json!({"op": "close", "reason": "step_budget"})).unwrap();
     assert_eq!(r["err"], "usage");
-    assert!(said(&r).contains("`close` ends a run for quit, closed_by_harness or turn_cap, not "), "OP_CLOSE_REASON: {r}");
+    assert!(said(&r).contains("`close` ends a run for quit, closed_by_harness, turn_cap or player_stuck, not "), "OP_CLOSE_REASON: {r}");
     let r = raw(&s, json!({"op": "bogus"})).unwrap();
     assert_eq!(r["err"], "usage");
     assert!(said(&r).contains("error: bad request: "), "OP_BAD_REQUEST: {r}");
