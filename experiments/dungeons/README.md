@@ -2,7 +2,7 @@
 
 Several models and a person play the same dungeons with the same goal and the same limit. The game says who got there. The runs then go to a playtest review.
 
-**Status, 2026-12-30:** the rules below were fixed after practice on dungeons 500 to 511 and before the first scored game. Every scored game runs on the same build of the game, tree `5123d954` (`adapters/brogue/adapter.toml`).
+**Status, 2026-12-30:** the rules below were fixed after practice on dungeons 500 to 511 and before the first scored game. Every scored game ran on the same build of the game, tree `5123d954`. The tree in `adapters/brogue/adapter.toml` is newer: it only adds the capital R (relabel) key to the person's window.
 
 ## Rules
 

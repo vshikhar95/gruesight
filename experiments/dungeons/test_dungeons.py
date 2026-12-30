@@ -63,5 +63,21 @@ def test_a_paid_model_needs_a_money_limit(tmp_path):
         d.run_all(a)
 
 
+def test_a_plan_players_price_is_in_the_table(tmp_path, capsys):
+    row = {"player": "haiku", "seed": 1, "end": "died", "reached": False, "keys": 9, "level": 1, "plan_usd": 1.25}
+    (tmp_path / "games.jsonl").write_text(json.dumps(row) + "\n")
+    d.score(tmp_path)
+    assert "| $1.25 (plan) |" in capsys.readouterr().out
+
+
+def test_money_spent_on_a_broken_game_counts_after_a_restart(tmp_path, monkeypatch):
+    played = []
+    monkeypatch.setattr(d, "play", lambda a, seed: (played.append(seed), (None, 0.4))[1])
+    a = argparse.Namespace(player="builtin", provider="openrouter", model="x/y", name=None, policy=None, max_usd=1.0, max_game_usd=0.5, game=tmp_path, out=tmp_path, workers=1, seeds=[1])
+    for _ in range(3):
+        d.run_all(a)
+    assert played == [1, 1]  # 0.4 + 0.4 spent; a third try could pass the limit of 1.0
+
+
 def test_seeds():
     assert d.seeds("500,502-504") == [500, 502, 503, 504]

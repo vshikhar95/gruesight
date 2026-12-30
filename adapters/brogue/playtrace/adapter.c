@@ -604,7 +604,7 @@ static int live_button(signed long c) {
     if (c == ' ') c = ESCAPE_KEY; /* the game takes the space bar as "no, close this" */
     if (asks() || typing) {
         if (c >= 'a' && c <= 'z') return B_LETTER + (int)c - 'a';
-        for (b = B_YES; b < B_LETTER; b++) if (c == KEYS[b] && (b == B_YES || b == B_NO || b >= B_PAGE_UP)) return b;
+        for (b = B_YES; b < B_LETTER; b++) if (c == KEYS[b] && (b == B_YES || b == B_NO || b >= B_PAGE_UP || b == B_RELABEL)) return b;
         return -1;
     }
     if (c == RETURN_KEY) return has_cursor() ? B_YES : B_LOOK;

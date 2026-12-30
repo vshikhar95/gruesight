@@ -181,6 +181,8 @@ def run_all(a):
     path, lock, running, lost = a.out / "games.jsonl", threading.Lock(), [0], [0.0]
     mine = lambda: [r for r in c.read(path) if r["player"] == a.name]
     done = {r["seed"] for r in mine()}
+    broken = a.out / "lost.jsonl"  # money spent on games that broke: it counts against --max-usd in a later run too
+    lost[0] = sum(r["cost_usd"] for r in c.read(broken) if r["player"] == a.name)
 
     def one(seed):
         with lock:  # what is spent, plus the most the games now running can add, stays under the limit
@@ -198,6 +200,9 @@ def run_all(a):
                 lost[0] += wasted
                 if row:
                     f.write(json.dumps(row) + "\n")
+                elif wasted:
+                    with broken.open("a") as b:
+                        b.write(json.dumps({"player": a.name, "seed": seed, "cost_usd": wasted}) + "\n")
         if row:
             print({k: row[k] for k in ("player", "seed", "end", "keys", "seconds")}, flush=True)
 
@@ -232,7 +237,7 @@ def score(out):
         rs = [r for r in rows if fair(r)]
         n = collections.Counter(r["end"] for r in rs)
         tokens = f"{mean([r['input_tokens'] for r in rs])} / {mean([r['output_tokens'] for r in rs])}" if rs and all("input_tokens" in r for r in rs) else "-"
-        cost = f"${sum(r.get('cost_usd', 0) for r in rs):.2f}" + (" (plan)" if any("plan_usd" in r for r in rs) else "")
+        cost = f"${sum(r.get('cost_usd', 0) + r.get('plan_usd', 0) for r in rs):.2f}" + (" (plan)" if any("plan_usd" in r for r in rs) else "")  # a plan player's is what the tokens would have cost
         print(f"| {name} | {len(rs)} | {n['reached']} | {n['died']} | {n['out of keys']} | {n['gave up']} | {sum(r['level'] for r in rs) / len(rs) if rs else 0:.1f} | {mean([r['keys'] for r in rs if r['reached']])} | {mean([r['requests'] for r in rs if 'requests' in r])} | {tokens} | {cost} |")
     seeds = sorted({r["seed"] for rows in by.values() for r in rows})
     print("\n| Dungeon | " + " | ".join(by) + " |\n|---|" + "---|" * len(by))
