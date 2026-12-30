@@ -146,7 +146,7 @@ assert env["PLAYTRACE_BIN"] == ed + "/bin/playtrace" and env["PLAYTRACE_ROLE"] =
 assert os.path.basename(env["PLAYTRACE_RUN"]).endswith("-st1-ref-001") and env["PLAYTRACE_NOTEBOOK"] == ed + "/notebooks/ref-c1.jsonl" and env["PLAYTRACE_MEMORY_WRITE"] == "free"
 assert open(T + "/launch.1.turns").read().strip() == "18" and open(T + "/launch.1.flags").read() == "--output-format json\n"
 log = [json.loads(l) for l in open(T + "/calls.1.log")]
-assert [c["tool"] for c in log] == ["look", "note"] + ["step"] * 6, [c["tool"] for c in log]
+assert [c["tool"] for c in log] == ["look", "save_note"] + ["step"] * 6, [c["tool"] for c in log]
 env3 = dict(l.split("=", 1) for l in open(T + "/launch.3.env").read().splitlines())   # a reader (read preset): no note tool, no memory write
 assert env3["PLAYTRACE_MEMORY_WRITE"] == "off" and [c["tool"] for c in map(json.loads, open(T + "/calls.3.log"))] == ["look"] + ["step"] * 6
 EOF
@@ -283,8 +283,8 @@ e1 = dict(l.split("=", 1) for l in rd(1, "env").splitlines()); e2 = dict(l.split
 assert e1["PLAYTRACE_ROLE"] == "player" and "PLAYTRACE_NOTE_SOURCE" not in e1 and e1["PLAYTRACE_MEMORY_WRITE"] == "off"
 assert e2["PLAYTRACE_MODEL"] == "haiku", "a resume gets the declaration's model"
 assert e2["PLAYTRACE_ROLE"] == "reflect" and e2["PLAYTRACE_NOTE_SOURCE"] == "reflection" and e2["PLAYTRACE_NOTEBOOK"] == ed + "/notebooks/ref-c1.jsonl" and e2["PLAYTRACE_BIN"] == e1["PLAYTRACE_BIN"]
-assert rd(1, "flags") == rd(2, "flags") == "--output-format json\n" and rd(2, "turns").strip() == "6" and rd(2, "prompt") == open(here + "/players/claude/reflect-a.txt").read()
-assert [json.loads(l)["tool"] for l in open(T + "/calls.2.log")] == ["notes", "note"]
+assert rd(1, "flags") == rd(2, "flags") == "--output-format json\n" and rd(2, "turns").strip() == "6" and rd(2, "prompt") == open(here + "/note-methods/reflection.txt").read()
+assert [json.loads(l)["tool"] for l in open(T + "/calls.2.log")] == ["list_notes", "save_note"]
 EOF
 # the arm's settings and its manifest must agree, before anything is spent: reflect-self settings with no method, and a method with settings that write no notes after the run
 ctl; ARM2= POSTGUARD=$GUARD5 mknote nm2; relay; RC=$?
@@ -347,9 +347,9 @@ launch() { env PATH="$FB:$PATH" PLAYTRACE_BIN="$RB" PLAYTRACE_RUN="$R" PLAYTRACE
 tools_of() { launch "$@" | sed 's/.*--tools \([^ ]*\) .*/\1/'; }
 P=mcp__playtrace__
 [ "$(tools_of PLAYTRACE_ROLE=player)" = "${P}step,${P}look,${P}help" ] || fail "player without a notebook: $(tools_of PLAYTRACE_ROLE=player)"
-[ "$(tools_of PLAYTRACE_ROLE=player PLAYTRACE_NOTEBOOK=/x PLAYTRACE_MEMORY_WRITE=off)" = "${P}step,${P}look,${P}help,${P}notes" ] || fail "player, notes read only"
-[ "$(tools_of PLAYTRACE_ROLE=player PLAYTRACE_NOTEBOOK=/x PLAYTRACE_MEMORY_WRITE=free)" = "${P}step,${P}look,${P}help,${P}notes,${P}note,${P}replace_note,${P}withdraw_note" ] || fail "player with notes"
-[ "$(tools_of PLAYTRACE_ROLE=reflect PLAYTRACE_NOTEBOOK=/x)" = "${P}notes,${P}note" ] || fail "reflect role"
+[ "$(tools_of PLAYTRACE_ROLE=player PLAYTRACE_NOTEBOOK=/x PLAYTRACE_MEMORY_WRITE=off)" = "${P}step,${P}look,${P}help,${P}list_notes" ] || fail "player, notes read only"
+[ "$(tools_of PLAYTRACE_ROLE=player PLAYTRACE_NOTEBOOK=/x PLAYTRACE_MEMORY_WRITE=free)" = "${P}step,${P}look,${P}help,${P}list_notes,${P}save_note,${P}replace_note" ] || fail "player with notes"
+[ "$(tools_of PLAYTRACE_ROLE=reflect PLAYTRACE_NOTEBOOK=/x)" = "${P}list_notes,${P}save_note,${P}replace_note" ] || fail "reflect role"
 launch PLAYTRACE_ROLE=player | grep -q -e '--max-turns 18 ' || fail "max turns"
 launch PLAYTRACE_ROLE=player | grep -q -e '--model haiku ' || fail "the player's argv carries --model <guards.model>"
 [ "$(cat "$T/claude.timeout")" = "$("$RB" mcp-timeouts "$R")" ] || fail "the tool timeout is the binary's"
@@ -727,7 +727,7 @@ fi
 # scripted model server. The budget closes the run, every step's turn is stored under its own call, the replay matches, and the row says who played.
 if want 17; then
 if [ -x "$HERE/.venv-langchain/bin/python" ]; then
-printf '%s' '[{"text": "I look first.", "calls": [["look", {}]]}, {"calls": [["step", {"action": "hold right 4"}]]}, {"when": "Play is over", "text": "I ran into it.", "calls": [["note", {"text": "jump before the edge"}]]}, {"when": "noted", "text": "Done."}]' > "$T/model.json"
+printf '%s' '[{"text": "I look first.", "calls": [["look", {}]]}, {"calls": [["step", {"action": "hold right 4"}]]}, {"when": "Play is over", "text": "I ran into it.", "calls": [["save_note", {"text": "jump before the edge"}]]}, {"when": "noted", "text": "Done."}]' > "$T/model.json"
 "$PY" -I "$HERE/players/langchain/fake_model.py" "$T/model.json" "$T/model.log" > "$T/model.port" & MODELPID=$!
 for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$T/model.port" ] && break; sleep 0.5; done
 lcplayer() { "$PY" -I -c 'import sys;p=sys.argv[1];t=open(p).read();open(p,"w").write(t.replace("[guards]", sys.argv[2]+"[guards]", 1))' "$ST/experiment.toml" \
@@ -767,7 +767,7 @@ fi
 
 # 18) reflection with the built-in tool loop for real, not the stub: each writer's own session is continued after its run and saves a note, which the reader starts with
 if want 18; then
-printf '%s' '[{"text": "I look first.", "calls": [["look", {}]]}, {"calls": [["step", {"action": "hold right 4"}]]}, {"when": "Play is over", "text": "I ran into it.", "calls": [["note", {"text": "jump before the edge"}]]}, {"when": "noted", "text": "Done."}]' > "$T/model18.json"
+printf '%s' '[{"text": "I look first.", "calls": [["look", {}]]}, {"calls": [["step", {"action": "hold right 4"}]]}, {"when": "Play is over", "text": "I ran into it.", "calls": [["save_note", {"text": "jump before the edge"}]]}, {"when": "noted", "text": "Done."}]' > "$T/model18.json"
 "$PY" -I "$HERE/players/langchain/fake_model.py" "$T/model18.json" "$T/model18.log" > "$T/model18.port" & MODELPID=$!
 for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$T/model18.port" ] && break; sleep 0.5; done
 ctl; POSTGUARD=$GUARD5 mknote tr

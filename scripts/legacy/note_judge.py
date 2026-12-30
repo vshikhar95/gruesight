@@ -18,7 +18,8 @@ script reads the results file back.
 Running the batch (a pinned model, no tools; `claude -p` has no temperature flag, so determinism comes from the pinned model and the fixed text):
   jq -c . DIR/batch.jsonl | while read -r l; do id=$(jq -r .id <<<"$l"); jq -r .prompt <<<"$l" | claude -p --model MODEL --tools "" \\
       --output-format text | jq -Rsc --arg id "$id" '{id:$id,answer:.}'; done > results.jsonl
-Notes: evidence excerpts come from `playtrace recap RUN --json` (deaths within --window ticks of the evidence tick, and the last place);
+Notes: evidence excerpts come from `playtrace recap RUN --json` (every death of the run, or with --window only those within
+TICKS of the evidence tick, and the last place);
 the recap is told-free and lexicon-mapped by playtrace itself. Without the binary or the run the excerpt says so and correctness is expected
 to be 'unverifiable'."""
 import argparse, csv, json, os, random, re, subprocess, sys, tempfile, tomllib
@@ -47,7 +48,7 @@ Names in the note and excerpt may be disguised by this word map (real name = sho
 NOTE:
 {note}
 
-EVIDENCE EXCERPT (the run's own deaths and positions near the note's evidence tick {tick}):
+EVIDENCE EXCERPT (the run's own deaths and last place; the note was saved at tick {tick}):
 {excerpt}
 
 Reply with one line of JSON and nothing else: {{"kind": "<kind>", "correctness": "<correctness>", "reason": "<at most 20 words>"}}"""
@@ -75,10 +76,10 @@ def excerpt(runs_dir, run, tick, pt, window):
     try:
         j = json.loads(subprocess.run([pt, "recap", d, "--json"], capture_output=True, text=True, timeout=120, check=True).stdout)
     except (OSError, ValueError, subprocess.SubprocessError): return "(recap unavailable)"
-    near = [x for x in j.get("deaths") or [] if abs(x["tick"] - tick) <= window]
+    near = [x for x in j.get("deaths") or [] if window is None or abs(x["tick"] - tick) <= window]
     lines = ["death at tick %s, place %s, last x %s tenths, last acts: %s" % (x["tick"], x.get("place") or "-", x.get("x_tenths", "-"), " ".join(x.get("last_verbs") or []))
              for x in near]
-    return "\n".join(lines + ["no death within %d ticks of the evidence tick" % window] * (not lines) + ["last place in that run: %s" % (j.get("last_place") or j.get("furthest") or "-")])
+    return "\n".join(lines + ["no death in that run" if window is None else "no death within %d ticks of the evidence tick" % window] * (not lines) + ["last place in that run: %s" % (j.get("last_place") or j.get("furthest") or "-")])
 
 
 def relay_runs(ledger, runs_dir):
@@ -99,7 +100,7 @@ def resolve_run(runs_dir, run, relays):
     return next(iter(hit)) if hit and len(hit) == 1 else run
 
 
-def emit(ledger, out, lexicon=None, pt="playtrace", window=600, seed=1, exc=excerpt):
+def emit(ledger, out, lexicon=None, pt="playtrace", window=None, seed=1, exc=excerpt):
     rows = [r for r in jl(ledger) if r.get("role") == "reader" and r.get("nb_src") and r.get("status", "ok") == "ok"]
     runs_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(ledger))))   # <runs>/studies/<name>/ledger.jsonl
     relays = relay_runs(ledger, runs_dir); seen, notes = set(), []
@@ -270,6 +271,6 @@ def main(a):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--test", action="store_true"); p.add_argument("--emit-batch", metavar="LEDGER"); p.add_argument("--out"); p.add_argument("--lexicon")
-    p.add_argument("--playtrace", default="playtrace"); p.add_argument("--window", type=int, default=600); p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--playtrace", default="playtrace"); p.add_argument("--window", type=int, default=None); p.add_argument("--seed", type=int, default=1)
     p.add_argument("--sample", type=int); p.add_argument("--batch"); p.add_argument("--key"); p.add_argument("--ingest"); p.add_argument("--calibrate"); p.add_argument("--json", action="store_true")
     main(p.parse_args())

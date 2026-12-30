@@ -72,7 +72,7 @@ fn player2_is_the_tool_wording_and_each_id_has_one_text() {
     assert_eq!(sys(&[], "api"), mcp);
     assert!(!mcp.contains("notebook") && !mcp.contains("already in progress"));
     let rw = sys(&["--notebook-read", "--notebook-write", "--continuing"], "mcp");
-    assert!(rw.contains("next action.\nThe run is already in progress; it continues from wherever the previous session stopped.\nA notebook for this game persists across runs; read it with notes, or add to it with note.\nWhen done"), "{rw}");
+    assert!(rw.contains("next action.\nThe run is already in progress; it continues from wherever the previous session stopped.\nA notebook for this game persists across runs; read it with list_notes, or add to it with save_note.\nWhen done"), "{rw}");
     // the step count is named only when the run shows its budget: render the prompt for each of the three settings
     let user = |shown: &[&str]| String::from_utf8(prompt(&[&["--transport", "mcp", "--acts", "30", "--part", "user"], shown].concat())).unwrap();
     assert_eq!(user(&[]), "Play as far as you can.", "no setting is hidden");

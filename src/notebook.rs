@@ -58,6 +58,7 @@ pub struct Writer {
     pub facts: Vec<String>,
 }
 
+/// A checkable value on a note. No longer written; notes made before 2026-12-30 may carry one, and it is still read and checked.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Claim {
     pub key: String,
@@ -75,6 +76,7 @@ pub struct Entry {
     pub writer: Writer,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub replaces: Option<String>,
+    /// Withdraws the entry it names. No longer written, still honoured.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub retracted: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -110,11 +112,10 @@ pub fn sha_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// First 8 hex chars of sha256(fact | claim | evidence).
-fn content_id(fact: &str, claim: &Option<Claim>, evidence: &[Evidence]) -> String {
-    let claim = claim.as_ref().map(|c| serde_json::to_string(c).unwrap_or_default()).unwrap_or_default();
+/// First 8 hex chars of sha256(fact || evidence). The empty middle part held a claim, which a note can no longer carry.
+fn content_id(fact: &str, evidence: &[Evidence]) -> String {
     let evidence = serde_json::to_string(evidence).unwrap_or_default();
-    sha_hex(format!("{fact}|{claim}|{evidence}").as_bytes())[..8].to_string()
+    sha_hex(format!("{fact}||{evidence}").as_bytes())[..8].to_string()
 }
 
 /// The notebook file of a game (or the arm namespace given by `--notebook`).
@@ -400,13 +401,12 @@ fn has_email(s: &str) -> bool {
 }
 
 /// Build the entry the tool writes for a plain-text note on the run in `dir`.
-/// `at`: the evidence tick (default: the run's tick). `source` and `model` come from the run's settings, never
+/// `source` and `model` come from the run's settings, never
 /// from the caller: a run without the new header fields writes neither. `limit` is the run's `note_limit` in Unicode scalar values.
 /// `source` is a harness-set stamp (`--source`, `PLAYTRACE_NOTE_SOURCE`) that replaces the one derived from `memory.write`.
-#[allow(clippy::too_many_arguments)]
-pub fn build_entry(dir: &Path, fact: &str, by: &str, replaces: Option<&str>, retract: bool, claim: Option<&str>, at: Option<u64>, limit: u64, source_stamp: Option<&str>) -> Result<Entry> {
+pub fn build_entry(dir: &Path, fact: &str, by: &str, replaces: Option<&str>, limit: u64, source_stamp: Option<&str>) -> Result<Entry> {
     let o = Origin::of(dir)?;
-    if fact.trim().is_empty() && !retract {
+    if fact.trim().is_empty() {
         return Err(crate::outcome::coded("note_empty", t::NOTE_EMPTY));
     }
     let len = fact.trim().chars().count();
@@ -414,8 +414,7 @@ pub fn build_entry(dir: &Path, fact: &str, by: &str, replaces: Option<&str>, ret
         return Err(crate::outcome::coded("note_too_long", t::fill(t::NOTE_TOO_LONG, &[("len", &len.to_string()), ("limit", &limit.to_string())])));
     }
     check_text(fact.trim())?;
-    let claim = claim.map(parse_claim).transpose()?;
-    let tick = at.unwrap_or(o.tick);
+    let tick = o.tick;
     let evidence = vec![Evidence { run: o.run.clone(), tick, event_ids: event_ids(dir, tick)? }];
     let st = crate::settings::RunSettings::of(&o.header);
     let who = st.who.as_ref();
@@ -428,7 +427,7 @@ pub fn build_entry(dir: &Path, fact: &str, by: &str, replaces: Option<&str>, ret
     let source = source_stamp.or(source);
     let (level, room) = scene_keys(dir, &o.header, tick)?;
     let mut e = Entry {
-        id: content_id(fact, &claim, &evidence),
+        id: content_id(fact, &evidence),
         fact: fact.trim().to_string(),
         evidence,
         by: by.to_string(),
@@ -436,17 +435,17 @@ pub fn build_entry(dir: &Path, fact: &str, by: &str, replaces: Option<&str>, ret
         build: o.build(),
         writer: Writer { mode: o.header.mode, strict: o.header.strict, facts: crate::facts::Facts::of(&o.header).names() },
         replaces: replaces.map(String::from),
-        retracted: retract,
-        claim,
+        retracted: false,
+        claim: None,
         source: source.map(String::from),
         model,
         lexicon: st.lexicon.clone(),
         level,
         room,
     };
-    if retract || replaces.is_some() {
-        // the id covers the curation too, so retracting two entries by the same words stays two entries
-        e.id = sha_hex(format!("{}|{}|{retract}", e.id, replaces.unwrap_or("")).as_bytes())[..8].to_string();
+    if let Some(r) = replaces {
+        // the id covers what it replaces, so replacing two entries by the same words stays two entries
+        e.id = sha_hex(format!("{}|{r}|false", e.id).as_bytes())[..8].to_string();
     }
     Ok(e)
 }
@@ -460,16 +459,6 @@ fn scene_keys(dir: &Path, header: &Header, tick: u64) -> Result<(Option<i64>, Op
         let d = crate::recap::scene_data(s, &view);
         (d["level"].as_i64(), d["room"].as_i64())
     }))
-}
-
-fn parse_claim(s: &str) -> Result<Claim> {
-    let (key, value) = s.split_once('=').ok_or_else(|| crate::outcome::coded("bad_claim", t::fill(t::CLAIM_WANTS_PAIR, &[("got", &format!("{s:?}"))])))?;
-    if !experience::CLAIMS.iter().any(|(k, _)| k == &key) {
-        let keys: Vec<&str> = experience::CLAIMS.iter().map(|c| c.0).collect();
-        return Err(crate::outcome::coded("bad_claim", t::fill(t::CLAIM_UNKNOWN_KEY, &[("key", &format!("{key:?}")), ("keys", &keys.join(" "))])));
-    }
-    let tenths = experience::parse_tenths(value.trim_end_matches("tiles").trim()).ok_or_else(|| crate::outcome::coded("bad_claim", t::fill(t::CLAIM_BAD_VALUE, &[("value", &format!("{value:?}"))])))?;
-    Ok(Claim { key: key.to_string(), tenths })
 }
 
 // ---------------------------------------------------------------- reading
@@ -674,77 +663,31 @@ pub struct NoteArgs<'a> {
     pub run: &'a Path,
     pub text: &'a str,
     pub replaces: Option<&'a str>,
-    pub retract: bool,
-    pub claim: Option<&'a str>,
     pub by: &'a str,
     pub game: Option<&'a Path>,
     pub notebook: Option<&'a Path>,
-    pub at: Option<u64>,
     /// A harness-set source for the entry (`--source`, else `PLAYTRACE_NOTE_SOURCE`); `None` derives it from `memory.write`.
     pub source: Option<&'a str>,
-    /// The Nth death of the run as `recap` numbers them; the harness resolves it to its tick.
-    pub death: Option<usize>,
 }
-
 
 /// Whether `memory.write` makes this run's notes a closed-run activity.
 pub fn is_reflect(w: MemWrite) -> bool {
     matches!(w, MemWrite::ReflectSelf | MemWrite::ReflectWriter)
 }
 
-/// The write-mode rules (2.1, 4.1, 4.2) of a run with the new fields; a legacy run takes any note, and no `--at`.
+/// Notes are off unless the run's own settings turn them on (`memory.write`). A run without memory settings takes a note only into
+/// a notebook the caller names (`--notebook`), as the MCP connector does for such a run.
 fn check_write(o: &Origin, a: &NoteArgs) -> Result<()> {
     let st = crate::settings::RunSettings::of(&o.header);
+    let refuse = |m: PlayerText| Err(crate::outcome::coded("notes_off", m));
     if !st.fresh {
-        if a.at.is_some() {
-            bail!(t::NOTE_AT_ONLY_CLOSED);
-        }
-        if a.death.is_some() {
-            bail!(t::NOTE_DEATH_ONLY_CLOSED);
-        }
-        return Ok(());
+        return if a.notebook.is_some() { Ok(()) } else { refuse(t::NOTES_NOT_ON.text()) };
     }
     match st.write {
-        MemWrite::Off => bail!(t::NOTE_WRITE_OFF),
-        MemWrite::Free => {}
-        w => {
-            if !o.closed {
-                bail!("{}", t::fill(t::NOTE_AFTER_CLOSE, &[("mode", if w == MemWrite::ReflectSelf { "reflect-self" } else { "reflect-writer" })]));
-            }
-        }
+        MemWrite::Off => refuse(t::NOTE_WRITE_OFF.text()),
+        w if is_reflect(w) && !o.closed => bail!("{}", t::fill(t::NOTE_AFTER_CLOSE, &[("mode", if w == MemWrite::ReflectSelf { "reflect-self" } else { "reflect-writer" })])),
+        _ => Ok(()),
     }
-    if a.at.is_some() && a.death.is_some() {
-        bail!(t::NOTE_DEATH_AND_AT);
-    }
-    if let Some(at) = a.at {
-        if !(is_reflect(st.write) && o.closed) {
-            bail!(t::NOTE_AT_ONLY_CLOSED);
-        }
-        if a.retract {
-            bail!(t::NOTE_AT_RETRACT);
-        }
-        let fork_tick = o.header.parent.as_ref().map_or(0, |p| p.tick);
-        if at < fork_tick || at > o.tick {
-            bail!("{}", t::fill(t::NOTE_AT_OUTSIDE, &[("at", &at.to_string()), ("from", &fork_tick.to_string()), ("to", &o.tick.to_string())]));
-        }
-    }
-    if a.death.is_some() {
-        if !(is_reflect(st.write) && o.closed) {
-            bail!(t::NOTE_DEATH_ONLY_CLOSED);
-        }
-        if a.retract {
-            bail!(t::NOTE_DEATH_RETRACT);
-        }
-    }
-    Ok(())
-}
-
-/// The tick of death `n` (1-based, as `recap` numbers them) on this run: the run store's rule for a stored run.
-fn death_tick(dir: &Path, runs_dir: &Path, header: &Header, n: usize) -> Result<u64> {
-    let trace: Vec<TraceRecord> = crate::run::read_jsonl(&dir.join(crate::run::TRACE))?;
-    let events: Vec<&TraceEvent> = trace.iter().filter_map(|r| if let TraceRecord::Event(e) = r { Some(e) } else { None }).collect();
-    let deaths = crate::recap::death_ticks(dir, runs_dir, header, &events)?;
-    n.checked_sub(1).and_then(|i| deaths.get(i)).copied().ok_or_else(|| crate::outcome::coded("no_such_death", t::fill(t::NO_SUCH_DEATH, &[("n", &n.to_string()), ("have", &deaths.len().to_string())])))
 }
 
 /// A source id is a short slug: letters, digits, `-` and `_`, at most 64 characters.
@@ -755,21 +698,17 @@ pub fn valid_source(s: &str) -> Result<&str> {
     Ok(s)
 }
 
-/// `playtrace note <run> "text" ...`: append and echo the note as the reader will see it.
+/// `playtrace save-note "text"` and `replace-note ID "text"`: append and echo the note as the reader will see it.
 pub fn note(a: &NoteArgs) -> Result<()> {
     let game = Game::for_run_live(a.run, a.game)?;
     let path = path_for(&game, crate::settings::notebook_for(crate::settings::header_of(a.run).as_ref(), &game.runs_dir(), a.notebook)?.as_deref());
     let o = Origin::of(a.run)?;
     crate::lexicon::install_run(Some(&game.dir), a.run, Some(&path), &o.header)?;
     check_write(&o, a)?;
-    let at = match a.death {
-        Some(n) => Some(death_tick(a.run, &game.runs_dir(), &o.header, n)?),
-        None => a.at,
-    };
     let source = a.source.map(valid_source).transpose()?;
     // a run whose row the resolved database does not hold is read by its files' own rule (the default limit), as `recap` does
     let limit = crate::player_text::read_knobs_or_default(a.run, Some(&game.dir))?.note_limit;
-    let e = build_entry(a.run, a.text, a.by, a.replaces, a.retract, a.claim, at, limit, source)?;
+    let e = build_entry(a.run, a.text, a.by, a.replaces, limit, source)?;
     if let Some(r) = a.replaces {
         let (all, _) = read(&path);
         if !all.iter().any(|(x, _)| x.id == r) {
@@ -778,7 +717,7 @@ pub fn note(a: &NoteArgs) -> Result<()> {
     }
     let fresh = append_for(a.run, a.game, &path, &e)?;
     let reader = Reader::new(path.clone(), game.runs_dir(), &o.header);
-    let status = if a.retract { t::TAG_RETRACTED.text() } else { reader.status(&e).tag() };
+    let status = reader.status(&e).tag();
     let verb = if fresh { t::NOTED } else { t::ALREADY_NOTED };
     let echo = if tags_shown(Some(a.run), Some(&game.dir)) {
         t::fill(t::NOTE_ECHO, &[("verb", verb.as_str()), ("id", &e.id), ("tag", status.as_str()), ("fact", &e.fact)])
@@ -794,9 +733,13 @@ fn shown_path(p: &Path) -> String {
     if crate::settings::role().is_some() { "the notebook".into() } else { p.display().to_string() }
 }
 
-/// `playtrace notes <game> ...`: list the notebook; `--check` verifies claims.
-pub fn notes(game_dir: &Path, run: Option<&Path>, json: bool, all: bool, notebook: Option<&Path>, check: bool) -> Result<()> {
-    let game = Game::load(game_dir)?;
+/// `playtrace list-notes`: list the notebook; `--check` verifies the claims of older notes. The game is `game_dir`, else the run's.
+pub fn notes(game_dir: Option<&Path>, run: Option<&Path>, json: bool, all: bool, notebook: Option<&Path>, check: bool) -> Result<()> {
+    let game = match (run, game_dir) {
+        (_, Some(g)) => Game::load(g)?,
+        (Some(r), None) => Game::for_run_live(r, None)?,
+        (None, None) => bail!("no game: give --game or --run, or set PLAYTRACE_RUN"),
+    };
     let nb = crate::settings::notebook_for(run.and_then(crate::settings::header_of).as_ref(), &game.runs_dir(), notebook)?;
     let path = path_for(&game, nb.as_deref());
     let origin = run.map(Origin::of).transpose()?;
@@ -813,7 +756,7 @@ pub fn notes(game_dir: &Path, run: Option<&Path>, json: bool, all: bool, noteboo
     };
     let shown: Vec<&(Entry, String)> = if all { entries.iter().collect() } else { current(&entries) };
     let shown: Vec<&&(Entry, String)> = shown.iter().filter(|(e, _)| reader.allows(e)).collect();
-    let tags = tags_shown(run, Some(game_dir));
+    let tags = tags_shown(run, Some(&game.dir));
     if check && !tags {   // a player is not told its claims are checked, so it cannot ask for the check, and nothing printed here hints at one
         return Err(crate::outcome::coded("usage", t::NOTES_CHECK_NOT_TOLD));
     }
@@ -977,10 +920,7 @@ mod tests {
     }
 
     #[test]
-    fn claims_parse_and_the_provenance_filter_applies() {
-        assert_eq!(parse_claim("full_jump_rise=3.0").unwrap(), Claim { key: "full_jump_rise".into(), tenths: 30 });
-        assert_eq!(parse_claim("tap_rise=1.25 tiles").unwrap().tenths, 13);
-        assert!(parse_claim("max_safe_drop=3").is_err() && parse_claim("tap_rise").is_err() && parse_claim("tap_rise=x").is_err());
+    fn the_provenance_filter_applies() {
         let r = Reader { path: "x".into(), runs_dir: "y".into(), build: None, blind_like: true, shown: 5, filter: None, channels: None, same_lexicon: false, lexicon: None, tags: true };
         let (mut told, mut human) = (entry("a", "t"), entry("b", "h"));
         told.writer.facts.push("told".into());

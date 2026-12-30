@@ -221,8 +221,6 @@ fn game_page(ctx: &Ctx, out: &Path, game: &GameRef) -> Result<()> {
 
 // ---------------------------------------------------------------- note labeling (`--label`)
 
-/// The window around the evidence tick, the same as `scripts/legacy/note_judge.py`'s `--window`.
-const LABEL_WINDOW: u64 = 600;
 /// (id, definition): the kind choices and the definitions of `note_judge.py`'s PROMPT, word for word.
 const LABEL_KINDS: [(&str, &str); 4] = [
     ("general-mechanics", "a rule of how the game works that holds in any level (controls, hazards, timings, how objects behave)."),
@@ -360,8 +358,9 @@ fn resolve_run(runs_dir: &Path, run: &str, relays: &std::collections::HashMap<St
     }
 }
 
-/// The excerpt `note_judge.py` shows the judge: deaths within the window of the evidence tick, and the last place.
-fn label_excerpt(runs_dir: &Path, run: &str, tick: u64, game: Option<&Path>) -> String {
+/// The excerpt `note_judge.py` shows the judge: every death of the note's run and the last place. A note written after a run names no
+/// moment of it, so the grader sees them all and matches the note by its text.
+fn label_excerpt(runs_dir: &Path, run: &str, game: Option<&Path>) -> String {
     let valid = run.chars().next().is_some_and(|c| c.is_ascii_alphanumeric()) && run.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c));
     if !valid {
         return "(no usable evidence run)".into();
@@ -376,7 +375,6 @@ fn label_excerpt(runs_dir: &Path, run: &str, tick: u64, game: Option<&Path>) -> 
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|d| d["tick"].as_u64().is_some_and(|t| t.abs_diff(tick) <= LABEL_WINDOW))
         .map(|d| {
             let verbs: Vec<&str> = d["last_verbs"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
             // `None` for a null x: the judge's own text (note_judge.py `x.get("x_tenths", "-")`), kept so the owner sees what it sees
@@ -384,7 +382,7 @@ fn label_excerpt(runs_dir: &Path, run: &str, tick: u64, game: Option<&Path>) -> 
         })
         .collect();
     if lines.is_empty() {
-        lines.push(format!("no death within {LABEL_WINDOW} ticks of the evidence tick"));
+        lines.push("no death in that run".into());
     }
     lines.push(format!("last place in that run: {}", doc["last_place"].as_str().filter(|p| !p.is_empty()).unwrap_or("-")));
     lines.join("\n")
@@ -400,11 +398,11 @@ fn label_data(study: &str, seed: u64, notes: &[Note], study_dir: &Path, runs_dir
     let ids: Vec<&str> = notes.iter().map(|n| n.id.as_str()).collect();
     let rows: Vec<Value> = notes
         .iter()
-        .map(|n| json!({"id": n.id, "text": n.text, "level": n.level, "room": n.room, "tick": n.tick, "excerpt": label_excerpt(runs_dir, &resolve_run(runs_dir, &n.run, &relays), n.tick, game)}))
+        .map(|n| json!({"id": n.id, "text": n.text, "level": n.level, "room": n.room, "tick": n.tick, "excerpt": label_excerpt(runs_dir, &resolve_run(runs_dir, &n.run, &relays), game)}))
         .collect();
     let choice = |c: &[(&str, &str)]| c.iter().map(|(k, h)| json!([k, h])).collect::<Vec<_>>();
     json!({"kind": "label", "study": study, "seed": seed, "sample_sha256": sample_sha(&ids), "note_ids": ids, "notes": rows,
-           "kinds": choice(&LABEL_KINDS), "correctness": choice(&LABEL_CORRECT), "window": LABEL_WINDOW, "footer": footer()})
+           "kinds": choice(&LABEL_KINDS), "correctness": choice(&LABEL_CORRECT), "footer": footer()})
 }
 
 fn label_run(a: &Args, study: &Path) -> Result<()> {

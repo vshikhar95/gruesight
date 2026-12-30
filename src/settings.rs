@@ -178,7 +178,7 @@ impl RunSettings {
     }
 }
 
-/// The notebook `note`/`notes` use for a run: the flag, else the one a run with the new fields fixes.
+/// The notebook the note commands use for a run: the flag, else the one a run with the new fields fixes.
 pub fn notebook_for(h: Option<&Header>, runs_dir: &Path, flag: Option<&Path>) -> Result<Option<PathBuf>> {
     match (flag, h.map(RunSettings::of)) {
         (Some(f), _) => Ok(Some(f.to_path_buf())),

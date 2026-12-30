@@ -333,7 +333,7 @@ async fn lists_tools_by_notebook() {
     let nb = g.join("nb.jsonl");
     let c = connect(&run, &g, Some(&nb)).await;
     let tools = c.list_all_tools().await.unwrap();
-    assert_eq!(tools.iter().map(|t| t.name.as_ref()).collect::<Vec<_>>(), ["step", "look", "help", "note", "replace_note", "withdraw_note", "notes"]);
+    assert_eq!(tools.iter().map(|t| t.name.as_ref()).collect::<Vec<_>>(), ["step", "look", "help", "save_note", "replace_note", "list_notes"]);
     for t in &tools {
         assert_eq!(t.input_schema["type"], "object", "{}", t.name);
         assert_eq!(t.input_schema["additionalProperties"], false, "{}", t.name);
@@ -355,10 +355,9 @@ async fn served_tools_match_spec() {
         assert_eq!(schema(n), json!({"type": "object", "properties": {}, "additionalProperties": false}), "{n}");
     }
     let id = json!({"type": "string", "pattern": "^[0-9a-f]{8}$"});
-    assert_eq!(schema("note"), json!({"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"], "additionalProperties": false}));
+    assert_eq!(schema("save_note"), json!({"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"], "additionalProperties": false}));
     assert_eq!(schema("replace_note"), json!({"type": "object", "properties": {"id": id, "text": {"type": "string"}}, "required": ["id", "text"], "additionalProperties": false}));
-    assert_eq!(schema("withdraw_note"), json!({"type": "object", "properties": {"id": id}, "required": ["id"], "additionalProperties": false}));
-    assert_eq!(schema("notes"), json!({"type": "object", "properties": {}, "additionalProperties": false}));
+    assert_eq!(schema("list_notes"), json!({"type": "object", "properties": {}, "additionalProperties": false}));
     assert!(by("step").description.as_deref().unwrap().starts_with("Send one action to the game and get what you see next."));
     assert_eq!(by("look").description.as_deref(), Some("See the game as it is now. Changes nothing, so it is always safe to repeat."));
     assert_eq!(by("help").description.as_deref(), Some("List the inputs and this game's buttons. Changes nothing."));
@@ -455,25 +454,21 @@ async fn notes_round_trip() {
     let _stop = Stop::new(&run);
     let nb = g.join("nb.jsonl");
     let c = connect(&run, &g, Some(&nb)).await;
-    let r = call(&c, "note", json!({"retract": true})).await;
+    let r = call(&c, "save_note", json!({"retract": true})).await;
     assert_eq!(r.is_error, Some(true));
     let id = |r: &CallToolResult| text(r).split(' ').nth(1).unwrap().to_string(); // "noted <id> <text>"
-    let r = call(&c, "note", json!({"text": "pit at x 12"})).await;
+    let r = call(&c, "save_note", json!({"text": "pit at x 12"})).await;
     assert_ne!(r.is_error, Some(true), "{}", text(&r));
     let first = id(&r);
-    let r = call(&c, "notes", json!({})).await;
+    let r = call(&c, "list_notes", json!({})).await;
     assert_ne!(r.is_error, Some(true), "{}", text(&r));
     assert!(text(&r).contains("pit at x 12"), "{}", text(&r));
-    // replace it, then withdraw the replacement: `notes` lists what still stands
+    // replace it: `list_notes` shows the new text only
     let r = call(&c, "replace_note", json!({"id": first, "text": "pit at x 14"})).await;
     assert_ne!(r.is_error, Some(true), "{}", text(&r));
     assert_eq!(envelope(&r)["tool"], "replace_note");
-    let list = text(&call(&c, "notes", json!({})).await);
+    let list = text(&call(&c, "list_notes", json!({})).await);
     assert!(list.contains("pit at x 14") && !list.contains("pit at x 12"), "{list}");
-    let r = call(&c, "withdraw_note", json!({"id": id(&r)})).await;
-    assert_ne!(r.is_error, Some(true), "{}", text(&r));
-    let list = text(&call(&c, "notes", json!({})).await);
-    assert!(!list.contains("pit at x"), "{list}");
     c.cancel().await.unwrap();
 }
 
@@ -900,10 +895,10 @@ async fn no_tool_text_holds_a_path() {
         ("step", json!({"action": "hold right 4"})),
         ("help", json!({})),
         ("step", json!({"action": "jmup"})),
-        ("note", json!({"text": "pit at 12"})),
+        ("save_note", json!({"text": "pit at 12"})),
         ("replace_note", json!({"id": "deadbeef", "text": "x"})),
-        ("note", json!({"text": "  "})),
-        ("notes", json!({})),
+        ("save_note", json!({"text": "  "})),
+        ("list_notes", json!({})),
         ("look", json!({})),
     ] {
         all.push(text(&call(&c, tool, args).await));
@@ -915,7 +910,7 @@ async fn no_tool_text_holds_a_path() {
     for t in &all {
         assert!(!t.contains(MARK), "{t}");
     }
-    assert!(all[1].contains("use the `note` tool"), "{}", all[1]);
+    assert!(all[1].contains("use the `save_note` tool"), "{}", all[1]);
     assert!(all[4].starts_with("error[no_such_note]: ") && all[5].starts_with("error[note_empty]: "), "{} / {}", all[4], all[5]);
     assert!(all[8].starts_with("error[run_closed]: "), "{}", all[8]);
     c.cancel().await.unwrap();
@@ -928,7 +923,7 @@ async fn reflect_role_has_only_note_tools() {
     // memory-write off does not hide note from reflect
     let c = connect_with(&run, &g, Some(&nb), &["--role", "reflect", "--memory-write", "off"]).await;
     let tools = c.list_all_tools().await.unwrap();
-    assert_eq!(tools.iter().map(|t| t.name.as_ref()).collect::<Vec<_>>(), ["note", "notes"]);
+    assert_eq!(tools.iter().map(|t| t.name.as_ref()).collect::<Vec<_>>(), ["save_note", "replace_note", "list_notes"]);
     for t in ["step", "look", "help", "act"] {
         let p = CallToolRequestParams::new(t.to_string()).with_arguments(json!({"action": "look"}).as_object().unwrap().clone());
         assert!(c.call_tool(p).await.is_err(), "{t} must be an unknown tool");
@@ -951,7 +946,7 @@ async fn binding_comes_from_env_and_flags_win() {
     c.arg("mcp").env("PLAYTRACE_RUN", &run).env("PLAYTRACE_GAME", &g).env("PLAYTRACE_NOTEBOOK", &nb).env("PLAYTRACE_ROLE", "reflect");
     let s = ().serve(TokioChildProcess::new(c).unwrap()).await.unwrap();
     let tools = s.list_all_tools().await.unwrap();
-    assert_eq!(tools.iter().map(|t| t.name.as_ref()).collect::<Vec<_>>(), ["note", "notes"]);
+    assert_eq!(tools.iter().map(|t| t.name.as_ref()).collect::<Vec<_>>(), ["save_note", "replace_note", "list_notes"]);
     s.cancel().await.unwrap();
 
     let mut c = tokio::process::Command::new(BIN);
@@ -1075,26 +1070,22 @@ async fn header_settings_drive_the_tools() {
     // the player reads notes (memory.read=on) but cannot write: reflect-self is the reflect role's
     let _stop = Stop::new(&run);
     let c = connect_with(&run, &g, None, &["--strict"]).await;
-    assert_eq!(names(&c.list_all_tools().await.unwrap()), ["step", "look", "help", "notes"]);
+    assert_eq!(names(&c.list_all_tools().await.unwrap()), ["step", "look", "help", "list_notes"]);
     let r = call(&c, "step", json!({"action": "hold right 5"})).await;
     assert_ne!(r.is_error, Some(true), "{}", text(&r));
     c.cancel().await.unwrap();
     // reflect on the open run: the core refuses the note
     let c = connect_with(&run, &g, None, &["--role", "reflect"]).await;
     let tools = c.list_all_tools().await.unwrap();
-    assert_eq!(names(&tools), ["note", "notes"]);
-    assert!(tools[0].input_schema["properties"]["at"].is_object());
-    let r = call(&c, "note", json!({"text": "pit at 12"})).await;
+    assert_eq!(names(&tools), ["save_note", "replace_note", "list_notes"]);
+    let r = call(&c, "save_note", json!({"text": "pit at 12"})).await;
     assert_eq!(r.is_error, Some(true));
     assert!(text(&r).contains("only after the run is closed"), "{}", text(&r));
     c.cancel().await.unwrap();
     assert!(pt(&["act", &run, "--game", gs, "quit"]).status.success());
     let c = connect_with(&run, &g, None, &["--role", "reflect"]).await;
-    let r = call(&c, "note", json!({"text": "pit at 12", "at": 3})).await;
+    let r = call(&c, "save_note", json!({"text": "pit at 12"})).await;
     assert_ne!(r.is_error, Some(true), "{}", text(&r));
-    let r = call(&c, "note", json!({"text": "other", "at": 99})).await;
-    assert_eq!(r.is_error, Some(true));
-    assert!(text(&r).contains("outside this run's own play"), "{}", text(&r));
     c.cancel().await.unwrap();
     // a notebook the header does not name is refused at launch
     let other = g.join("other.jsonl");
@@ -1185,11 +1176,11 @@ async fn note_limit_counts_characters() {
         let _stop = Stop::new(&run);
         let nb = g.join("runs/notebook.jsonl");
         let c = connect(&run, &g, None).await;
-        let desc = c.list_all_tools().await.unwrap().iter().find(|t| t.name == "note").unwrap().description.clone().unwrap().to_string();
+        let desc = c.list_all_tools().await.unwrap().iter().find(|t| t.name == "save_note").unwrap().description.clone().unwrap().to_string();
         assert!(desc.contains(&format!("in {limit} characters or fewer")), "{desc}");
-        let ok = call(&c, "note", json!({"text": "😀".repeat(limit)})).await;
+        let ok = call(&c, "save_note", json!({"text": "😀".repeat(limit)})).await;
         assert!(!is_err(&ok), "{limit} scalar values pass, emoji included: {}", text(&ok));
-        let bad = call(&c, "note", json!({"text": "😀".repeat(limit + 1)})).await;
+        let bad = call(&c, "save_note", json!({"text": "😀".repeat(limit + 1)})).await;
         assert!(is_err(&bad), "{}", text(&bad));
         assert_eq!(text(&bad), format!("error[note_too_long]: note too long: {} characters; the limit is {limit}\nnothing written\nfix: shorten the note to its one key fact", limit + 1));
         assert_eq!(envelope(&bad)["error"]["code"], "note_too_long");
@@ -1197,30 +1188,29 @@ async fn note_limit_counts_characters() {
         c.cancel().await.unwrap();
         assert_eq!(fs::read_to_string(&nb).unwrap().lines().count(), 1, "the refused note wrote nothing");
         // the CLI reads the same row, so it agrees
-        let o = pt(&["note", &run, &"x".repeat(limit + 1), "--game", g.to_str().unwrap()]);
+        let o = pt(&["save-note", "--run", &run, "--game", g.to_str().unwrap(), &"x".repeat(limit + 1)]);
         assert!(!o.status.success() && String::from_utf8_lossy(&o.stderr).contains("note too long"), "{}", String::from_utf8_lossy(&o.stderr));
         assert_eq!(fs::read_to_string(&nb).unwrap().lines().count(), 1);
-        assert!(pt(&["note", &run, &"x".repeat(limit), "--game", g.to_str().unwrap()]).status.success());
+        assert!(pt(&["save-note", "--run", &run, "--game", g.to_str().unwrap(), &"x".repeat(limit)]).status.success());
     }
 }
 
 #[tokio::test]
-async fn claims_told_toggles_text() {
+async fn claims_told_changes_no_tool() {
     let mut descs = vec![];
     let mut shas = vec![];
     for (name, toml) in [("mcp_claims_default", ""), ("mcp_claims_told", "[store]\nclaims_told = true\n")] {
         let (g, run) = run_cfg_with(name, toml, &["--preset", "learn-free"]);
         let _stop = Stop::new(&run);
         let c = connect(&run, &g, None).await;
-        let notes = c.list_all_tools().await.unwrap().into_iter().find(|t| t.name == "notes").unwrap();
+        let notes = c.list_all_tools().await.unwrap().into_iter().find(|t| t.name == "list_notes").unwrap();
         descs.push(notes.description.unwrap().to_string());
         let _ = call(&c, "help", json!({})).await; // surface is written before the first call
         c.cancel().await.unwrap();
         shas.push(surface_of(&run)["tools"]["sha256"].clone());
     }
-    assert_eq!(descs[0], "List the notes you may read for this game, newest first, each with its id.", "default: not told");
-    assert_eq!(descs[1], format!("{} A note that makes a claim is checked against the run, and the list says whether it held.", descs[0]));
-    assert_ne!(shas[0], shas[1], "the tools field, hence the pin, differs per arm");
+    assert_eq!(descs[0], "List the notes you may read for this game, newest first, each with its id.", );
+    assert_eq!((&descs[0], &shas[0]), (&descs[1], &shas[1]), "no tool speaks of claims: a new note cannot make one");
 }
 
 /// Every string a session can return is in `surface.json`: the tools as served, the instructions, `help`, and each error,
@@ -1246,7 +1236,7 @@ async fn surface_covers_all_player_text() {
     assert_eq!(c.peer_info().unwrap().instructions.clone().unwrap(), s["instructions"]["value"]);
     assert_eq!(help, s["help"]["value"]);
     // errors a bad call gets
-    for (tool, args) in [("step", json!({"action": "  "})), ("step", json!({"action": "x".repeat(2001)})), ("step", json!({"action": "jump"})), ("step", json!({"action": "hold nope 3"})), ("step", json!({"action": "hold right"})), ("step", json!({"action": "look; hold right 1"})), ("step", json!({"nope": 1})), ("look", json!({"x": 1})), ("note", json!({"text": "x", "retract": true})), ("replace_note", json!({"id": "zz", "text": "x"})), ("withdraw_note", json!({"id": "deadbeef"})), ("replace_note", json!({"id": "deadbeef"})), ("note", json!({"text": "x".repeat(21)})), ("note", json!({"text": ""})), ("note", json!({"text": "a\nb"})), ("replace_note", json!({"id": "deadbeef", "text": "x"})), ("notes", json!({"x": 1}))] {
+    for (tool, args) in [("step", json!({"action": "  "})), ("step", json!({"action": "x".repeat(2001)})), ("step", json!({"action": "jump"})), ("step", json!({"action": "hold nope 3"})), ("step", json!({"action": "hold right"})), ("step", json!({"action": "look; hold right 1"})), ("step", json!({"nope": 1})), ("look", json!({"x": 1})), ("save_note", json!({"text": "x", "retract": true})), ("replace_note", json!({"id": "zz", "text": "x"})), ("replace_note", json!({"id": "deadbeef", "text": "x"})), ("replace_note", json!({"id": "deadbeef"})), ("save_note", json!({"text": "x".repeat(21)})), ("save_note", json!({"text": ""})), ("save_note", json!({"text": "a\nb"})), ("replace_note", json!({"id": "deadbeef", "text": "x"})), ("list_notes", json!({"x": 1}))] {
         let r = call(&c, tool, args.clone()).await;
         assert!(is_err(&r), "{tool} {args}: {}", text(&r));
         assert_covered(&run, &text(&r));
@@ -1264,9 +1254,9 @@ async fn surface_covers_all_player_text() {
         ("step", json!({}), three(&run, "usage", &say(&run, "BAD_ARGS_MISSING_FIELD", &[("tool", "step"), ("field", "action")]), &ran0, "STEP_HINT")),
         ("step", json!({"action": 5}), three(&run, "usage", &say(&run, "BAD_ARGS_WRONG_TYPE", &[("tool", "step"), ("path", "action")]), &ran0, "STEP_HINT")),
         ("look", json!({"x": 1}), three(&run, "usage", &say(&run, "BAD_ARGS_UNKNOWN_FIELD", &[("tool", "look"), ("field", "x")]), &ran0, "NO_ARGS_HINT")),
-        ("note", json!({"text": "x", "replaces": "None"}), three(&run, "usage", &say(&run, "BAD_ARGS_UNKNOWN_FIELD", &[("tool", "note"), ("field", "replaces")]), &ran0, "NOTE_HINT")),
+        ("save_note", json!({"text": "x", "replaces": "None"}), three(&run, "usage", &say(&run, "BAD_ARGS_UNKNOWN_FIELD", &[("tool", "save_note"), ("field", "replaces")]), &ran0, "NOTE_HINT")),
         ("replace_note", json!({"id": "None", "text": "x"}), three(&run, "usage", &say(&run, "NOTE_BAD_ID", &[("tool", "replace_note"), ("field", "id")]), &ran0, "REPLACE_NOTE_HINT")),
-        ("note", json!({"text": "x".repeat(21)}), three(&run, "note_too_long", &say(&run, "NOTE_TOO_LONG", &[("len", "21"), ("limit", "20")]), &say(&run, "NOTHING_WRITTEN", &[]), "FIX_NOTE_TOO_LONG")),
+        ("save_note", json!({"text": "x".repeat(21)}), three(&run, "note_too_long", &say(&run, "NOTE_TOO_LONG", &[("len", "21"), ("limit", "20")]), &say(&run, "NOTHING_WRITTEN", &[]), "FIX_NOTE_TOO_LONG")),
     ];
     for (tool, args, want) in exact {
         let r = call(&c, tool, args.clone()).await;
@@ -1274,11 +1264,11 @@ async fn surface_covers_all_player_text() {
         assert_eq!(text(&r), want, "{tool} {args}");
     }
     // a notes block, exactly as the table renders it: a note shows in `note`'s echo, `notes` and the next view (this arm tells claims)
-    let echo = text(&call(&c, "note", json!({"text": "jump is high"})).await);
+    let echo = text(&call(&c, "save_note", json!({"text": "jump is high"})).await);
     let id = echo.split(' ').nth(1).unwrap().to_string();
     let tag = tpl(&run, "TAG_UNCHECKED");
     assert_eq!(echo, format!("{}\n", say(&run, "NOTE_ECHO", &[("verb", &tpl(&run, "NOTED")), ("id", &id), ("tag", &tag), ("fact", "jump is high")])));
-    assert_eq!(text(&call(&c, "notes", json!({})).await), format!("{}\n{}\n", say(&run, "NOTES_COUNT", &[("shown", "1"), ("total", "1")]), say(&run, "NOTES_LIST_LINE", &[("id", &id), ("tag", &tag), ("fact", "jump is high"), ("by", "agent"), ("mark", "")])));
+    assert_eq!(text(&call(&c, "list_notes", json!({})).await), format!("{}\n{}\n", say(&run, "NOTES_COUNT", &[("shown", "1"), ("total", "1")]), say(&run, "NOTES_LIST_LINE", &[("id", &id), ("tag", &tag), ("fact", "jump is high"), ("by", "agent"), ("mark", "")])));
     let block = format!("{}\n{}", say(&run, "NOTES_HEADER", &[("shown", "1"), ("total", "1")]), say(&run, "NOTES_BLOCK_LINE", &[("id", &id), ("tag", &tag), ("fact", "jump is high")]));
     let look = text(&call(&c, "look", json!({})).await);
     assert!(look.contains(&format!("\n{block}\n")), "{look}");
@@ -1295,7 +1285,7 @@ async fn surface_covers_all_player_text() {
     // a client that missed a result, another session, the end of the budget (Raw checks every error it gets)
     let mut a = Raw::start(&run, &g, &[]);
     // an unknown tool name is the one protocol-level error: its message is the table's
-    assert_eq!(a.protocol_error("nope", json!({})), say(&run, "UNKNOWN_TOOL", &[("name", "nope"), ("names", "step, look, help, note, replace_note, withdraw_note, notes")]));
+    assert_eq!(a.protocol_error("nope", json!({})), say(&run, "UNKNOWN_TOOL", &[("name", "nope"), ("names", "step, look, help, save_note, replace_note, list_notes")]));
     // a new connector holds the last result unseen: send it once more to see it, then a different action (that runs)
     if steps_in == 1 {
         assert!(!a.step("hold right 2").0);
@@ -1435,7 +1425,7 @@ async fn notes_show_status_tags_only_when_claims_are_told() {
         let c = connect(&run, &g, None).await;
         let _ = call(&c, "help", json!({})).await; // writes surface.json
         let tag = tpl(&run, "TAG_UNCHECKED");
-        let echo = text(&call(&c, "note", json!({"text": "jump is high"})).await);
+        let echo = text(&call(&c, "save_note", json!({"text": "jump is high"})).await);
         let id = echo.split(' ').nth(1).unwrap().to_string();
         let verb = tpl(&run, "NOTED");
         let (want_echo, want_list, want_block) = if told {
@@ -1445,7 +1435,7 @@ async fn notes_show_status_tags_only_when_claims_are_told() {
         };
         assert_eq!(echo, format!("{want_echo}\n"), "told={told}");
         let count = say(&run, "NOTES_COUNT", &[("shown", "1"), ("total", "1")]);
-        assert_eq!(text(&call(&c, "notes", json!({})).await), format!("{count}\n{want_list}\n"), "told={told}");
+        assert_eq!(text(&call(&c, "list_notes", json!({})).await), format!("{count}\n{want_list}\n"), "told={told}");
         let header = say(&run, "NOTES_HEADER", &[("shown", "1"), ("total", "1")]);
         let look = text(&call(&c, "look", json!({})).await);
         assert!(look.contains(&format!("\n{header}\n{want_block}\n")), "told={told}: {look}");
@@ -1456,14 +1446,14 @@ async fn notes_show_status_tags_only_when_claims_are_told() {
         // the Bash-transport player reads the same rule: `act` and `notes` under the role
         let act = pt_env(&["act", &run, "--game", g.to_str().unwrap(), "hold right 2"], &[("PLAYTRACE_ROLE", "player")]);
         assert_eq!(String::from_utf8_lossy(&act.stdout).contains(&tag), told, "act under the role, told={told}");
-        let json_out = pt_env(&["notes", g.to_str().unwrap(), "--run", &run, "--json"], &[("PLAYTRACE_ROLE", "player")]);
+        let json_out = pt_env(&["list-notes", "--game", g.to_str().unwrap(), "--run", &run, "--json"], &[("PLAYTRACE_ROLE", "player")]);
         let line: Value = serde_json::from_slice(json_out.stdout.split(|b| *b == b'\n').next().unwrap()).unwrap();
         assert_eq!(line["status"], if told { json!(tag) } else { Value::Null }, "notes --json under the role");
         // the operator (no role) always sees the status: the harness checks claims whatever the player is told
-        let op = pt(&["notes", g.to_str().unwrap(), "--run", &run]);
+        let op = pt(&["list-notes", "--game", g.to_str().unwrap(), "--run", &run]);
         assert!(String::from_utf8_lossy(&op.stdout).contains(&tag), "{}", String::from_utf8_lossy(&op.stdout));
         // `notes --check` under a player role: refused unless the run says its claims are checked; nothing printed hints at a check. The operator's view is unchanged.
-        let chk = pt_env(&["notes", g.to_str().unwrap(), "--run", &run, "--check"], &[("PLAYTRACE_ROLE", "player")]);
+        let chk = pt_env(&["list-notes", "--game", g.to_str().unwrap(), "--run", &run, "--check"], &[("PLAYTRACE_ROLE", "player")]);
         let (o, e) = (String::from_utf8_lossy(&chk.stdout), String::from_utf8_lossy(&chk.stderr));
         if told {
             assert!(chk.status.success(), "{e}");
@@ -1471,7 +1461,7 @@ async fn notes_show_status_tags_only_when_claims_are_told() {
             assert!(!chk.status.success() && o.is_empty() && e.contains("`--check` is not available here"), "{o} {e}");
             assert!(!e.contains("contradicted") && !e.contains("warning"), "{e}");
         }
-        let opc = pt(&["notes", g.to_str().unwrap(), "--run", &run, "--check"]);
+        let opc = pt(&["list-notes", "--game", g.to_str().unwrap(), "--run", &run, "--check"]);
         assert!(opc.status.success() && String::from_utf8_lossy(&opc.stdout).contains(&tag), "the operator's --check: {}", String::from_utf8_lossy(&opc.stderr));
     }
 }
@@ -1482,29 +1472,29 @@ async fn a_connector_started_with_a_note_source_stamps_its_notes() {
     let (g, run) = run_cfg_with("mcp_note_source", "", &["--preset", "learn-free"]);
     let _stop = Stop::new(&run);
     let c = connect_env(&run, &g, None, &[], &[("PLAYTRACE_NOTE_SOURCE", "method-x")]).await;
-    assert!(!is_err(&call(&c, "note", json!({"text": "from a method"})).await));
+    assert!(!is_err(&call(&c, "save_note", json!({"text": "from a method"})).await));
     c.cancel().await.unwrap();
     let nb = fs::read_to_string(g.join("runs/notebook.jsonl")).unwrap();
     let e: Value = serde_json::from_str(nb.lines().last().unwrap()).unwrap();
     assert_eq!((e["fact"].as_str(), e["source"].as_str()), (Some("from a method"), Some("method-x")));
     // without it the source is derived from the run's memory.write
     let c = connect(&run, &g, None).await;
-    assert!(!is_err(&call(&c, "note", json!({"text": "derived"})).await));
+    assert!(!is_err(&call(&c, "save_note", json!({"text": "derived"})).await));
     c.cancel().await.unwrap();
     let nb = fs::read_to_string(g.join("runs/notebook.jsonl")).unwrap();
     let e: Value = serde_json::from_str(nb.lines().last().unwrap()).unwrap();
     assert_eq!(e["source"], "play");
     // a player at a shell sets the variable itself: the CLI under a player role does not read it, so the note gets the derived source
-    let o = pt_env(&["note", &run, "--game", g.to_str().unwrap(), "shell player note"], &[("PLAYTRACE_ROLE", "player"), ("PLAYTRACE_NOTE_SOURCE", "forged")]);
+    let o = pt_env(&["save-note", "--run", &run, "--game", g.to_str().unwrap(), "shell player note"], &[("PLAYTRACE_ROLE", "player"), ("PLAYTRACE_NOTE_SOURCE", "forged")]);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let nb = fs::read_to_string(g.join("runs/notebook.jsonl")).unwrap();
     let e: Value = serde_json::from_str(nb.lines().last().unwrap()).unwrap();
     assert_eq!((e["fact"].as_str(), e["source"].as_str()), (Some("shell player note"), Some("play")));
     // nor does the internal option work for it: it is accepted only on a tool transport
-    let o = pt_env(&["note", &run, "--game", g.to_str().unwrap(), "--mcp-source", "forged", "again"], &[("PLAYTRACE_ROLE", "player")]);
+    let o = pt_env(&["save-note", "--run", &run, "--game", g.to_str().unwrap(), "--mcp-source", "forged", "again"], &[("PLAYTRACE_ROLE", "player")]);
     assert!(!o.status.success() && String::from_utf8_lossy(&o.stderr).contains("set by the harness"), "{}", String::from_utf8_lossy(&o.stderr));
     // an operator (no role) still passes the flag or the variable, as the harness does for a note method
-    let o = pt_env(&["note", &run, "--game", g.to_str().unwrap(), "operator note"], &[("PLAYTRACE_NOTE_SOURCE", "method-y")]);
+    let o = pt_env(&["save-note", "--run", &run, "--game", g.to_str().unwrap(), "operator note"], &[("PLAYTRACE_NOTE_SOURCE", "method-y")]);
     assert!(o.status.success());
     let nb = fs::read_to_string(g.join("runs/notebook.jsonl")).unwrap();
     assert_eq!(serde_json::from_str::<Value>(nb.lines().last().unwrap()).unwrap()["source"], "method-y");
@@ -1519,14 +1509,14 @@ async fn note_size_counts_scalar_values_and_escaped_text() {
     let c = connect(&run, &g, None).await;
     let five = "e\u{301}".repeat(5);
     assert_eq!(five.chars().count(), 10);
-    assert!(!is_err(&call(&c, "note", json!({"text": five})).await), "ten scalar values, five on screen");
-    let bad = call(&c, "note", json!({"text": format!("{five}e")})).await;
+    assert!(!is_err(&call(&c, "save_note", json!({"text": five})).await), "ten scalar values, five on screen");
+    let bad = call(&c, "save_note", json!({"text": format!("{five}e")})).await;
     assert!(is_err(&bad) && text(&bad).contains("note too long: 11 characters; the limit is 10"), "{}", text(&bad));
     c.cancel().await.unwrap();
     let (g, run) = run_cfg_with("mcp_note_escaped", "[store]\nnote_limit = 4000\n", &["--preset", "learn-free"]);
     let _stop2 = Stop::new(&run);
     let c = connect(&run, &g, None).await;
-    let r = call(&c, "note", json!({"text": "\"".repeat(4000)})).await;
+    let r = call(&c, "save_note", json!({"text": "\"".repeat(4000)})).await;
     assert!(!is_err(&r), "4000 quotes are 8000 bytes escaped and still a note: {}", text(&r));
     c.cancel().await.unwrap();
     assert_eq!(fs::read_to_string(g.join("runs/notebook.jsonl")).unwrap().lines().count(), 1);
@@ -1537,9 +1527,9 @@ async fn note_size_counts_scalar_values_and_escaped_text() {
 fn a_database_error_reading_the_note_limit_refuses_the_note() {
     let (g, run) = run_cfg_with("mcp_note_db_error", "", &["--preset", "learn-free"]);
     let nb = g.join("runs/notebook.jsonl");
-    assert!(pt(&["note", &run, "fine", "--game", g.to_str().unwrap()]).status.success());
+    assert!(pt(&["save-note", "--run", &run, "--game", g.to_str().unwrap(), "fine"]).status.success());
     fs::write(g.join("runs/playtrace.db"), b"this is not a database").unwrap();
-    let o = pt(&["note", &run, "after", "--game", g.to_str().unwrap()]);
+    let o = pt(&["save-note", "--run", &run, "--game", g.to_str().unwrap(), "after"]);
     assert!(!o.status.success(), "a note was written under the default limit");
     assert_eq!(fs::read_to_string(&nb).unwrap().lines().count(), 1, "nothing written");
 }

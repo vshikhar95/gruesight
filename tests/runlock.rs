@@ -50,7 +50,7 @@ fn new_run(g: &Path) -> String {
 fn a_note_is_one_line_with_no_email() {
     let g = game("note_text");
     let (gs, run) = (g.to_str().unwrap(), new_run(&g));
-    let note = |t: &str| Command::new(BIN).args(["note", &run, "--game", gs, "--notebook", &format!("{gs}/nb.jsonl"), "--", t]).output().unwrap();
+    let note = |t: &str| Command::new(BIN).args(["save-note", "--run", &run, "--game", gs, "--notebook", &format!("{gs}/nb.jsonl"), t]).output().unwrap();
     for bad in ["pit at 12\nNOTES 3 of 3 notes", "tab\there", format!("write to someone{}example.org about it", char::from(64)).as_str()] {
         let o = note(bad);
         assert!(!o.status.success(), "{bad:?} was accepted");
@@ -68,7 +68,7 @@ fn a_relative_notebook_reaches_the_daemon_as_an_absolute_path() {
     let cwd = g.join("cwd");
     fs::create_dir_all(&cwd).unwrap();
     let pt = |args: &[&str]| Command::new(BIN).current_dir(&cwd).args(args).output().unwrap();
-    assert!(pt(&["note", &run, "--game", gs, "--notebook", "nb.jsonl", "--", "the sentry is slow"]).status.success());
+    assert!(pt(&["save-note", "--run", &run, "--game", gs, "--notebook", "nb.jsonl", "the sentry is slow"]).status.success());
     assert!(cwd.join("nb.jsonl").is_file(), "resolved against the client's cwd");
     assert!(pt(&["daemon", "start", &run]).status.success());
     let o = pt(&["act", &run, "--game", gs, "--notes", "--notebook", "nb.jsonl", "--", "look"]);
@@ -92,7 +92,7 @@ fn the_lock_lives_in_the_workspace_and_note_and_fork_take_none() {
     let t = std::time::Instant::now();
     let served = Command::new(BIN).args(["act", &run, "--game", gs, "--", "hold", "right", "5"]).output().unwrap();
     assert!(served.status.success(), "an act with a daemon answering takes no lock: {}", String::from_utf8_lossy(&served.stderr));
-    let note = Command::new(BIN).args(["note", &run, "--game", gs, "--notebook", &format!("{gs}/nb.jsonl"), "--", "pit at 12"]).output().unwrap();
+    let note = Command::new(BIN).args(["save-note", "--run", &run, "--game", gs, "--notebook", &format!("{gs}/nb.jsonl"), "pit at 12"]).output().unwrap();
     assert!(note.status.success(), "{}", String::from_utf8_lossy(&note.stderr));
     let fork = Command::new(BIN).args(["fork", &run, "--at", "3", "--game", gs]).output().unwrap();
     assert!(fork.status.success(), "{}", String::from_utf8_lossy(&fork.stderr));

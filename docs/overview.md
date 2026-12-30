@@ -1,13 +1,13 @@
 # Overview: how playtrace works
 
-playtrace lets a language model play a real game as text, records every step, and can play the recording again to prove it is what happened. On top of that it runs experiments, such as "do notes from earlier runs help?".
+playtrace lets a language model play a real game as text, records every step, and can play the recording again to prove it is what happened. On top of that it runs experiments, such as "which of these two models gets further?".
 
 ## One run
 
 ```mermaid
 flowchart LR
   player["Player<br/>Claude, Codex, a free or local model,<br/>or you"]
-  tools["Player tools<br/>step, look, help, note"]
+  tools["Player tools<br/>step, look, help, note tools"]
   engine["playtrace<br/>holds the run, one step at a time"]
   adapter["Adapter<br/>a small program per game"]
   game["The game<br/>unchanged"]
@@ -37,7 +37,7 @@ flowchart LR
   ledger -- "next run" --> relay
 ```
 
-- Each group in the comparison is an **arm**, for example "no notes" and "notes from earlier runs".
+- Each group in the comparison is an **arm**, for example one model and another. Optional extras can be compared the same way, such as letting a player keep notes from one run to the next; they are off unless the plan turns them on.
 - Every run starts from the same **checkpoint**, a saved point in the game.
 - After each run the relay checks its replay and what the player did. A player that used anything but the game tools gets an invalid row.
 - An **exploratory** experiment skips the freeze. It can be sealed, but it is never analysed as a result.
@@ -46,9 +46,10 @@ flowchart LR
 
 | You want to | Look at |
 |---|---|
-| Try it in a few minutes | [README, "Quickstart"](../README.md#quickstart), and `playtrace doctor` if something is missing |
+| Try it in a few minutes | [the quickstart](quickstart.md), and `playtrace doctor` if something is missing |
 | Play or fetch a real game | [adapters/README.md](../adapters/README.md) |
 | Connect your own game | [PROTOCOL.md](../PROTOCOL.md), the kits in `sdk/`, and the skill in `skills/write-playtrace-adapter/` |
+| Look up a command | [reference.md](reference.md) |
 | Plan an experiment | [experiment-howto.md](experiment-howto.md) |
 | Look up a word | [GLOSSARY.md](../GLOSSARY.md) |
 | Know why it is built this way | [base-layer-design.md](base-layer-design.md) section 12 and [base-layer-rulings.md](base-layer-rulings.md) |

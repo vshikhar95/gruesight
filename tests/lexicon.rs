@@ -202,7 +202,7 @@ fn a_notebook_is_tied_to_the_lexicon_its_notes_were_written_under() {
     let nb = nb.to_str().unwrap();
     // a legacy note in the notebook: a lexicon run may not use it
     let old = new_run(&g, &[]);
-    ok(&["note", &old, "an old fact", "--notebook", nb]);
+    ok(&["save-note", "--run", &old, "--notebook", nb, "an old fact"]);
     let e = err(&["new", gd, "--start", "story", "--lexicon", &a, "--memory", "on", "--notebook", nb]);
     assert!(e.contains("another lexicon or none"), "{e}");
     // a run that does not use the notebook is fine
@@ -212,7 +212,7 @@ fn a_notebook_is_tied_to_the_lexicon_its_notes_were_written_under() {
     let nb2 = nb2.to_str().unwrap();
     let w = new_run(&g, &["--lexicon", &a, "--memory", "on", "--memory-write", "free", "--notebook", nb2]);
     ok(&["act", &w, "hold right 5"]);
-    let noted = ok(&["note", &w, "the sentry is slow"]);
+    let noted = ok(&["save-note", "--run", &w, "the sentry is slow"]);
     assert!(noted.contains("noted"), "{noted}");
     let line = fs::read_to_string(nb2).unwrap();
     assert!(line.contains("\"lexicon\":\""), "{line}");

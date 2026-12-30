@@ -110,7 +110,7 @@ fn checks() -> Vec<Check> {
             add(EXPERIMENTS, "python", python(root));
             add(EXPERIMENTS, "trace collector", {
                 let p = root.join("tools/otelcol/otelcol");
-                if is_program(&p) { Ok(p.display().to_string()) } else { missing("not installed; only experiments with Claude players need it", format!("put the `otelcol` 0.165.0 release binary at {} (README, \"Agent traces\")", p.display())) }
+                if is_program(&p) { Ok(p.display().to_string()) } else { missing("not installed; only experiments with Claude players need it", format!("put the `otelcol` 0.165.0 release binary at {} (docs/reference.md, \"Agent traces\")", p.display())) }
             });
         }
         None => add(EXPERIMENTS, "clone", missing("not inside a clone of the playtrace repository, which holds the experiment scripts", "git clone https://github.com/vshikhar95/playtrace, and run this inside it")),

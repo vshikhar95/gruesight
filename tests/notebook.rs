@@ -1,4 +1,4 @@
-//! The per-game notebook (docs/facts-channels-0.md 12): `playtrace note` / `notes`, the provenance filter,
+//! The per-game notebook (docs/facts-channels-0.md 12): `playtrace save-note`, `replace-note` and `list-notes`, the provenance filter,
 //! `--notes`, the autoplay snapshots and their replay contract.
 
 use serde_json::Value;
@@ -56,14 +56,43 @@ fn played(g: &Path, extra: &[&str]) -> String {
     run
 }
 
+/// The game's own notebook. A run without memory settings writes notes only into a notebook it is given.
+fn game_nb(run: &str) -> String {
+    Path::new(run).parent().unwrap().join("notebook.jsonl").to_str().unwrap().to_string()
+}
+
+fn append(p: &Path, e: &Value) {
+    use std::io::Write;
+    writeln!(fs::OpenOptions::new().create(true).append(true).open(p).unwrap(), "{e}").unwrap();
+}
+
+/// A note as an older build wrote it, with a claim about `tap_rise`.
+fn old_note(run: &str, id: &str, fact: &str, tenths: i64) {
+    let evidence = serde_json::json!([{"run": Path::new(run).file_name().unwrap().to_str().unwrap(), "tick": 54, "event_ids": []}]);
+    append(Path::new(&game_nb(run)), &serde_json::json!({"id": id, "fact": fact, "evidence": evidence, "by": "agent", "created": "2026-11-28T15:59:13Z", "build": null,
+        "writer": {"mode": "blind", "strict": false, "facts": ["experience"]}, "claim": {"key": "tap_rise", "tenths": tenths}}));
+}
+
+/// Notes are off in a run that was not started with them, for a player at a shell as for the tools.
+#[test]
+fn a_default_run_takes_no_notes() {
+    let g = setup("nb_default_off", &[], &[]);
+    let run = played(&g, &[]);
+    for role in ["", "player"] {
+        let o = Command::new(BIN).args(["save-note", "--run", &run, "pit at 12"]).env("PLAYTRACE_ROLE", role).output().unwrap();
+        assert!(!o.status.success() && String::from_utf8_lossy(&o.stderr).contains("notes are off in this run"), "{}", String::from_utf8_lossy(&o.stderr));
+    }
+    assert!(!g.join("runs/notebook.jsonl").exists());
+}
+
 #[test]
 fn a_note_is_plain_text_in_and_a_whole_entry_out() {
     let g = setup("nb_basic", &["--flights"], &[]);
     let run = played(&g, &[]);
-    let echo = ok(&["note", &run, "a tap rises about a tile and a half"]);
+    let echo = ok(&["save-note", "--run", &run, "--notebook", &game_nb(&run), "a tap rises about a tile and a half"]);
     assert!(echo.starts_with("noted ") && echo.contains("[unchecked]"), "{echo}");
-    let nb = g.join("runs/notebook.jsonl");
-    let e = &lines(&nb)[0];
+    let file = g.join("runs/notebook.jsonl");
+    let e = &lines(&file)[0];
     assert_eq!(e["fact"], "a tap rises about a tile and a half");
     assert_eq!(e["by"], "agent");
     assert_eq!(e["id"].as_str().unwrap().len(), 8);
@@ -75,47 +104,49 @@ fn a_note_is_plain_text_in_and_a_whole_entry_out() {
     assert!(!ids.is_empty() && ids.iter().all(|i| i.matches(':').count() == 2), "{ids:?}");
     assert!(e["created"].is_string() && e.get("replaces").is_none() && e.get("claim").is_none());
     // the same note at the same tick is a no-op
-    assert!(ok(&["note", &run, "a tap rises about a tile and a half"]).starts_with("already noted"));
-    assert_eq!(lines(&nb).len(), 1);
+    assert!(ok(&["save-note", "--run", &run, "--notebook", &game_nb(&run), "a tap rises about a tile and a half"]).starts_with("already noted"));
+    assert_eq!(lines(&file).len(), 1);
 
-    // curation: replace, then retract; the latest entry wins and `notes --all` keeps the history
+    // curation: the latest entry wins and `list-notes --all` keeps the history
     let id = e["id"].as_str().unwrap().to_string();
-    ok(&["note", &run, "a tap rises 1.5 tiles", "--replaces", &id]);
-    let listed = ok(&["notes", g.to_str().unwrap()]);
+    ok(&["replace-note", "--run", &run, "--notebook", &game_nb(&run), &id, "a tap rises 1.5 tiles"]);
+    let listed = ok(&["list-notes", "--game", g.to_str().unwrap()]);
     assert!(listed.contains("a tap rises 1.5 tiles") && !listed.contains("a tile and a half"), "{listed}");
-    let new_id = lines(&nb)[1]["id"].as_str().unwrap().to_string();
-    ok(&["note", &run, "", "--replaces", &new_id, "--retract"]);
-    let listed = ok(&["notes", g.to_str().unwrap()]);
+    let all = ok(&["list-notes", "--game", g.to_str().unwrap(), "--all"]);
+    assert!(all.contains("a tile and a half"), "{all}");
+    // an older notebook may hold a withdrawal: it still hides the note it names
+    let new_id = lines(&file)[1]["id"].as_str().unwrap().to_string();
+    let mut gone = lines(&file)[1].clone();
+    gone["id"] = "0123abcd".into();
+    gone["fact"] = "".into();
+    gone["replaces"] = new_id.into();
+    gone["retracted"] = true.into();
+    append(&file, &gone);
+    let listed = ok(&["list-notes", "--game", g.to_str().unwrap()]);
     assert!(listed.starts_with("0 of 3 entries"), "{listed}");
-    let all = ok(&["notes", g.to_str().unwrap(), "--all"]);
-    assert!(all.contains("a tile and a half") && all.contains("(retracted)"), "{all}");
+    assert!(ok(&["list-notes", "--game", g.to_str().unwrap(), "--all"]).contains("(retracted)"));
     // a note on an unknown id is refused
-    assert!(!pt(&["note", &run, "x", "--replaces", "deadbeef"]).status.success());
+    assert!(!pt(&["replace-note", "--run", &run, "--notebook", &game_nb(&run), "deadbeef", "x"]).status.success());
     // `--by human` is recorded
-    ok(&["note", &run, "written by hand", "--by", "human"]);
-    assert_eq!(lines(&nb).last().unwrap()["by"], "human");
+    ok(&["save-note", "--run", &run, "--notebook", &game_nb(&run), "--by", "human", "written by hand"]);
+    assert_eq!(lines(&file).last().unwrap()["by"], "human");
 }
 
 #[test]
-fn claims_are_checked_against_the_evidence_run() {
+fn the_claims_of_older_notes_are_still_checked_against_the_evidence_run() {
     let g = setup("nb_claims", &["--flights"], &[]);
     let run = played(&g, &[]);
-    // the mock's flights rise 1.5 tiles whatever the hold
-    let ok_claim = ok(&["note", &run, "a tap rises 1.5 tiles", "--claim", "tap_rise=1.5"]);
-    assert!(ok_claim.contains("[checked: ok]"), "{ok_claim}");
-    let bad = ok(&["note", &run, "a tap rises 3 tiles", "--claim", "tap_rise=3.0"]);
-    assert!(bad.contains("[contradicted: saw 1.5]"), "{bad}");
-    let e = lines(&g.join("runs/notebook.jsonl"));
-    assert_eq!(e[1]["claim"], serde_json::json!({"key": "tap_rise", "tenths": 30}));
-    // a claim key outside the closed set, or a value that is not tiles, is refused
-    assert!(!pt(&["note", &run, "x", "--claim", "max_safe_drop=3"]).status.success());
-    assert!(!pt(&["note", &run, "x", "--claim", "tap_rise=lots"]).status.success());
-    // `notes --check` verifies and reports; a missing evidence run is "missing", not contradicted
-    let checked = pt(&["notes", g.to_str().unwrap(), "--check"]);
+    // the mock's flights rise 1.5 tiles whatever the hold; claims are no longer written, but the notes that have one are still checked
+    old_note(&run, "aaaaaaaa", "a tap rises 1.5 tiles", 15);
+    old_note(&run, "bbbbbbbb", "a tap rises 3 tiles", 30);
+    let o = pt(&["save-note", "--run", &run, "--claim", "tap_rise=1.5", "x"]);
+    assert!(!o.status.success() && String::from_utf8_lossy(&o.stderr).contains("--claim"), "no such option any more");
+    // `list-notes --check` verifies and reports; a missing evidence run is "missing", not contradicted
+    let checked = pt(&["list-notes", "--game", g.to_str().unwrap(), "--check"]);
     let (out, err) = (String::from_utf8_lossy(&checked.stdout), String::from_utf8_lossy(&checked.stderr));
     assert!(out.contains("[checked: ok]") && out.contains("[contradicted: saw 1.5]") && err.contains("1 contradicted"), "{out} {err}");
     fs::remove_dir_all(&run).unwrap();
-    let out = ok(&["notes", g.to_str().unwrap(), "--check"]);
+    let out = ok(&["list-notes", "--game", g.to_str().unwrap(), "--check"]);
     assert!(out.contains("is missing") && !out.contains("contradicted"), "{out}");
 }
 
@@ -124,7 +155,7 @@ fn appends_from_many_processes_stay_whole_lines_and_a_torn_tail_is_isolated() {
     let g = setup("nb_flock", &["--flights"], &[]);
     let run = played(&g, &[]);
     let children: Vec<_> = (0..8)
-        .map(|i| Command::new(BIN).args(["note", &run, &format!("note number {i} {}", "x".repeat(300))]).spawn().unwrap())
+        .map(|i| Command::new(BIN).args(["save-note", "--run", &run, "--notebook", &game_nb(&run), &format!("note number {i} {}", "x".repeat(300))]).spawn().unwrap())
         .collect();
     for mut c in children {
         assert!(c.wait().unwrap().success());
@@ -138,14 +169,14 @@ fn appends_from_many_processes_stay_whole_lines_and_a_torn_tail_is_isolated() {
     assert_eq!(ids.len(), 8);
     // a writer died mid-line: the next append starts on a fresh line, the reader skips the torn one
     fs::OpenOptions::new().append(true).open(&nb).unwrap().write_all(b"{\"id\":\"torn").unwrap();
-    ok(&["note", &run, "after the tear"]);
-    let o = pt(&["notes", g.to_str().unwrap()]);
+    ok(&["save-note", "--run", &run, "--notebook", &game_nb(&run), "after the tear"]);
+    let o = pt(&["list-notes", "--game", g.to_str().unwrap()]);
     assert!(String::from_utf8_lossy(&o.stdout).contains("after the tear"));
     assert!(!String::from_utf8_lossy(&o.stderr).contains("unreadable"), "the file is written from the database again: {}", String::from_utf8_lossy(&o.stderr));
     let kept: Vec<_> = fs::read_dir(g.join("runs")).unwrap().flatten().filter(|f| f.file_name().to_string_lossy().starts_with("notebook.jsonl.unclean-")).collect();
     assert!(kept.len() == 1 && fs::read(kept[0].path()).unwrap().ends_with(b"{\"id\":\"torn"), "the file as it was is kept");
     // the line cap
-    assert!(!pt(&["note", &run, &"y".repeat(3000)]).status.success());
+    assert!(!pt(&["save-note", "--run", &run, "--notebook", &game_nb(&run), &"y".repeat(3000)]).status.success());
 }
 
 #[test]
@@ -160,13 +191,13 @@ fn the_database_is_the_source_and_the_file_follows_it() {
         v
     };
     let file = |gen_: i64| stored().into_iter().filter(|e| e.0 == gen_).map(|e| e.1 + "\n").collect::<String>();
-    ok(&["note", &run, "one"]);
-    ok(&["note", &run, "two"]);
+    ok(&["save-note", "--run", &run, "--notebook", &game_nb(&run), "one"]);
+    ok(&["save-note", "--run", &run, "--notebook", &game_nb(&run), "two"]);
     let two = fs::read_to_string(&nb).unwrap();
     assert_eq!(file(0), two);
     // a crash between the commit and the file: the next note writes what is missing
     fs::write(&nb, &two[..two.find('\n').unwrap() + 5]).unwrap();
-    ok(&["note", &run, "three"]);
+    ok(&["save-note", "--run", &run, "--notebook", &game_nb(&run), "three"]);
     let three = fs::read_to_string(&nb).unwrap();
     assert!(three.starts_with(&two) && lines(&nb).len() == 3 && file(0) == three);
     // an entry somebody appended to the file alone is taken in; a changed line is refused and left as it is
@@ -176,7 +207,7 @@ fn the_database_is_the_source_and_the_file_follows_it() {
     assert_eq!(file(0), four);
     let edited = four.replace("two", "2");
     fs::write(&nb, &edited).unwrap();
-    let o = pt(&["note", &run, "four"]);
+    let o = pt(&["save-note", "--run", &run, "--notebook", &game_nb(&run), "four"]);
     assert!(!o.status.success() && String::from_utf8_lossy(&o.stderr).contains("changed outside playtrace"), "{}", String::from_utf8_lossy(&o.stderr));
     assert_eq!(fs::read_to_string(&nb).unwrap(), edited);
     fs::write(&nb, &four).unwrap();
@@ -193,7 +224,7 @@ fn the_database_is_the_source_and_the_file_follows_it() {
     assert!(ok(&["notebook", "restart", f]).contains("already empty"));
     assert_eq!((fs::read_to_string(&nb).unwrap(), file(0)), (String::new(), String::new()));
     fs::write(&nb, &four).unwrap();
-    ok(&["note", &run, "one"]);
+    ok(&["save-note", "--run", &run, "--notebook", &game_nb(&run), "one"]);
     assert_eq!((lines(&nb).len(), file(0)), (1, fs::read_to_string(&nb).unwrap()));
     assert!(ok(&["notebook", "holds", f, "--entries", "2", "--sha256", &sha(&two)]).contains("generation 1"));
     assert!(!pt(&["notebook", "holds", f, "--entries", "1", "--sha256", &sha(&two)]).status.success());
@@ -209,34 +240,37 @@ fn blind_and_strict_readers_ignore_notes_written_under_told_or_by_a_human() {
     let g = setup("nb_prov", &["--flights", "--told"], &[]);
     let told_run = played(&g, &["--mode", "assisted"]); // told is on in assisted
     let blind_run = played(&g, &["--mode", "blind"]);
-    ok(&["note", &told_run, "learned with the manual open"]);
-    ok(&["note", &blind_run, "learned by trying"]);
-    ok(&["note", &blind_run, "from a person", "--by", "human"]);
+    ok(&["save-note", "--run", &told_run, "--notebook", &game_nb(&told_run), "learned with the manual open"]);
+    ok(&["save-note", "--run", &blind_run, "--notebook", &game_nb(&blind_run), "learned by trying"]);
+    ok(&["save-note", "--run", &blind_run, "--notebook", &game_nb(&blind_run), "--by", "human", "from a person"]);
     let gd = g.to_str().unwrap();
-    let blind = ok(&["notes", gd, "--run", &blind_run]);
+    let blind = ok(&["list-notes", "--game", gd, "--run", &blind_run]);
     assert!(blind.contains("learned by trying") && !blind.contains("manual open") && !blind.contains("from a person"), "{blind}");
     let strict_run = played(&g, &["--mode", "assisted", "--strict"]);
-    assert!(!ok(&["notes", gd, "--run", &strict_run]).contains("from a person"));
-    let assisted = ok(&["notes", gd, "--run", &told_run]);
+    assert!(!ok(&["list-notes", "--game", gd, "--run", &strict_run]).contains("from a person"));
+    let assisted = ok(&["list-notes", "--game", gd, "--run", &told_run]);
     assert!(assisted.contains("manual open") && assisted.contains("from a person"), "{assisted}");
     // --notes on act shows what that run may read, below the observation, with a status tag; off by default
     let shown = ok(&["act", &blind_run, "--notes", "look"]);
     assert!(shown.contains("NOTES (yours, may be wrong) 1 of 1:") && shown.contains("[unchecked] learned by trying"), "{shown}");
     assert!(!shown.contains("manual open"));
     assert!(!ok(&["act", &blind_run, "look"]).contains("NOTES"));
-    // the note command is offered in help only with --notes
+    // the note commands are in help only with --notes
     let help = ok(&["act", &blind_run, "--notes", "help"]);
-    assert!(help.contains("playtrace note") && help.contains("any time during play") && !help.contains("outside this session"), "{help}");
-    assert!(!ok(&["act", &blind_run, "help"]).contains("playtrace note"));
+    assert!(help.contains("playtrace list-notes --run <run-dir>") && !help.contains("save-note"), "this run takes no notes, so help offers none: {help}");
+    let writes = played(&g, &["--preset", "learn-free"]);
+    let help = ok(&["act", &writes, "help"]);
+    assert!(help.contains("playtrace save-note --run <run-dir>") && help.contains("playtrace replace-note") && help.contains("playtrace list-notes") && help.contains("any time during play"), "{help}");
+    assert!(!ok(&["act", &blind_run, "help"]).contains("-note"));
 }
 
 #[test]
 fn notes_show_five_at_a_time_contradicted_last_and_arms_do_not_share_a_file() {
     let g = setup("nb_display", &["--flights"], &[]);
     let run = played(&g, &[]);
-    ok(&["note", &run, "wrong claim", "--claim", "tap_rise=3.0"]);
+    old_note(&run, "aaaaaaaa", "wrong claim", 30);
     for i in 0..6 {
-        ok(&["note", &run, &format!("fact {i}")]);
+        ok(&["save-note", "--run", &run, "--notebook", &game_nb(&run), &format!("fact {i}")]);
     }
     let shown = ok(&["act", &run, "--notes", "look"]);
     assert!(shown.contains("NOTES (yours, may be wrong) 5 of 7:"), "{shown}");
@@ -244,10 +278,10 @@ fn notes_show_five_at_a_time_contradicted_last_and_arms_do_not_share_a_file() {
     assert!(shown.contains("fact 5") && shown.contains("fact 1") && !shown.contains("fact 0"), "{shown}");
     // an arm namespace is another file
     let arm = g.join("arm-a.jsonl");
-    ok(&["note", &run, "arm A only", "--notebook", arm.to_str().unwrap()]);
+    ok(&["save-note", "--run", &run, "--notebook", arm.to_str().unwrap(), "arm A only"]);
     assert_eq!(lines(&arm).len(), 1);
-    assert!(!ok(&["notes", g.to_str().unwrap()]).contains("arm A only"));
-    assert!(ok(&["notes", g.to_str().unwrap(), "--notebook", arm.to_str().unwrap()]).contains("arm A only"));
+    assert!(!ok(&["list-notes", "--game", g.to_str().unwrap()]).contains("arm A only"));
+    assert!(ok(&["list-notes", "--game", g.to_str().unwrap(), "--notebook", arm.to_str().unwrap()]).contains("arm A only"));
     assert!(ok(&["act", &run, "--notes", "--notebook", arm.to_str().unwrap(), "look"]).contains("NOTES (yours, may be wrong) 1 of 1:"));
 }
 
@@ -256,7 +290,7 @@ fn autoplay_reads_a_content_addressed_snapshot_and_the_export_rebuilds_the_notes
     let g = setup("nb_autoplay", &["--flights"], &["--note", "the planner learned something", "--record"]);
     let gd = g.to_str().unwrap();
     let seed = played(&g, &[]);
-    ok(&["note", &seed, "full jumps look the same as taps here", "--claim", "tap_rise=1.5"]);
+    old_note(&seed, "aaaaaaaa", "full jumps look the same as taps here", 15);
     let a = ok(&["autoplay", gd, "--start", "level1", "--policy", "mock", "--planner", "mock", "--notes=both", "--max-time", "2s"]);
     let run = run_of(&a);
     let cfg: Value = serde_json::from_str(&fs::read_to_string(Path::new(&run).join("autoplay/config.json")).unwrap()).unwrap();
@@ -329,13 +363,12 @@ fn crafted_snapshot_and_run_names_are_rejected() {
     let out = ok(&["export-imitation", &run, "--out", g.join("exp").to_str().unwrap()]);
     assert!(out.starts_with("0 examples"), "{out}");
     // an evidence run id with a separator is "not a run id": never joined into a path
-    let ev = ok(&["note", &run, "claimed", "--claim", "tap_rise=1.5"]);
-    assert!(ev.contains("noted"));
+    old_note(&run, "aaaaaaaa", "claimed", 15);
     let nb = g.join("runs/notebook.jsonl");
     let t = fs::read_to_string(&nb).unwrap();
     let id = Path::new(&run).file_name().unwrap().to_str().unwrap();
     fs::write(&nb, t.replace(id, "../../../etc")).unwrap();
-    let o = ok(&["notes", gd, "--check"]);
+    let o = ok(&["list-notes", "--game", gd, "--check"]);
     assert!(o.contains("is not a run id"), "{o}");
 }
 
@@ -343,7 +376,7 @@ fn crafted_snapshot_and_run_names_are_rejected() {
 fn a_strict_call_on_a_plain_run_reads_the_strict_notes() {
     let g = setup("nb_strict_call", &["--flights", "--told"], &[]);
     let run = played(&g, &["--mode", "assisted"]);
-    ok(&["note", &run, "from a person", "--by", "human"]);
+    ok(&["save-note", "--run", &run, "--notebook", &game_nb(&run), "--by", "human", "from a person"]);
     assert!(ok(&["act", &run, "--notes", "look"]).contains("from a person"));
     let strict = ok(&["act", &run, "--strict", "--notes", "look"]);
     assert!(!strict.contains("from a person"), "{strict}");
