@@ -1,7 +1,7 @@
 # `playtrace adapter fetch slaytheweb`: Slay the Web at this commit, plus the files beside this one.
 upstream = "https://github.com/oskarrough/slaytheweb"
 commit = "9bf3e782aeb79fb34e1cb13de69d9d0b6296b94c"
-tree = "baa87dcdfba27ce624464642a456365b9cd8dfc1"
+tree = "3f9560f2e198810f7c5f69e474945cdaa42b1c8d"
 
 [needs]   # on the machine that builds and plays it; `playtrace doctor` checks this
 programs = ["node", "npm"]

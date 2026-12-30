@@ -15,17 +15,24 @@ Drives Slay the Web, a turn-based deck builder, through the playtrace protocol w
 
 The text shows what the page shows. A monster's next attack includes its damage after weak and vulnerable, and not how many stacks of a debuff it will apply, as in the game. The pile contents the page can open are given as counts, and the deck as a list of names.
 
+## Screen pictures
+
+`playtrace/render.sh` shows a run's moments in the game's own web page: it replays the run, loads the state into the page in a headless browser and takes a 1280x900 picture. It needs Node 22.12 or later and Google Chrome (or `PLAYTRACE_CHROMIUM`). On first use it builds the page from a copy of the game into the playtrace cache, which downloads the game's npm packages and `playwright-core`. Upstream has no npm lock file, so those packages are the newest ones its `package.json` allows. In that copy only, `playtrace/patch.mjs` changes one line, so the victory screen shows the reward cards the run was offered, and drops the pages other than the game. The build may send Astro's usual telemetry.
+
+A card chosen but not yet played on an enemy does not show in the picture. A tall map is shown from the top.
+
 Events: `floor`, `combat_won`, `death`, `won`.
 
 ## Behaviour that is the game's own
 
 An action that throws or returns nothing is ignored, as the game's action queue ignores it. Body Slam played with no block does nothing for this reason.
 
+Killing the boss with a card shows no victory screen: the page shows it after one more `end_turn`. The adapter's `won` event comes at the kill.
+
 ## Not supported
 
 | Part | Reason | What would unblock it |
 |---|---|---|
-| Screen pictures, playtest reviews | no frame renderer yet: the real screen is a web page | a renderer that loads the page's saved state in a headless browser |
 | Choosing your own starting deck | a separate page of the game | a setting |
 | `layout`, `entities` | not written | |
 
