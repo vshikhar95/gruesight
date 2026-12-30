@@ -32,7 +32,7 @@ python3 experiments/controller-practice/practice.py \
 
 ## The base layer
 
-The base layer is what lets AI players play a game and lets you compare them in a pre-registered experiment. It has four parts: a **run store** (a SQLite database that is the record of every run, owned by a per-run daemon), the **MCP player tools** (`step`, `look`, `help`, and for notes `save_note`, `replace_note`, `withdraw_note`, `list_notes`), an **experiment layer** (manifest, ledger, freeze, seal, gates) and a **relay** script that plays a whole experiment. To run one, read `docs/experiment-howto.md`. What was built, what was decided and what is not done yet is `docs/base-layer-design.md` section 12. The numbered decisions, each with its reason, are `docs/base-layer-rulings.md`.
+The base layer is what lets AI players play a game and lets you compare them in a pre-registered experiment. It has four parts: a **run store** (a SQLite database that is the record of every run, owned by a per-run daemon), the **MCP player tools** (`step`, `look`, `help`), an **experiment layer** (manifest, ledger, freeze, seal, gates) and a **relay** script that plays a whole experiment. To run one, read `docs/experiment-howto.md`. What was built, what was decided and what is not done yet is `docs/base-layer-design.md` section 12. The numbered decisions, each with its reason, are `docs/base-layer-rulings.md`.
 
 ## Hook up a game
 
@@ -128,7 +128,7 @@ The import replays the run to verify it, stores it as one step per input in one 
 
 ### Player connectors
 
-Any model can play one run with the same tools (`step`, `look`, `help`; with a notebook also `save_note`, `replace_note`, `withdraw_note`, `list_notes`), defined once in `src/player.rs`. The run is bound at launch (flags or `PLAYTRACE_RUN`/`PLAYTRACE_GAME`/`PLAYTRACE_ROLE`/... env), never passed by the model. `step`, `look` and `help` talk to the run's daemon (started on first use), so a retried step is never applied twice; the note tools spawn this binary.
+Any model can play one run with the same tools (`step`, `look`, `help`; with notes turned on also `save_note`, `replace_note`, `list_notes`), defined once in `src/player.rs`. The run is bound at launch (flags or `PLAYTRACE_RUN`/`PLAYTRACE_GAME`/`PLAYTRACE_ROLE`/... env), never passed by the model. `step`, `look` and `help` talk to the run's daemon (started on first use), so a retried step is never applied twice; the note tools spawn this binary.
 
 - `playtrace mcp --run R [--game G] [--notebook NB] [--role player|reflect]`: a stdio MCP server for Claude Code, Codex or any MCP client. Isolated profiles: `players/claude-mcp/` (no Bash, only this server) and `players/codex/` (fresh `CODEX_HOME`).
 - `players/langchain/`: any model of an OpenAI-compatible provider (OpenRouter, NVIDIA, Ollama) on LangChain's agent loop, with the same MCP server as its only tools. Set up once with `make langchain`.
@@ -298,16 +298,17 @@ A fixed-cadence decision loop in game time. Every `--interval` a **policy** plug
 
 ## Notebook
 
-What a player learns survives the run (`docs/facts-channels-0.md` 12). The model writes plain text; the tool adds the run, tick, build, writer (mode, strict, facts), `by`, a content id and the last few events as evidence.
+An optional extra: a player can keep notes that outlast the run (`docs/facts-channels-0.md` 12). Notes are off unless the run is started with them (`--preset learn-free`, or `memory.write` in its config); a run without memory settings takes a note only into a notebook named with `--notebook`. The player's tools have the same names: `save_note`, `replace_note`, `list_notes`. The model writes plain text; the tool adds the run, tick, build, writer (mode, strict, facts), `by`, a content id and the last few events as evidence.
 
 ```bash
-playtrace note <run> "a full jump rises 3 tiles; hold at least 38 frames" [--claim full_jump_rise=3.0] [--replaces <id> [--retract]] [--by planner|human]
-playtrace notes <game> [--run <run>] [--all] [--json] [--check] [--notebook PATH]
+playtrace save-note --run <run> "a full jump rises 3 tiles; hold at least 38 frames"
+playtrace replace-note --run <run> <id> "a full jump rises 3 tiles; hold at least 30 frames"
+playtrace list-notes --run <run> [--all] [--json]
 ```
 
-The notes are rows of the workspace database, and the file `<runs_dir>/notebook.jsonl` (`--notebook PATH` picks another: an arm namespace for A/B runs) is written from them after every note. Do not edit the file: notes are refused while it differs from the database, a deleted file is written again, and `playtrace notebook restart FILE` is how to start from empty (the old notes stay in the database). `playtrace notebook import FILE...` stores files from before notes were in the database. Notes are append-only, and a line holds at most 2 KiB besides the text. The latest entry wins; `--replaces` supersedes one, `--replaces <id> --retract` withdraws it, `notes --all` shows the history. `--claim` is optional: keys `tap_rise`, `full_jump_rise` (flights held to their own apex), `full_jump_across`, values in tiles, checked against the evidence run (tolerance 20%, 10%, 15%); without one a note is `[unchecked]`. A note from another build shows `[old build]`. Blind and strict readers ignore entries written under told (or the oracle) and `by: human`.
+The notes are rows of the workspace database, and the file `<runs_dir>/notebook.jsonl` (`--notebook PATH` picks another: an arm namespace for A/B runs) is written from them after every note. Do not edit the file: notes are refused while it differs from the database, a deleted file is written again, and `playtrace notebook restart FILE` is how to start from empty (the old notes stay in the database). `playtrace notebook import FILE...` stores files from before notes were in the database. Notes are append-only, and a line holds at most 2 KiB besides the text. The latest entry wins, and `list-notes --all` shows the history. Notes made before 2026-12-30 may carry a claim or withdraw another; both are still read, and `list-notes --check` checks the claims. A note from another build shows `[old build]`. Blind and strict readers ignore entries written under told (or the oracle) and `by: human`.
 
-`--notes[=planner|both]` (default off) on `act`, `session` and `autoplay` only decides whether NOTES are shown (`NOTES (yours, may be wrong) 5 of 12:`, at most 5, contradicted last, the id, a status tag and the fact; never the evidence) and whether `help` offers the note command. Writing is never prompted. An autoplay invocation reads a content-addressed snapshot `<run>/autoplay/notes/<sha256>.jsonl` (filtered for the run's reader), recorded in the segment (`notes_snapshot: {n, sha256}`) and on every `decision` and `goal` event that was shown it; `export-imitation` rebuilds the NOTES from the snapshot (a run without it is left out), `fork` copies the snapshots of the segments it keeps, and replay never reads any of it. The planner may add `"note": "text"` to its reply; it is appended to the game notebook (by `planner`) and shows from the next segment.
+`--notes[=planner|both]` (default off) on `act`, `session` and `autoplay` only decides whether NOTES are shown (`NOTES (yours, may be wrong) 5 of 12:`, at most 5, contradicted last, the id, a status tag and the fact; never the evidence) and whether `help` mentions them. Writing is never prompted. An autoplay invocation reads a content-addressed snapshot `<run>/autoplay/notes/<sha256>.jsonl` (filtered for the run's reader), recorded in the segment (`notes_snapshot: {n, sha256}`) and on every `decision` and `goal` event that was shown it; `export-imitation` rebuilds the NOTES from the snapshot (a run without it is left out), `fork` copies the snapshots of the segments it keeps, and replay never reads any of it. The planner may add `"note": "text"` to its reply; it is appended to the game notebook (by `planner`) and shows from the next segment.
 
 ## Export imitation pairs
 

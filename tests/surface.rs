@@ -124,7 +124,7 @@ async fn read_arms_share_hashes_and_only_tools_differ_from_none() {
     assert_ne!(sha(&none, "system"), sha(&empty, "system"));
     assert_eq!(sha(&none, "template_id"), sha(&empty, "template_id"));
     assert_ne!(sha(&none, "tools"), sha(&empty, "tools"));
-    assert_eq!(empty["tools"]["value"].as_array().unwrap().len(), 7, "step, look, help, note, replace_note, withdraw_note, notes");
+    assert_eq!(empty["tools"]["value"].as_array().unwrap().len(), 6, "step, look, help, save_note, replace_note, list_notes");
 }
 
 #[test]

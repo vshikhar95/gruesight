@@ -346,26 +346,19 @@ fn observe(run: &mut Run, show: &Show) -> Result<String> {
     Ok(show.map(&text))
 }
 
-/// The note command, offered in `help` only with `--notes`.
-const NOTES_HELP: &str = "To keep a fact for later runs, run `playtrace note <run-dir> \"what you learned\"` (same binary, any time during play) \
-(optionally `--claim full_jump_rise=3.0`, units tiles; keys: tap_rise, full_jump_rise, full_jump_across); \
-`playtrace notes <game-dir>` lists them. Notes are hypotheses, shown below the observation; they never override what you see.";
-
-/// `NOTES_HELP` as an agent under `PLAYTRACE_ROLE` reads it: no run directory (the session's run is filled in
-/// for it), and on tool transports the `note` tool instead of a command.
+/// The note lines of `help`, shown only when the run shows notes. The shell commands and the tools have the same three names; an agent under
+/// `PLAYTRACE_ROLE` reads no run directory (the session's run is filled in for it).
 fn notes_help(h: &protocol::Header) -> String {
-    const KEEP: &str = "(optionally a claim `full_jump_rise=3.0`, units tiles; keys: tap_rise, full_jump_rise, full_jump_across)";
     const TAIL: &str = "Notes are hypotheses, shown below the observation; they never override what you see.";
-    if !outcome::role() {
-        return NOTES_HELP.to_string();
-    }
     let st = settings::RunSettings::of(h);
-    let write = if st.fresh { st.write != protocol::MemWrite::Off } else { std::env::var("PLAYTRACE_MEMORY_WRITE").as_deref() != Ok("off") };
+    // on a reflect run nobody writes during play: the notes come after it. A run without memory settings takes notes only through a connector that names its notebook
+    let write = if st.fresh { st.write == protocol::MemWrite::Free } else { outcome::tool_transport() && std::env::var("PLAYTRACE_MEMORY_WRITE").as_deref() != Ok("off") };
+    let run = if outcome::role() { "" } else { " --run <run-dir>" };
     match (outcome::tool_transport(), write) {
-        (true, true) => format!("To keep a fact for later runs, use the `note` tool (any time during play) {KEEP}; the `notes` tool lists them. {TAIL}"),
-        (true, false) => format!("The `notes` tool lists the notes kept for this game. {TAIL}"),
-        (false, true) => format!("To keep a fact for later runs: `playtrace note \"<what you learned>\"` (any time during play) {}; `playtrace notes` lists them. {TAIL}", KEEP.replace("a claim `", "`--claim ")),
-        (false, false) => format!("`playtrace notes` lists the notes kept for this game. {TAIL}"),
+        (true, true) => format!("To keep a fact for later runs, use the `save_note` tool (any time during play); `replace_note` corrects a note and `list_notes` lists them. {TAIL}"),
+        (true, false) => format!("The `list_notes` tool lists the notes kept for this game. {TAIL}"),
+        (false, true) => format!("To keep a fact for later runs: `playtrace save-note{run} \"<what you learned>\"` (any time during play); `playtrace replace-note{run} <id> \"<text>\"` corrects a note and `playtrace list-notes{run}` lists them. {TAIL}"),
+        (false, false) => format!("`playtrace list-notes{run}` lists the notes kept for this game. {TAIL}"),
     }
 }
 
@@ -490,9 +483,6 @@ pub(crate) fn exec(run: &mut Run, cmd: Command, out: &mut impl Write, show: &Sho
             }
             if show.notes.is_some() {
                 writeln!(out, "{}", show.map(notes_help(&run.header)))?;
-                if notebook::is_reflect(settings::RunSettings::of(&run.header).write) {
-                    writeln!(out, "{}", show.map(player_text::AT_HELP))?;
-                }
             }
         }
         Command::Quit => unreachable!("handled by the caller"),

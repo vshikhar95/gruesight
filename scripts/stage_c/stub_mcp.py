@@ -10,8 +10,8 @@ SCRIPT: {"steps": N|null, "early": N|null, "max_turns": bool, "past_budget": boo
   early         stop after this many step calls without being told the run is over (a player that gives up)
   max_turns     report subtype error_max_turns after the steps (exit 1), as the CLI does when it hits --max-turns
   past_budget   after the run closed, send one more step and record that it was refused
-  notes         `note` calls during play (only when the server lists the tool)
-  reflect_notes `note` calls, then stop (the reflect role: only note and notes exist)
+  notes         `save_note` calls during play (only when the server lists the tool)
+  reflect_notes `save_note` calls, then stop (the reflect role: only the note tools exist)
   bad_tool      the trace also has a call to this tool, which is not one of the game's (nothing is called)
   no_trace      write no trace
   log           a file the stub appends one JSON line per tool call to (name, arguments, is_error, text)
@@ -133,8 +133,8 @@ def main(profile, script):
     if "step" in c.tools:
         tool("look", {})
         for i in range(sc.get("notes", 0)):
-            if "note" in c.tools:
-                tool("note", {"text": "stub note %d" % i})
+            if "save_note" in c.tools:
+                tool("save_note", {"text": "stub note %d" % i})
         limit, n = sc.get("steps"), 0
         stop = sc.get("early")
         while stop is None or n < stop:
@@ -153,10 +153,10 @@ def main(profile, script):
         if sc.get("past_budget") and state["closed"]:
             tool("step", {"action": "hold right 5"})
     else:   # a role without step (reflect): note and notes only
-        if "notes" in c.tools:
-            tool("notes", {})
+        if "list_notes" in c.tools:
+            tool("list_notes", {})
         for i in range(sc.get("reflect_notes", 0)):
-            tool("note", {"text": "reflect note %d" % i})
+            tool("save_note", {"text": "reflect note %d" % i})
     if sc.get("max_turns"):
         subtype = "error_max_turns"
     c.close()

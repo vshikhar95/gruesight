@@ -441,7 +441,7 @@ function labelPage() {
     const card = el("div", "item");
     card.append(el("h3", null, `Note ${i + 1} of ${D.notes.length}`), meta(`id ${n.id}`, `level ${num(n.level)}`, `room ${num(n.room)}`, `evidence tick ${n.tick}`));
     card.append(el("pre", null, n.text));
-    card.append(el("details", null, el("summary", null, `Evidence excerpt (what the judge sees; deaths within ${D.window} ticks of the evidence tick)`), el("pre", null, n.excerpt)));
+    card.append(el("details", null, el("summary", null, "Evidence excerpt (what the judge sees: every death of the run)"), el("pre", null, n.excerpt)));
     card.append(el("h3", null, "Kind"), radios(n.id, "kind", D.kinds, [[SKIP, "unsure / skip (written as kind null; the judge ignores it)."]]));
     card.append(el("h3", null, "Correctness"), radios(n.id, "correctness", D.correctness));
     const c = el("textarea");

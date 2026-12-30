@@ -164,7 +164,7 @@ fn memory_shown_sets_the_notes_count_and_the_filter_matches_only_labelled_notes(
     let gd = g.to_str().unwrap();
     let seed = played(&g, &[]);
     for i in 0..4 {
-        ok(&["note", &seed, &format!("fact {i}")]);
+        ok(&["save-note", "--run", &seed, "--notebook", g.join("runs/notebook.jsonl").to_str().unwrap(), &format!("fact {i}")]);
     }
     // the default is 5; this run shows 2 without any per-call flag (memory.read=on is in the header)
     let r5 = played(&g, &["--preset", "read"]);
@@ -190,7 +190,7 @@ fn a_run_with_new_fields_takes_only_tighter_calls_and_a_v1_run_is_unchanged() {
     let g = setup("set_act");
     let nb = g.join("runs/arm.jsonl");
     let seed = played(&g, &[]);
-    ok(&["note", &seed, "arm-less fact"]);
+    ok(&["save-note", "--run", &seed, "--notebook", g.join("runs/notebook.jsonl").to_str().unwrap(), "arm-less fact"]);
     // facts: a looser call is refused; a tighter or equal one is applied
     let play = played(&g, &["--preset", "play"]);
     assert!(err(&["act", &play, "--facts", "told", "look"]).contains("run fixes facts=experience; fork to change it"));
@@ -209,7 +209,7 @@ fn a_run_with_new_fields_takes_only_tighter_calls_and_a_v1_run_is_unchanged() {
     assert!(!ok(&["act", &arm, "look"]).contains("NOTES"), "the arm notebook is empty");
     assert!(ok(&["act", &arm, "--notebook", nb.to_str().unwrap(), "look"]).contains("You stand"));
     assert!(err(&["act", &arm, "--notebook", g.join("other.jsonl").to_str().unwrap(), "look"]).contains("run fixes memory.notebook="));
-    ok(&["note", &arm, "arm fact"]); // `note` follows the run's notebook
+    ok(&["save-note", "--run", &arm, "arm fact"]); // `note` follows the run's notebook
     assert!(fs::read_to_string(&nb).unwrap().contains("arm fact"));
     assert!(ok(&["act", &arm, "look"]).contains("arm fact"));
     // a v1 run: --facts told is a full override and --notes decides per call (tests/facts.rs, tests/notebook.rs hold the rest)
@@ -285,9 +285,9 @@ fn playtrace_run_supplies_the_run_and_a_first_word_that_is_no_run_dir_joins_the_
     let other = new_run(&g, &[]);
     at(&["act", &other, "wait", "3"]);
     assert!(ok(&["replay", &other]).starts_with("ok: replayed 3 ticks") && ok(&["replay", &run]).starts_with("ok: replayed 5 ticks"));
-    // note takes the text, notes the run
-    assert!(at(&["note", "found it"]).starts_with("noted "));
-    let seen = at(&["notes", g.to_str().unwrap()]);
+    // the note commands take the run, and through it the game
+    assert!(at(&["save-note", "--notebook", g.join("runs/notebook.jsonl").to_str().unwrap(), "found it"]).starts_with("noted "));
+    let seen = at(&["list-notes"]);
     assert!(seen.contains("found it"), "{seen}");
     // without the variable a missing run is an error
     let o = Command::new(BIN).args(["act"]).env_remove("PLAYTRACE_RUN").output().unwrap();
@@ -455,7 +455,7 @@ fn a_crafted_header_notebook_fails_loudly_when_read_back() {
         h["memory"]["notebook"] = json!(bad);
         lines[0] = h.to_string();
         fs::write(&trace, lines.join("\n") + "\n").unwrap();
-        for cmd in [vec!["act", &run, "look"], vec!["note", &run, "x"]] {
+        for cmd in [vec!["act", &run, "look"], vec!["save-note", "--run", &run, "x"]] {
             let e = err(&cmd);
             assert!(e.contains("memory.notebook"), "{bad}: {e}");
         }

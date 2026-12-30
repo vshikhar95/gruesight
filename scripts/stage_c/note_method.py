@@ -16,12 +16,12 @@ Declaration keys (exactly these; anything else is refused):
               a method that only asks, to the WRITER guard (writer_model, writer_ceiling_usd); a method with both declares `model`/`ceiling_usd` for its
               resumes (player) and `ask_model`/`ask_ceiling_usd` for its asks (writer), and must satisfy both (`guard_problems`, at the freeze and the gate)
   writes_notes  note methods only, default true: the method must stamp at least one note, or it fails `no_note` (`reflection` says false: writing none is allowed)
-`during_play` (D11) is NOT a key: nothing reads it yet (the player's `note` tool during play is the run settings' business), so it is refused until a
+`during_play` (D11) is NOT a key: nothing reads it yet (the player's note tools during play is the run settings' business), so it is refused until a
 consumer exists.
 
 The command runs as `cmd... <input.json> <output.json>` in the empty scratch directory `<exp.dir>/scratch/<run_id>/`, with an environment built
 from an allow-list (ENV_ALLOW; HOME and TMPDIR are a fresh temporary directory outside the workspace, removed afterwards). Its input is
-`{"run_id", "notebook", "note_budget", "tools"}`; each entry of `tools` is a ready-made command line (recap, notes, note, ask, resume). It writes
+`{"run_id", "notebook", "note_budget", "tools"}`; each entry of `tools` is a ready-made command line (recap, list_notes, save_note TEXT, replace_note ID TEXT, ask, resume). It writes
 `{"ok": bool, "failure": none|recap_failed|no_note|truncated}`; anything else it writes is ignored.
 THE BOUNDARY IS A CONVENTION, NOT A SANDBOX (design section 11, dispute 11): the command is a child process of the harness, and what is checked is its
 environment and its working directory. The working directory (the scratch directory) is the one place the command can see where it is; a determined
@@ -50,7 +50,7 @@ truncated), then no_note when the method writes notes and none is stamped. A cos
 
 Notes are counted by their stamp: the notebook entries whose evidence names this run and whose `source` is the method's id (`count_notes`). Entries this
 run gained that carry another source make the result `notes_unstamped` (the count is in harness-result.json): until the binary stamps a note with the
-method's id (`playtrace note --source`), a method whose notes carry the old source fails closed instead of reporting none.
+method's id (`playtrace save-note --source`), a method whose notes carry the old source fails closed instead of reporting none.
 usage (internal, for the command lines the harness builds): note_method.py tool CTX NAME [args...]"""
 import hashlib, json, os, re, shutil, subprocess, sys, tempfile, tomllib
 from pathlib import Path
@@ -305,7 +305,7 @@ def _env(home, key_env=None):
 
 def _tools(ctx_path, decl):
     base = [sys.executable, "-I", SELF, "tool", str(ctx_path)]
-    names = ["recap"] + ([] if decl["kind"] == "probe" else ["notes", "note"]) + [c for c in CALLS if c in decl.get("tools", [])]
+    names = ["recap"] + ([] if decl["kind"] == "probe" else ["list_notes", "save_note", "replace_note"]) + [c for c in CALLS if c in decl.get("tools", [])]
     return {n: base + [n] for n in names}
 
 
@@ -626,25 +626,16 @@ def tool(argv):
     if ctx["kind"] == "probe":
         print("note_method: a probe has no %s tool" % name, file=sys.stderr)
         return 2
-    if name == "notes":
-        rc, out = exp_runstore.notes(ctx["bin"], game, run, nb, env=ctx["bin_env"])
+    if name == "list_notes":
+        rc, out = exp_runstore.list_notes(ctx["bin"], game, run, nb, env=ctx["bin_env"])
         sys.stdout.write(as_data("notes", out))
         return rc
-    if name == "note":
-        kw, i = {}, 0
-        while i < len(a) and a[i] != "--":
-            if a[i] == "--retract":
-                kw["retract"] = True
-                i += 1
-            elif a[i] in ("--replaces", "--claim", "--at") and i + 1 < len(a):
-                kw[a[i][2:]] = a[i + 1]
-                i += 2
-            else:
-                print("note_method: unknown note argument %r" % a[i], file=sys.stderr)
-                return 2
-        text = " ".join(a[i + 1:])
+    if name in ("save_note", "replace_note"):   # save_note TEXT, replace_note ID TEXT: the player's tools, with the same names and arguments
+        if len(a) != (1 if name == "save_note" else 2):
+            print("note_method: %s takes %s" % (name, "one text" if name == "save_note" else "an id and a text"), file=sys.stderr)
+            return 2
         try:
-            print(exp_runstore.note(ctx["bin"], run, game, nb, text, ctx["source"], env=ctx["bin_env"], **kw))
+            print(exp_runstore.write_note(ctx["bin"], run, game, nb, a[-1], ctx["source"], env=ctx["bin_env"], replaces=a[0] if name == "replace_note" else None))
         except ExperimentError as e:
             print("note_method: %s" % e, file=sys.stderr)
             return 1

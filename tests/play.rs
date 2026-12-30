@@ -233,6 +233,30 @@ fn old_runs_are_imported_from_their_files() {
     assert!(o.status.success() && String::from_utf8_lossy(&o.stdout).contains("0 imported, 0 without player files, 2 skipped, 0 failed"), "{}", String::from_utf8_lossy(&o.stdout));
 }
 
+/// The system prompt's notebook line names the note tools this session has, by their names.
+#[test]
+fn the_prompt_names_the_note_tools_the_player_has() {
+    for (name, write, want) in [("play_nb_free", "free", "read it with list_notes, or add to it with save_note."), ("play_nb_read", "off", "read it with list_notes."), ("play_nb_none", "", "")] {
+        let (g, run) = new_run(name);
+        let _stop = Stop(run.clone());
+        let nb = g.join("nb.jsonl");
+        let (base, seen) = mock(vec![call_reply("c0", "step", r#"{"action":"hold right 1"}"#)]);
+        let mut a = vec!["--max-acts", "1"];
+        if !write.is_empty() {
+            a.extend(["--notebook", nb.to_str().unwrap(), "--memory-write", write]);
+        }
+        let out = play(&run, &g, &base, &a);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let req = seen.lock().unwrap()[0].clone();
+        let system = content(&req["messages"][0]);
+        assert_eq!(system.lines().find(|l| l.contains("notebook")).unwrap_or(""), if want.is_empty() { String::new() } else { format!("A notebook for this game persists across runs; {want}") }, "{system}");
+        let tools: Vec<&str> = req["tools"].as_array().unwrap().iter().map(|t| t["function"]["name"].as_str().unwrap()).collect();
+        for t in ["list_notes", "save_note"] {
+            assert_eq!(system.contains(t), tools.contains(&t), "{t}: {tools:?}");
+        }
+    }
+}
+
 #[test]
 fn max_acts_stops_the_loop() {
     let (g, run) = new_run("play_max_acts");
@@ -545,7 +569,7 @@ fn after_the_run_the_session_goes_on_or_a_fresh_question_is_asked() {
     let ask = seen.lock().unwrap()[0].clone();
     assert!(msgs_of(&ask).len() == 1 && content(&ask["messages"][0]) == "Aside?" && ask.get("tools").is_none_or(|t| t.as_array().unwrap().is_empty()), "{ask}");
 
-    let (base, seen) = mock(vec![two("This.", json!([c("n1", "note", r#"{"text":"jump before the edge"}"#)])), text_reply("Done.")]);
+    let (base, seen) = mock(vec![two("This.", json!([c("n1", "save_note", r#"{"text":"jump before the edge"}"#)])), text_reply("Done.")]);
     let mut a = reflect.to_vec();
     a.extend(["--prompt", "What did you learn?"]);
     let out = play(&run, &g, &base, &a);
@@ -559,7 +583,7 @@ fn after_the_run_the_session_goes_on_or_a_fresh_question_is_asked() {
     assert!(!sent.contains("SECRET WHY") && !sent.contains("Aside?") && content(&m[5]) == "nothing ran: the session is over" && content(&m[6]) == "What did you learn?", "{sent}");
     let mut tools: Vec<&str> = seen[0]["tools"].as_array().unwrap().iter().map(|t| t["function"]["name"].as_str().unwrap()).collect();
     tools.sort_unstable();
-    assert_eq!(tools, ["note", "notes"]);
+    assert_eq!(tools, ["list_notes", "replace_note", "save_note"]);
     assert!(fs::read_to_string(&nb).is_ok_and(|t| t.contains("jump before the edge")), "the note is in the notebook");
     assert_eq!((read("play/transcript.jsonl"), segs("play/config.json").len()), (play_log, 1), "the play's own record stays as it was");
     assert_eq!(segs("cycle/note/config.json").iter().map(|s| (s["fresh"] == true, s["session_id"] == *sid)).collect::<Vec<_>>(), [(true, false), (false, true)]);

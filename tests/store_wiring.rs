@@ -180,9 +180,9 @@ fn a_stored_run_with_no_row_is_not_given_the_default_note_limit() {
     let _ = fs::remove_dir_all(&copy);
     assert!(Command::new("cp").args(["-R", &dir, &copy]).status().unwrap().success());
     fs::write(Path::new(&copy).join("run.id"), format!("{}\n", "a".repeat(32))).unwrap();
-    let e = err(&["note", &copy, "no row for this run"]);
+    let e = err(&["save-note", "--run", &copy, "no row for this run"]);
     assert!(e.contains("is in no row of"), "{e}");
-    ok(&["note", &dir, "the real run has its row"]);
+    ok(&["save-note", "--run", &dir, "the real run has its row"]);
 }
 
 #[test]
@@ -452,7 +452,7 @@ fn fork_of_a_parent_that_died_mid_step() {
 }
 
 #[test]
-fn recap_and_note_death_work_without_the_runs_database() {
+fn recap_and_notes_work_without_the_runs_database() {
     let g = game("sw-recap-fallback", &[]);
     let dir = new_run(&g, &["--start", "story", "--preset", "learn", "--memory-write", "reflect-writer"]);
     ok(&["act", &dir, "hold right 10"]);
@@ -466,7 +466,7 @@ fn recap_and_note_death_work_without_the_runs_database() {
     let warn = String::from_utf8_lossy(&o.stderr);
     assert!(warn.contains("warning") && warn.contains("is not in the database"), "{warn}");
     assert_eq!(text(&o), with_store, "the same deaths");
-    let o = pt_env(&["note", &dir, "x", "--death", "2"], &[("PLAYTRACE_WORKSPACE", other.path().to_str().unwrap())], "");
+    let o = pt_env(&["save-note", "--run", &dir, "x"], &[("PLAYTRACE_WORKSPACE", other.path().to_str().unwrap())], "");
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     // A legacy directory (no run.id) says nothing: that is the rule for it.
     let with_store = ok(&["recap", &dir, "--json"]);
@@ -524,13 +524,10 @@ fn one_death_rule() {
     lines.push(end);
     fs::write(&trace, lines.join("\n") + "\n").unwrap();
     assert_eq!(counts(&g, &dir)["deaths"], 2);
-    ok(&["note", &dir, "died twice", "--death", "2"]);
-    let nb = fs::read_to_string(ws(&g).join("notebook.jsonl")).unwrap();
-    let note: serde_json::Value = serde_json::from_str(nb.lines().last().unwrap()).unwrap();
-    assert_eq!(note["evidence"][0]["tick"], 25, "{note}");
-    // The old rule would have counted the forged fail as a third death.
-    let e = err(&["note", &dir, "x", "--death", "3"]);
-    assert!(e.contains("this run has 2 death"), "{e}");
+    // The recap a note's grader reads counts them the same way: the old rule would have listed the forged fail as a third death.
+    let recap: serde_json::Value = serde_json::from_str(&ok(&["recap", &dir, "--json"])).unwrap();
+    let ticks: Vec<_> = recap["deaths"].as_array().unwrap().iter().map(|d| d["tick"].as_u64().unwrap()).collect();
+    assert_eq!(ticks, [20, 25], "{recap}");
 }
 
 // ---------------------------------------------------------------- the daemon commits through the same code

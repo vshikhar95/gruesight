@@ -7,7 +7,7 @@ playtrace lets a language model play a real game as text, records every step, an
 ```mermaid
 flowchart LR
   player["Player<br/>Claude, Codex, a free or local model,<br/>or you"]
-  tools["Player tools<br/>step, look, help, note"]
+  tools["Player tools<br/>step, look, help, note tools"]
   engine["playtrace<br/>holds the run, one step at a time"]
   adapter["Adapter<br/>a small program per game"]
   game["The game<br/>unchanged"]

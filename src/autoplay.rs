@@ -625,7 +625,7 @@ pub fn run(run: &mut Run, game: &Game, o: &Opts) -> Result<()> {
                             // The planner may append a note at its summary points, only with notes on and only
                             // at its own choice. It goes to the game notebook; this segment's snapshot stays as is.
                             if let (Some(r), Some(text)) = (&reader, note.filter(|n| !n.trim().is_empty())) {
-                                match crate::player_text::read_knobs_or_default(&dir, None).and_then(|k| notebook::build_entry(&dir, &text, "planner", None, false, None, None, k.note_limit, None)).and_then(|e| notebook::append_for(&dir, None, &r.path, &e)) {
+                                match crate::player_text::read_knobs_or_default(&dir, None).and_then(|k| notebook::build_entry(&dir, &text, "planner", None, k.note_limit, None)).and_then(|e| notebook::append_for(&dir, None, &r.path, &e)) {
                                     Ok(_) => data["note"] = json!(true),
                                     Err(e) => eprintln!("warning: planner note not written: {e:#}"),
                                 }

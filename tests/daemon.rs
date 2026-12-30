@@ -695,7 +695,7 @@ fn clients_take_no_run_lock() {
     let t = Instant::now();
     ok(&["act", &run, "hold right 5"]);
     ok(&["act", &run, "look"]);
-    ok(&["note", &run, "--notebook", g.join("nb.jsonl").to_str().unwrap(), "--", "pit at 12"]);
+    ok(&["save-note", "--run", &run, "--notebook", g.join("nb.jsonl").to_str().unwrap(), "pit at 12"]);
     ok(&["fork", &run, "--at", "3"]);
     assert_eq!(ok(&["daemon", "status", &run]), "running at tick 5\n");
     assert!(t.elapsed() < Duration::from_secs(20), "none of them waited for the daemon's lock: {:?}", t.elapsed());

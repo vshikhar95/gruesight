@@ -51,8 +51,8 @@ rc=$?
 # Record the transport difference in surface.json (newest one the server wrote during this run).
 SF=""; [ "$AFTER" = ask ] || SF=$(ls -t "$PLAYTRACE_RUN"/cycle/surface*.json 2> /dev/null | while read -r f; do grep -qxF "$(basename "$f")" "$TMP/seen" || { echo "$f"; break; }; done)
 if [ -n "$SF" ]; then
-  if [ "${PLAYTRACE_ROLE:-player}" = reflect ]; then RT=note,notes; else
-    RT=step,look,help; [ -n "${PLAYTRACE_NOTEBOOK:-}" ] && { RT=$RT,notes; [ "${PLAYTRACE_MEMORY_WRITE:-free}" != off ] && RT=$RT,note,replace_note,withdraw_note; }
+  if [ "${PLAYTRACE_ROLE:-player}" = reflect ]; then RT=save_note,replace_note,list_notes; else
+    RT=step,look,help; [ -n "${PLAYTRACE_NOTEBOOK:-}" ] && { RT=$RT,list_notes; [ "${PLAYTRACE_MEMORY_WRITE:-free}" != off ] && RT=$RT,save_note,replace_note; }
   fi
   NAMES=$CODEX_BASE_TOOLS; for t in ${RT//,/ }; do NAMES=$NAMES,mcp__playtrace__$t; done
   CV=$(env -i HOME="$UH" PATH="$BINDIR:$PATH" CODEX_HOME="$CH" codex --version 2> /dev/null | head -1)

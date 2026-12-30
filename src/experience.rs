@@ -365,18 +365,6 @@ pub fn observed(src: &Source, obs_tick: u64, key: &str) -> Option<i64> {
 /// Claim keys and their tolerance in percent of the claimed value.
 pub const CLAIMS: [(&str, i64); 3] = [("tap_rise", 20), ("full_jump_rise", 10), ("full_jump_across", 15)];
 
-/// "3", "3.0" or "3.05" tiles to tenths, rounded half up on the second digit (integer math).
-pub fn parse_tenths(v: &str) -> Option<i64> {
-    let (int, frac) = v.split_once('.').unwrap_or((v, ""));
-    let (int, mut digits) = (int.parse::<i64>().ok().filter(|i| *i >= 0)?, frac.chars());
-    if !frac.chars().all(|c| c.is_ascii_digit()) {
-        return None;
-    }
-    let tenth = digits.next().map_or(0, |c| i64::from(c.to_digit(10).unwrap_or(0)));
-    let round = digits.next().is_some_and(|c| c >= '5');
-    Some(int * 10 + tenth + i64::from(round))
-}
-
 pub fn fmt_tenths(t: i64) -> String {
     tenths(t)
 }

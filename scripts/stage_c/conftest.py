@@ -302,14 +302,14 @@ FAKE_COMMANDS = r"""import json, os, sys
 a = sys.argv[1:]
 def opt(name):
     return a[a.index(name) + 1] if name in a else None
-if a[0] == "note":   # one entry shaped like src/notebook.rs's Entry (run in evidence, `source` from --source); NOTE_FAIL=1 fails
+if a[0] in ("save-note", "replace-note"):   # one entry shaped like src/notebook.rs's Entry (run in evidence, `source` from --source); NOTE_FAIL=1 fails
     if os.environ.get("NOTE_FAIL"):
         sys.exit(1)
-    text = a[a.index("--") + 1]
-    e = {"id": "n%d" % abs(hash(text) % 10**6), "fact": text, "evidence": [{"run": os.path.basename(a[1].rstrip("/")), "tick": 0, "event_ids": []}], "by": "agent",
+    text = a[-1]
+    e = {"id": "n%d" % abs(hash(text) % 10**6), "fact": text, "evidence": [{"run": os.path.basename(opt("--run").rstrip("/")), "tick": 0, "event_ids": []}], "by": "agent",
          "created": "2026-01-02T03:04:05Z", "source": opt("--source")}
-    if opt("--replaces"):
-        e["replaces"] = opt("--replaces")
+    if a[0] == "replace-note":
+        e["replaces"] = a[-2]
     with open(opt("--notebook"), "a") as f:
         f.write(json.dumps(e) + "\n")
     print("noted %s" % e["id"])
@@ -336,7 +336,7 @@ def fake_bin(tmp_path):
         init = "import sys; sys.path.insert(0, %r); import conftest; conftest.make_db(sys.argv[1])" % os.path.dirname(os.path.abspath(__file__))
         b.write_text('#!/bin/sh\n[ "$1" = schema-sha ] && { echo %s; exit 0; }\n'
                      '[ "$1" = workspace ] && [ "$2" = init ] && exec "%s" -c "%s" "$PLAYTRACE_WORKSPACE"\n'   # `workspace init`: the fixture builds the database from schema/workspace.sql
-                     '[ "$1" = note ] || [ "$1" = recap ] || [ "$1" = notes ] && exec "%s" "%s" "$@"\n'   # the note-method tools
+                     'case "$1" in save-note|replace-note|list-notes|recap) exec "%s" "%s" "$@";; esac\n'   # the note-method tools
                      '[ "$1" = notebook ] && exit 0\n'   # `notebook holds`: the notes are there
                      '[ "$1" = run-counts ] && [ "$3" = --json ] && cat "%s/$2.json" 2>/dev/null\n' % (hashlib.sha256(SCHEMA.read_bytes()).hexdigest(), sys.executable, init, sys.executable, fake, d))
         b.chmod(b.stat().st_mode | stat.S_IEXEC)

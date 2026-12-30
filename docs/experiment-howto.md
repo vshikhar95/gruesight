@@ -106,7 +106,7 @@ An arm config may carry a disguise. Its `[lexicon]` path is relative to the arm 
 |---|---|
 | `step_budget` | The arm's budget (else the manifest's). The harness closes the run on the step that spends it. |
 | `budget_shown` | `hidden`, `start` or `every_step`: whether the player is told the budget (`hidden`). |
-| `claims_told` | Whether notes show their check status to the player (false). |
+| `claims_told` | Whether the player sees each note's status tag (false). Only notes made before 2026-12-30 can carry a claim to check, so for new notebooks leave it out. |
 | `note_limit` | Longest note in characters (500; from 1 to 4000). |
 | `turn_cap` | Hidden limit on model turns (3 x the step budget). At least 1, and not below the step budget (a smaller cap would end every run at the cap). The relay gives it to the player's CLI as `--max-turns`; when the CLI stops there the relay closes the run `turn_cap`. |
 | `step_deadline_secs` | Wall seconds one step may keep the game busy before the daemon kills it and closes the run `adapter_failed` (300). Raise it for a slow game. At least 1. |
