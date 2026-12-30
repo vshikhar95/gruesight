@@ -25,13 +25,13 @@ The workspace is refused if it is `/`, your home folder or a folder that contain
 **Python.** The gates run pytest, so the interpreter needs pytest, Python 3.11+ and SQLite 3.51.3 or newer (`/usr/bin/python3` is too old).
 
 ```bash
-make venv                       # runs `uv sync`: creates .venv (Python 3.13, pytest from uv.lock); .venv/ is git-ignored. Use `make UV="pmg uv" venv` if uv is a wrapper for you
+make venv                       # runs `uv sync`: creates .venv (Python 3.13, pytest from uv.lock); .venv/ is git-ignored. Override with `make UV="..." venv` if needed
 export PY=$PWD/.venv/bin/python
 ```
 
 `relay.sh` reads `PY`. If it is unset it uses `.venv/bin/python` when that exists, else it exits 2 and tells you to run `make venv` or set `PY`. For ad-hoc test runs use `uv run pytest`. It checks the SQLite version and pytest first and exits 2 with `relay: PY=... has no pytest` (or `...missing or has SQLite older than 3.51.3`) if either is wrong.
 
-**Also needed.** The release binary (`cargo build --release`), `git` (the manifest must sit in a git repository, because `start` records its commit), and, for a real player, the `claude` command. The relay starts an OpenTelemetry collector from `tools/otelcol/otelcol` under the checkout it runs from (a separate download, git-ignored, so a fresh worktree has none; see README "Agent traces"); `RELAY_NO_OTEL=1` skips it and reads cost from the player's result JSON, which is enough for Codex and the tool-loop; a Claude run without it has no record of its calls and is `INVALID_trace` (section 2).
+**Also needed.** The release binary (`cargo build --release`), `git` (the manifest must sit in a git repository, because `start` records its commit), and, for a real player, the `claude` command. The relay starts an OpenTelemetry collector from `tools/otelcol/otelcol` under the checkout it runs from (a separate download, git-ignored, so a fresh worktree has none; see `docs/reference.md`, "Agent traces"); `RELAY_NO_OTEL=1` skips it and reads cost from the player's result JSON, which is enough for Codex and the tool-loop; a Claude run without it has no record of its calls and is `INVALID_trace` (section 2).
 
 ## 2. The manifest
 
@@ -211,7 +211,7 @@ $RB import <old run dir> --game <game dir>      # writes <old run dir>-imported;
 
 The game folder must be a git repository that contains the commit the old run is pinned to (otherwise: `run is pinned to commit ... is not in a git repo`). `import` and `new` write under the game's runs folder. To leave a real game's folder untouched, work on a clone: `git clone <game> $SCRATCH/game`, copy its `playtrace.toml` if that file is not committed, copy the old run (and any lexicon file) into `$SCRATCH/game/runs/`, and give the commands `--game $SCRATCH/game`.
 
-The import replays the run to verify it, stores it as one step per input, and closes it. A second import is refused (one old run is one stored run). If it was interrupted, run the same command again. Details: README "Legacy runs".
+The import replays the run to verify it, stores it as one step per input, and closes it. A second import is refused (one old run is one stored run). If it was interrupted, run the same command again. Details: `docs/reference.md`, "Legacy runs".
 
 ## 4. The pre-registration and the checks file
 
@@ -336,7 +336,7 @@ Set `exploratory = true`. Use it to try a plan, a player or a game before you co
 
 ## What is not here yet
 
-- **The paid pilot (Task 4.3) was run on 2026-12-01** (`reports/base-rate-pilot-2026-12-01b/base-rate.json` (not published): six no-notes Haiku runs, step budget 40, budget hidden). A study that shows the budget or uses another model or checkpoint needs its own pilot.
+- **The paid pilot was run on 2026-12-01** (six no-notes Haiku runs, step budget 40, budget hidden). A study that shows the budget or uses another model or checkpoint needs its own pilot.
 - **Rebuilding the binary after a commit changes its `binary_pin`** (the build stamps the git commit). Build once after the last commit, write that pin, and do not rebuild before the relay starts. The relay checks the pin before it records the experiment's start, so a refused pin (exit 5) records nothing and uses up no `name`; fix the pin (or rebuild) and run the same manifest again.
 - **Proven live once per connector (2026-12-01)**, on the mock game and on SDLPoP: tool loop with OpenRouter `nvidia/nemotron-3-ultra-550b-a55b:free` and with Ollama `qwen3-coder:30b`, Codex `gpt-6-luna`, Claude `haiku` (with a resumed reflection). `llama3.2` made no valid tool call. The largest-context free OpenRouter model hit an upstream 429. Pick models you have seen play.
 - **`tokens_in` is not comparable across connectors:** Claude's count leaves out cached input, while Codex's, the tool loop's and LangChain's include it.

@@ -1,4 +1,4 @@
-//! The lexicon (docs/run-settings-and-memory-0.md 3): a disguise for what the player is shown. A plain word map
+//! The lexicon: a disguise for what the player is shown. A plain word map
 //! applied at the formatting points (never on a byte stream), plus path redaction for everything the player can
 //! read. Replay, hashes, trace events, inputs, the adapter and the stored notebook never see it.
 //!

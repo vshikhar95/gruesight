@@ -1,4 +1,4 @@
-# Example lexicon for the SDLPoP adapter (docs/run-settings-and-memory-0.md 3). Copy it under the game's runs
+# Example lexicon for the SDLPoP adapter. Copy it under the game's runs
 # dir (a lexicon path is confined like the notebook) and pass `--lexicon FILE`.
 #
 # Deliberately small: it maps only the names that identify the game (Prince, princess, Jaffar, vizier, and

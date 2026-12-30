@@ -1,4 +1,4 @@
-//! Spec 0 step 6 (docs/run-settings-and-memory-0.md 1.7, 1.9, 2.2-2.4, 4.1-4.2): write-mode enforcement,
+//! Memory write-mode enforcement,
 //! `note --at`, entry source/model, the channel-inclusion reading rule, trailing flags, the private frames
 //! dir and path-free notes output under `PLAYTRACE_ROLE`.
 

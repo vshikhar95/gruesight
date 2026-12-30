@@ -1,4 +1,4 @@
-//! Run settings (docs/run-settings-and-memory-0.md 1): header fields, presets, the run config file,
+//! Run settings: header fields, presets, the run config file,
 //! fork tightening, per-call overrides, PLAYTRACE_RUN and the data policy, against the mock adapter.
 
 use serde_json::{Value, json};

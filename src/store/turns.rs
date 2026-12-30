@@ -1,5 +1,5 @@
 //! What the players of a run said and did, as rows: `model_turns` (one per model response) and `turn_calls` (one per
-//! tool call), and the sha a ledger row pins them with (docs/player-data-design.md sections 3 and 6).
+//! tool call), and the sha a ledger row pins them with.
 //!
 //! A run's turns are written whole, in one transaction, after the run is closed (`replace`). Writing them again replaces
 //! them, which is how a parser fix reaches old runs; it is refused when a ledger row pins another dump of them.

@@ -1,0 +1,38 @@
+name: Bug report
+description: Report a bug, replay mismatch, or crash in playtrace
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue! We currently accept issues only (no external pull requests — see `CONTRIBUTING.md`).
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Briefly describe what went wrong and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command and output
+      description: Paste the exact command you ran and the output or error message.
+      render: shell
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, playtrace version/commit, and adapter/game (if applicable).
+      placeholder: "macOS 15 arm64, playtrace v0.1.0, brogue"
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Minimal steps (or run directory details) needed to reproduce the issue.
+    validations:
+      required: false

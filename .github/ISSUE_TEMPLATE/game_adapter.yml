@@ -1,0 +1,29 @@
+name: Game or engine adapter request
+description: Request support for a game engine SDK or reference game adapter
+labels: ["enhancement"]
+body:
+  - type: input
+    id: game_or_engine
+    attributes:
+      label: Game or engine
+      description: Name and link to the open-source game or engine.
+      placeholder: "Godot 4 / Open-source turn-based game"
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Request type
+      options:
+        - Engine SDK (e.g. Godot, Unity, Love2D)
+        - Reference game adapter
+        - Existing adapter fix
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details & determinism notes
+      description: How does the game advance ticks/turns, does it run headless, and what licence is it under?
+    validations:
+      required: true

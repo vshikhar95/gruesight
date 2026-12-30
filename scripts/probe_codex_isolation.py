@@ -2,7 +2,7 @@
 """What can an isolated Codex player reach? Runs the real `codex` with players/codex/config.toml against a FAKE model on this machine: no login, no cost, no
 network. The fake model answers every request with one scripted `exec` call that tries a way out, so the answer does not depend on what a real model is willing to do.
 usage: scripts/probe_codex_isolation.py [codex-binary]     (default: `codex` on PATH)     exit 0 = every check passed, 1 = a way out or a changed tool list
-Run it whenever the Codex version changes (docs/player-data-design.md section 10): a new version may add a shell or a file tool."""
+Run it whenever the Codex version changes: a new version may add a shell or a file tool."""
 import json
 import os
 import re

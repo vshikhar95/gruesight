@@ -1,4 +1,4 @@
-//! Notebooks as rows: `notebooks` and `notebook_entries` (docs/player-data-design.md section 7).
+//! Notebooks as rows: `notebooks` and `notebook_entries`.
 //!
 //! The database is the source. A notebook's file holds the live generation's entries, one per line, and is written from
 //! them after the commit (`crate::notebook`), so the first n entries hash like the file's first n lines (`sha256`): that is

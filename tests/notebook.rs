@@ -1,4 +1,4 @@
-//! The per-game notebook (docs/facts-channels-0.md 12): `playtrace save-note`, `replace-note` and `list-notes`, the provenance filter,
+//! The per-game notebook: `playtrace save-note`, `replace-note` and `list-notes`, the provenance filter,
 //! `--notes`, the autoplay snapshots and their replay contract.
 
 use serde_json::Value;

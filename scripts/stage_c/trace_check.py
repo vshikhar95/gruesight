@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Did the player use anything but the game's tools? (docs/player-data-design.md section 10.1; stdlib only)
+"""Did the player use anything but the game's tools? (stdlib only)
 usage: trace_check.py RUN CONNECTOR [--steps N]
        -> one JSON line {"ok", "problems", "calls", "files"}; exit 0 when ok, 1 when not
 

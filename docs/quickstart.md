@@ -53,4 +53,4 @@ target/release/playtrace view <run-dir>             # opens the run as a page
 
 The other games are in [adapters/README.md](../adapters/README.md). To plan your own experiment, read [experiment-howto.md](experiment-howto.md).
 
-**Known limitation.** The text a player gets should hold only what the screen shows, but three of the five included game adapters still add a few facts that aren't on screen, such as the distance to a flagpole far off to the right in Mari0. [adapters/README.md](../adapters/README.md#facts-that-are-not-on-screen) lists them. Keep that in mind when you compare these runs with players that see screenshots.
+**Known limitation.** The text a player gets should hold only what the screen shows, but three of the five included game adapters still add a few facts in text (and four in JSON) that aren't on screen, such as the distance to a flagpole far off to the right in Mari0. [adapters/README.md](../adapters/README.md#facts-that-are-not-on-screen) lists them. Keep that in mind when you compare these runs with players that see screenshots.
