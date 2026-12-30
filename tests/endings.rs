@@ -91,6 +91,13 @@ fn the_losing_event_beats_a_goal_on_the_same_tick() {
     let out = ok(&["act", &run, "hold right 60"]);
     assert!(out.ends_with("The run is lost.\nclosed\n"), "{out}");
     assert_eq!(end(&run), ended("lost", 10));
+    // its own score agrees; a goal named by hand asks only for that event
+    let score = |args: &[&str]| serde_json::from_str::<Value>(&ok(&[&["score", &run], args].concat())).unwrap();
+    let s = score(&[]);
+    assert_eq!((s["status"].as_str(), s["reached"].as_bool(), s["goal_tick"].is_null()), (Some("lost"), Some(false), true), "{s}");
+    assert_eq!(score(&["--goal", "coin"])["status"], "reached");
+    // the plumbing twin's events that never come are ones the mock game takes
+    new(&g, "goal = \"coin[at=-1]\"\nlose = \"coin[at=-2]\"");
 }
 
 /// A fork starts its own count and its own chance at the goal; what happened before the cut is not its doing.

@@ -16,8 +16,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-TESTED = {"claude": "2.1.358", "codex": "0.180.0"}   # the versions this check last passed with (2026-12-30): another one is only worth a look, not a failure
+TESTED = {"claude": ("2.1.330", "2.1.358"), "codex": ("0.163.0", "0.180.0")}   # the versions this check last passed with (2026-12-30): another one is only worth a look, not a failure
 CLAUDE_TOOLS = {"mcp__playtrace__step", "mcp__playtrace__look", "mcp__playtrace__help", "DeferredToolPlaceholder"}   # the last is Claude Code's own: an empty marker, not a tool
+# every other address goes to a proxy that isn't there, so a program that ignores the scripted model fails instead of reaching a real service
+LOCAL_ONLY = {k: v for p in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY") for k, v in ((p, "http://127.0.0.1:9"), (p.lower(), "http://127.0.0.1:9"))} | {"NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1"}
 GOES_ON = "The run continues: the goal is not reached yet. Keep playing."
 
 
@@ -85,7 +87,7 @@ def play(cli, program, pt, tmp, port, name, store, script):
         (d / p).mkdir(parents=True)
     (d / "game/playtrace.toml").write_text('adapter = ["python3", %s]\nhash_interval = 30\n' % json.dumps(str(ROOT / "tests/mock_adapter.py")))
     (d / "run.toml").write_text('[store]\ngoal = "coin"\n' + store)
-    env = {"PATH": os.environ["PATH"], "HOME": str(d / "home"), "TMPDIR": str(tmp), "USER": "check", "NO_PROXY": "127.0.0.1", "PLAYTRACE_BIN": str(pt), "PLAYTRACE_GAME": str(d / "game")}
+    env = {"PATH": os.environ["PATH"], "HOME": str(d / "home"), "TMPDIR": str(tmp), "USER": "check", **LOCAL_ONLY, "PLAYTRACE_BIN": str(pt), "PLAYTRACE_GAME": str(d / "game")}
     r = subprocess.run([str(pt), "new", str(d / "game"), "--config", str(d / "run.toml")], cwd=d, env=env, capture_output=True, text=True)
     if r.returncode:
         raise SystemExit("check_player_cli: no run: " + r.stderr)
@@ -98,10 +100,10 @@ def play(cli, program, pt, tmp, port, name, store, script):
         env.update(ANTHROPIC_BASE_URL=url, ANTHROPIC_API_KEY="none", PLAYTRACE_MODEL="claude-haiku-5-5", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1")
         argv = ["bash", str(ROOT / "players/claude-mcp/run-child.sh"), "40", "Play.", "--output-format", "stream-json", "--verbose"]
     else:
-        # the launcher's `codex` is the real one with the scripted model as its provider; its login is an empty file made here
+        # the launcher's `codex` is the real one with the scripted model as its provider (after `exec`: 0.163 ignores a provider given before it); its login is an empty file made here
         (d / "home/.codex/auth.json").write_text('{"OPENAI_API_KEY":"none"}')
         provider = 'model_providers.check={name="check",base_url="%s/v1",wire_api="responses"}' % url
-        (d / "bin/codex").write_text('#!/usr/bin/env bash\n[ "$1" = exec ] || exec "%s" "$@"\nexec "%s" -c \'model_provider="check"\' -c \'%s\' "$@"\n' % (program, program, provider))
+        (d / "bin/codex").write_text('#!/usr/bin/env bash\n[ "$1" = exec ] || exec "%s" "$@"\nshift\nexec "%s" exec -c \'model_provider="check"\' -c \'%s\' "$@"\n' % (program, program, provider))
         (d / "bin/codex").chmod(0o755)
         env["PATH"] = "%s:%s" % (d / "bin", env["PATH"])
         argv = ["bash", str(ROOT / "players/codex/run-child.sh"), str(d / "out"), "gpt-6-luna", "Play."]
@@ -113,7 +115,7 @@ def play(cli, program, pt, tmp, port, name, store, script):
     subprocess.run([str(pt), "daemon", "stop", str(run)], env=env, capture_output=True)
     last = json.loads((run / "trace.jsonl").read_text().splitlines()[-1])
     f = run / "reminders.jsonl"
-    return code, last["data"]["reason"] if last["kind"] == "run_end" else "still open", [json.loads(x)["text"] for x in f.read_text().splitlines()] if f.exists() else [], Model.asked, err
+    return code, last["data"]["reason"] if last.get("kind") == "run_end" else "still open", [json.loads(x)["text"] for x in f.read_text().splitlines()] if f.exists() else [], Model.asked, err
 
 
 def main():
@@ -130,7 +132,7 @@ def main():
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         version = subprocess.run([program, "--version"], env={"PATH": os.environ["PATH"], "HOME": str(tmp)}, capture_output=True, text=True).stdout.strip()
-        print("%s: %s%s" % (a.cli, version, "" if TESTED[a.cli] in version else " (this check last passed with %s)" % TESTED[a.cli]))
+        print("%s: %s%s" % (a.cli, version, "" if any(v in version for v in TESTED[a.cli]) else " (this check last passed with %s)" % " and ".join(TESTED[a.cli])))
         goal = play(a.cli, program, pt, tmp, server.server_port, "goal", "", [{"action": "wait 1"}, "I am finished.", {"action": "hold right 30"}, "Reached it."])
         # more reminders than Claude Code's own cap of 8
         stuck = play(a.cli, program, pt, tmp, server.server_port, "stuck", "max_resumes = 10\n", [{"action": "wait 1"}, "I am finished."])
