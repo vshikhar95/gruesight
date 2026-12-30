@@ -106,6 +106,13 @@ def test_what_the_twin_keeps_and_what_it_replaces(real, tmp_path):
     assert xf == {"id": "xfer", "config": "arms/xfer.toml", "readers": 2, "checkpoint": "A", "notebooks_from": "ref", "step_budget": 12}
 
 
+def test_a_twin_gets_a_goal_and_a_loss_the_mock_game_knows(real):
+    m = Path(real.manifest_path)
+    m.write_text(m.read_text().replace("seed_order = 5\n", 'seed_order = 5\ngoal = "creature_seen"\ngoal_text = "Find one"\n', 1).replace('id = "ref"\n', 'id = "ref"\nlose = "death"\n', 1))
+    t = tomllib.loads(exp_plumbing.twin_manifest(experiment.load(m), {"A": "/a", "B": "/b"}))
+    assert (t["goal"], t["goal_text"], t["arm"][1]["lose"]) == ("coin[at=-1]", "Find one", "coin[at=-2]") and "lose" not in t
+
+
 def test_a_twin_config_keeps_the_settings_that_do_not_need_the_game(real):
     c = exp_plumbing.twin_arm_configs(real)
     assert sorted(c) == ["arms/rd.toml", "arms/ref-writer.toml", "arms/ref.toml", "arms/xfer.toml"]

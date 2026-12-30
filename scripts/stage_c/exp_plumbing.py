@@ -111,9 +111,11 @@ def twin_manifest(exp, checkpoint_runs):
     m = exp.m
     if m.get("plumbing") or m.get("exploratory"):
         raise PlumbingError("%s is %s manifest: a plumbing record is for a real (frozen) experiment" % (exp.id, "a plumbing" if m.get("plumbing") else "an exploratory"))
+    # The mock game has none of the real game's events: its runs get a goal and a loss that never come, so they play as many steps as the real plan allows.
+    never = {"goal": "coin[at=-1]", "lose": "coin[at=-2]"}
     n = len(exp.plan_rows())
     top = [("name", m["name"] + "-plumbing"), ("game", "../../game"), ("binary_pin", m["binary_pin"]), ("cap_usd", round(1 + 0.1 * n, 2)), ("seed_order", m["seed_order"])]
-    top += [(k, m[k]) for k in ("step_budget", "order", "exclude") + experiment.RUN_SETTINGS if k in m]
+    top += [(k, never.get(k, m[k])) for k in ("step_budget", "order", "exclude") + experiment.RUN_SETTINGS if k in m]
     top += [("plumbing", True), ("prereg", "prereg.md")]
     lines = ["%s = %s" % (k, _v(v)) for k, v in top] + (["[player]"] + ["%s = %s" % (k, _v(v)) for k, v in m["player"].items()] if "player" in m else []) + ["[guards]"] + ["%s = %s" % (k, _v(v)) for k, v in _guards(exp).items()]
     for c in m["checkpoint"]:
@@ -123,7 +125,7 @@ def twin_manifest(exp, checkpoint_runs):
         kept = [("id", a["id"]), ("config", arm_config_name(a, "config")), ("readers", a["readers"])]
         if a["chains"]:
             kept += [("chains", a["chains"]), ("writers_per_chain", a["writers_per_chain"]), ("writer_config", arm_config_name(a, "writer_config"))]
-        kept += [(k, a[k]) for k in ("checkpoint", "notebooks_from", "note_method", "probe", "step_budget") + experiment.RUN_SETTINGS if k in a]
+        kept += [(k, never.get(k, a[k])) for k in ("checkpoint", "notebooks_from", "note_method", "probe", "step_budget") + experiment.RUN_SETTINGS if k in a]
         lines += ["%s = %s" % (k, _v(v)) for k, v in kept]
         if "player" in a:   # the twin plays through the same connector, so its pins and launch checks are the real ones'
             lines += ["[arm.player]"] + ["%s = %s" % (k, _v(v)) for k, v in a["player"].items()]

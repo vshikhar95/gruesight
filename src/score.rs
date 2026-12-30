@@ -25,6 +25,7 @@ pub fn run(
     // Without --goal the run is scored by the goal and the ticks it was started with, whoever played it.
     let own = crate::player_text::read_knobs_or_default(dir, game)?.ends;
     let budget = budget.or(own.tick_budget.filter(|_| goal.is_none()));
+    let lose = own.lose.filter(|_| goal.is_none());
     let Some(goal) = goal.map(str::to_owned).or(own.goal) else { bail!("this run was started without a goal: name one with --goal") };
     let goal = goal.as_str();
     let game = Game::for_run(dir, game)?;
@@ -32,6 +33,7 @@ pub fn run(
     let (replayed, verified) = Run::replay_records(dir, &game, &[], false, None, &trace)?;
     verified.require_hashed_tail()?;
     let condition = objective(goal, &replayed.hello)?;
+    let lose = lose.map(|l| objective(&l, &replayed.hello)).transpose()?;
     let milestone = progress
         .map(|p| objective(p, &replayed.hello))
         .transpose()?;
@@ -52,25 +54,27 @@ pub fn run(
     let deadline = budget.map(|n| start.saturating_add(n));
     let end = deadline.unwrap_or(verified.ticks).min(verified.ticks);
     let eligible = |tick| fork.is_none_or(|f| tick > f) && tick <= end;
-    let reached = doc.beats.iter().find_map(|b| match &b.ev.kind {
-        EventKind::Game(kind)
-            if eligible(b.ev.tick) && condition.matches_data(kind, &b.ev.data) =>
-        {
-            Some(b.ev.tick)
-        }
+    let first = |until: &Until| doc.beats.iter().find_map(|b| match &b.ev.kind {
+        EventKind::Game(kind) if eligible(b.ev.tick) && until.matches_data(kind, &b.ev.data) => Some(b.ev.tick),
         _ => None,
     });
+    let reached = first(&condition);
+    // As in play: the loss wins when both come on one tick.
+    let lost = lose.as_ref().and_then(first).filter(|&l| reached.is_none_or(|r| l <= r));
+    let reached = reached.filter(|_| lost.is_none());
     let fails = doc
         .beats
         .iter()
         .filter(|b| {
             eligible(b.ev.tick)
-                && b.ev.tick <= reached.unwrap_or(end)
+                && b.ev.tick <= reached.or(lost).unwrap_or(end)
                 && matches!(b.std, Some(StandardEvent::Fail { .. }))
         })
         .count();
     let status = if reached.is_some() {
         "reached"
+    } else if lost.is_some() {
+        "lost"
     } else if deadline.is_some_and(|t| verified.ticks >= t) {
         "budget_exhausted"
     } else if closed {
@@ -78,7 +82,7 @@ pub fn run(
     } else {
         "in_progress"
     };
-    let stop = reached.unwrap_or(end);
+    let stop = reached.or(lost).unwrap_or(end);
     // A goal/decision at tick T governs input starting at T+1. Fork drops parent decisions at T.
     let calls = |kind| {
         doc.beats
