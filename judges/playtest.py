@@ -24,6 +24,7 @@ playtest.toml:
     key_env = "OPENROUTER_API_KEY"
     model = "..."
     [checker]                           # same keys; best a different model
+Instead of url and key_env, `cli = "claude"` asks Claude Code on this machine, with the login it already has.
 """
 import base64
 import concurrent.futures
@@ -34,6 +35,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import tomllib
@@ -170,25 +172,56 @@ class Pictures:
 # ---------------------------------------------------------------- models
 
 
-def ask(api, parts):
-    """One question with pictures; returns the JSON object in the reply. Busy providers are tried again."""
-    content = [{"type": "text", "text": x} if isinstance(x, str) else {"type": "image_url", "image_url": {"url": "data:image/png;base64," + base64.b64encode(open(x[0], "rb").read()).decode()}} for x in parts]
+class Refused(Exception):
+    """The answer is no: don't send it again."""
+
+
+def b64(path):
+    with open(path, "rb") as f:
+        return base64.b64encode(f.read()).decode()
+
+
+def chat(api, parts):
+    content = [{"type": "text", "text": x} if isinstance(x, str) else {"type": "image_url", "image_url": {"url": "data:image/png;base64," + b64(x[0])}} for x in parts]
     body = {"model": api["model"], "max_tokens": 16000, "messages": [{"role": "user", "content": content}]}
     key = os.environ.get(api.get("key_env", ""), "")
+    req = urllib.request.Request(api["url"].rstrip("/") + "/chat/completions", json.dumps(body).encode(), {"Authorization": "Bearer " + key, "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=600) as r:
+            return json.load(r)["choices"][0]["message"]["content"] or ""
+    except urllib.error.HTTPError as e:
+        why = f"HTTP {e.code}: {e.read().decode(errors='replace')[:300]}"
+        raise (Refused if e.code < 500 and e.code not in (408, 429) else OSError)(why) from None
+
+
+def claude_code(api, parts):
+    """The installed Claude Code answers one message: no tools, no settings, an empty folder, nothing saved."""
+    content = [{"type": "text", "text": x} if isinstance(x, str) else {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": b64(x[0])}} for x in parts]
+    argv = [api["cli"], "-p", "--model", api["model"], "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--tools", "",
+            "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence", "--system-prompt", "You review games from recorded playtests."]
+    with tempfile.TemporaryDirectory() as empty:
+        try:
+            p = subprocess.run(argv, input=json.dumps({"type": "user", "message": {"role": "user", "content": content}}) + "\n", capture_output=True, text=True, cwd=empty, timeout=900)
+        except subprocess.TimeoutExpired:
+            raise OSError("no answer in 15 minutes") from None
+    done = [x for line in p.stdout.splitlines() if line.startswith("{") and (x := json.loads(line)).get("type") == "result"]
+    if not done or done[-1].get("is_error"):
+        raise Refused(str(done[-1].get("result") if done else p.stderr.strip() or p.stdout.strip())[-300:])
+    return done[-1]["result"]
+
+
+def ask(api, parts):
+    """One question with pictures; returns the JSON object in the reply. Busy providers are tried again."""
     why = ""
     for attempt in range(6):
         if attempt:
             print(f"trying again: {api['model']}: {why[:160]}", file=sys.stderr, flush=True)
             time.sleep(min(60, 5 * 2**attempt))
-        req = urllib.request.Request(api["url"].rstrip("/") + "/chat/completions", json.dumps(body).encode(), {"Authorization": "Bearer " + key, "Content-Type": "application/json"})
         try:
-            with urllib.request.urlopen(req, timeout=600) as r:
-                text = json.load(r)["choices"][0]["message"]["content"] or ""
-        except urllib.error.HTTPError as e:
-            why = f"HTTP {e.code}: {e.read().decode(errors='replace')[:300]}"
-            if e.code < 500 and e.code not in (408, 429):
-                break  # a refusal is an answer: don't send it again
-            continue
+            text = (claude_code if "cli" in api else chat)(api, parts)
+        except Refused as e:
+            why = str(e)
+            break
         except (OSError, KeyError, IndexError, TypeError, ValueError) as e:
             why = f"{type(e).__name__}: {e}"
             continue

@@ -29,13 +29,15 @@ key_env = "OPENROUTER_API_KEY"
 model = "another one"
 ```
 
+To ask Claude Code on your own machine instead, with the login it already has, write `cli = "claude"` and `model = "sonnet"` in place of `url`, `key_env` and `model`. It gets no tools and none of your settings.
+
 ## How it works
 
 1. **Replay.** Each run is replayed on the game as it is now and compared with its recorded hashes. If one differs, the review stops, because its pictures would show another game.
 2. **What happened.** The buttons, the events and each new line of the game's own text, at every change of input. Text by the adapter's author is left out, and so is the player's reasoning.
 3. **Pictures.** The game's real screen at the start, the end, each new place, and each failure with the two moments before it. Then each reviewer names more moments that it wants to see. A review covers the picture even when the player only got text.
 4. **Findings.** Each one names the pictures that show it and puts the problem with the game, the adapter or the player. A finding that names no picture the reviewer saw is dropped, and the report says how many were.
-5. **Check.** The checker sees one finding, its pictures and the text a player got there, and tries to disprove it. Rejected findings stay in the report, at the end.
+5. **Check.** The checker sees one finding, its pictures, the text a player got there and the whole log of those runs, and tries to disprove it. Rejected findings stay in the report, at the end.
 
 Use runs of the same start, with a person and with models. What happens to every player says something about the game; what happens to one may only say something about that player.
 

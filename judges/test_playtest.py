@@ -64,8 +64,9 @@ def toy(tmp_path):
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Model)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
 
-    def go(playtrace="true", model="m"):
-        (tmp_path / "p.toml").write_text(f'game = "game"\ngoal = "g"\nroles = ["designer"]\n[[runs]]\ndir = "run"\nplayer = "person"\n[reviewer]\nurl = "http://127.0.0.1:{srv.server_port}"\nmodel = "{model}"\n')
+    def go(playtrace="true", model="m", reviewer=None):
+        reviewer = reviewer or f'url = "http://127.0.0.1:{srv.server_port}"'
+        (tmp_path / "p.toml").write_text(f'game = "game"\ngoal = "g"\nroles = ["designer"]\n[[runs]]\ndir = "run"\nplayer = "person"\n[reviewer]\n{reviewer}\nmodel = "{model}"\n')
         return subprocess.run([sys.executable, HERE / "playtest.py", tmp_path / "p.toml", tmp_path / "out"], capture_output=True, text=True, env={"PLAYTRACE": playtrace, "PATH": "/usr/bin:/bin"})
 
     yield go, tmp_path, asked
@@ -113,3 +114,28 @@ def test_a_refusal_is_not_sent_again(toy):
     go, tmp, asked = toy
     p = go(model="refuses")
     assert p.returncode == 1 and "HTTP 422" in p.stderr and len(asked) == 1
+
+
+CLAUDE = '''import json, sys
+m = json.loads(sys.stdin.readline())["message"]["content"]
+text = "".join(p.get("text", "") for p in m)
+pictures = sum(p["type"] == "image" and p["source"]["media_type"] == "image/png" for p in m)
+r = {"verdict": "shown", "kind": "game", "reason": f"{pictures} pictures"} if "try to disprove" in text else {"moments": ["A9"], "findings": [{"kind": "game", "title": "T", "what": "w", "moments": ["A9"]}] if pictures else []}
+print(json.dumps({"type": "system"}))
+print(json.dumps({"type": "result", "is_error": "opus" in sys.argv, "result": "not signed in" if "opus" in sys.argv else json.dumps(r)}))
+'''
+
+
+@pytest.mark.parametrize("model", ["sonnet", "opus"])
+def test_claude_code_can_review(toy, model):
+    go, tmp, asked = toy
+    cli = tmp / "claude"
+    cli.write_text(f"#!{sys.executable}\n" + CLAUDE)
+    cli.chmod(0o755)
+    p = go(model=model, reviewer=f'cli = "{cli}"')
+    assert not asked, "nothing may go to a web API"
+    if model == "opus":
+        assert p.returncode == 1 and "not signed in" in p.stderr and "trying again" not in p.stderr
+    else:
+        f, = json.loads((tmp / "out/review.json").read_text())["reviews"][0]["findings"]
+        assert f["check"] == {"verdict": "shown", "kind": "game", "reason": "1 pictures"}
