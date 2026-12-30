@@ -15,7 +15,7 @@ make venv
 experiments/quickstart/quickstart.sh --out /tmp/playtrace-quickstart
 ```
 
-It asks whether notes from an earlier run help, in three short runs: one player without notes, one that writes notes, and one that starts with those notes. The script makes a **checkpoint** (the run every player starts from) and a **manifest** (the plan, `experiment.toml`). The **relay** then plays each run, replays it to check it, and records it in the **ledger**. At the end the experiment is **sealed**, which means complete and locked:
+It shows how an experiment works from start to finish. The example question is whether notes from an earlier run help (notes are an optional extra, used here because they make a small example). There are three short runs: one player without notes, one that writes notes, and one that starts with those notes. The script makes a **checkpoint** (the run every player starts from) and a **manifest** (the plan, `experiment.toml`). The **relay** then plays each run, replays it to check it, and records it in the **ledger**. At the end the experiment is **sealed**, which means complete and locked:
 
 ```text
 run  arm    role    status   steps ticks deaths notes read

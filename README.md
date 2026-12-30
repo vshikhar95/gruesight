@@ -5,7 +5,7 @@
 A small program for each game, called an **adapter**, describes the screen in words and presses the buttons the player chooses. The game waits while the model thinks. You can use playtrace to:
 
 - **watch how a model plays** a real game and look through every step afterwards;
-- **compare players fairly**: two models, or the same model with and without notes from earlier games;
+- **compare players fairly**: two models, or the same model under two different conditions, over the same start and number of steps;
 - **let a model play-test your own game**, with a recording you can replay for every problem it finds.
 
 It works with Claude, Codex, and free or local models. macOS and Linux.

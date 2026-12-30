@@ -1,6 +1,6 @@
 # Overview: how playtrace works
 
-playtrace lets a language model play a real game as text, records every step, and can play the recording again to prove it is what happened. On top of that it runs experiments, such as "do notes from earlier runs help?".
+playtrace lets a language model play a real game as text, records every step, and can play the recording again to prove it is what happened. On top of that it runs experiments, such as "which of these two models gets further?".
 
 ## One run
 
@@ -37,7 +37,7 @@ flowchart LR
   ledger -- "next run" --> relay
 ```
 
-- Each group in the comparison is an **arm**, for example "no notes" and "notes from earlier runs".
+- Each group in the comparison is an **arm**, for example one model and another. Optional extras can be compared the same way, such as letting a player keep notes from one run to the next; they are off unless the plan turns them on.
 - Every run starts from the same **checkpoint**, a saved point in the game.
 - After each run the relay checks its replay and what the player did. A player that used anything but the game tools gets an invalid row.
 - An **exploratory** experiment skips the freeze. It can be sealed, but it is never analysed as a result.
