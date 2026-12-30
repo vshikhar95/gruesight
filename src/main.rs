@@ -269,7 +269,7 @@ enum Cmd {
         #[arg(long)]
         game: Option<PathBuf>,
     },
-    /// Serve this run's player tools (step, look, help, and note/notes with --notebook) as a stdio MCP server.
+    /// Serve this run's player tools (step, look, help, and the note tools with --notebook) as a stdio MCP server.
     Mcp(mcp::McpArgs),
     /// Print the nested timeouts of a run: the connector's wait, and the client's tool timeout in ms (for `MCP_TOOL_TIMEOUT`).
     McpTimeouts {

@@ -183,21 +183,16 @@ player_text! {
     STEP_HINT = r#"step takes only {"action": "<game action>"}, e.g. {"action": "hold <button> 30"}. The run is fixed for this session."#;
     PICTURE_BELOW = "The game's screen at this tick is the picture that follows.";
     NO_ARGS_HINT = "look and help take no arguments. The run is fixed for this session.";
-    NOTE_HINT = r#"note takes only {"text": "..."}. The run is fixed for this session."#;
-    REPLACE_NOTE_HINT = r#"replace_note takes only {"id": "<8-hex note id>", "text": "..."}. Run notes to see the ids."#;
-    WITHDRAW_NOTE_HINT = r#"withdraw_note takes only {"id": "<8-hex note id>"}. Run notes to see the ids."#;
-    REFLECT_NOTE_HINT = r#"note takes {"text": "...", "replaces"?: "<8-hex note id>", "claim"?: {"key": "tap_rise"|"full_jump_rise"|"full_jump_across", "tiles": <number>}, "retract"?: true}. The run is fixed for this session."#;
-    NOTES_HINT = "notes takes no arguments";
-    REFLECT_NOTES_HINT = r#"notes takes only {"all"?: true}"#;
-    // draft player text: serde's own wording is never shown (it changes with a dependency version); these four are ours
+    NOTE_HINT = r#"save_note takes only {"text": "..."}. The run is fixed for this session."#;
+    REPLACE_NOTE_HINT = r#"replace_note takes only {"id": "<8-hex note id>", "text": "..."}. Call list_notes to see the ids."#;
+    WITHDRAW_NOTE_HINT = r#"withdraw_note takes only {"id": "<8-hex note id>"}. Call list_notes to see the ids."#;
+    NOTES_HINT = "list_notes takes no arguments";
+    // draft player text: serde's own wording is never shown (it changes with a dependency version); these are ours
     BAD_ARGS_UNKNOWN_FIELD = "bad arguments for {tool}: unknown field `{field}`";
     BAD_ARGS_MISSING_FIELD = "bad arguments for {tool}: missing field `{field}`";
     BAD_ARGS_WRONG_TYPE = "bad arguments for {tool}: `{path}` has the wrong type";
-    // draft player text: a value outside an enum (for example an unknown `claim.key`), which is not a wrong type
-    BAD_ARGS_BAD_VALUE = "bad arguments for {tool}: `{path}` is not one of the allowed values";
     BAD_ARGS_GENERIC = "bad arguments for {tool}: they do not match what the tool takes";
-    RETRACT_NEEDS_REPLACES = "bad arguments for note: `retract` needs `replaces` (the id of the note to withdraw)";
-    NOTE_BAD_ID = "bad arguments for {tool}: `{field}` must be an 8-character note id like 0a1b2c3d";
+    NOTE_BAD_ID = "bad arguments for {tool}: `id` must be an 8-character note id like 0a1b2c3d";
     UNKNOWN_TOOL = "unknown tool `{name}`; the tools are: {names}";
     UNKNOWN_TOOL_FIX = "call one of those tools";
     BAD_JSON = "the arguments for `{tool}` are not valid JSON";
@@ -314,7 +309,7 @@ player_text! {
     FIX_NOTE_BAD_TEXT = "write one line of plain text about the game, with no email address";
     FIX_NOTE_TOO_LONG = "shorten the note to its one key fact";
     FIX_BAD_CLAIM = "give the claim as key=value in tiles, with one of the keys listed";
-    FIX_NO_SUCH_NOTE = "run notes to see the ids of the notes that exist";
+    FIX_NO_SUCH_NOTE = "list the notes to see the ids that exist";
     FIX_OTHER = "send `look` to see the current state before retrying";
 
     // ---- what a step prints besides the game's own words
@@ -355,7 +350,7 @@ player_text! {
     CLAIM_WANTS_PAIR = "--claim wants key=value, got {got}";
     CLAIM_UNKNOWN_KEY = "unknown claim key {key}; keys: {keys}";
     CLAIM_BAD_VALUE = "claim value {value}: say tiles, like 3.0";
-    NO_SUCH_NOTE = "--replaces {id}: no such note in {where}";
+    NO_SUCH_NOTE = "{id}: no such note in {where}";
     /// The `--death` line of the note help, shown on reflect runs only.
     AT_HELP = "To cite a death from the recap, add `--death <N>` (optional); the harness records the place.";
     NOTE_AT_ONLY_CLOSED = "--at is only for notes on a closed reflect run (memory.write=reflect-self or reflect-writer)";

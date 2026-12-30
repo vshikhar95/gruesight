@@ -16,7 +16,7 @@ Declaration keys (exactly these; anything else is refused):
               a method that only asks, to the WRITER guard (writer_model, writer_ceiling_usd); a method with both declares `model`/`ceiling_usd` for its
               resumes (player) and `ask_model`/`ask_ceiling_usd` for its asks (writer), and must satisfy both (`guard_problems`, at the freeze and the gate)
   writes_notes  note methods only, default true: the method must stamp at least one note, or it fails `no_note` (`reflection` says false: writing none is allowed)
-`during_play` (D11) is NOT a key: nothing reads it yet (the player's `note` tool during play is the run settings' business), so it is refused until a
+`during_play` (D11) is NOT a key: nothing reads it yet (the player's note tools during play is the run settings' business), so it is refused until a
 consumer exists.
 
 The command runs as `cmd... <input.json> <output.json>` in the empty scratch directory `<exp.dir>/scratch/<run_id>/`, with an environment built

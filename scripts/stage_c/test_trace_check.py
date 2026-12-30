@@ -188,6 +188,13 @@ def test_the_calls_after_the_run_may_only_use_the_note_tools(tmp_path):
     assert check(tmp_path, "claude-cli")["problems"] == ["note: look", "note: step"]
 
 
+def test_the_note_tools_pass_under_their_names_now_and_in_older_runs(tmp_path):
+    names = ["save_note", "replace_note", "withdraw_note", "list_notes", "note", "notes"]   # the last two: runs made before 2026-12-30
+    tool_loop(tmp_path, *[{"id": "n%d" % i, "name": n, "is_error": False} for i, n in enumerate(names)])
+    r = check(tmp_path, "tool-loop", steps=1)
+    assert r["ok"] and set(names) <= set(r["calls"]), r
+
+
 def test_an_unknown_connector_is_not_ok(tmp_path):
     assert not check(tmp_path, "new-one")["ok"]
 

@@ -12,7 +12,7 @@ folder with:
   (2026-11-27: a child with that flag still called it).
 - `--allowedTools "Bash(<playtrace>:*)"`: the binary path changes per cycle (a notebook wrapper), so it is passed here, not stored.
 
-The Stage C cycle scripts used it (removed 2026-12-29); the relay refuses it as a launcher. What is still used here is `reflect-a.txt`, the prompt of the `reflection` note method. A cycle is still marked `INVALID_model` if
+The Stage C cycle scripts used it (removed 2026-12-29); the relay refuses it as a launcher. A cycle is still marked `INVALID_model` if
 `claude.json` shows any model besides haiku. Comparability: in profile mode the generic rules move from the user prompt into the
 agent's system prompt and Claude Code's default system prompt is replaced, so profile cycles are a new condition, not a rerun of
 the old ones.

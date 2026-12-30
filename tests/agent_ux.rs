@@ -205,10 +205,10 @@ fn help_is_role_aware_and_filters_told_hints_on_blind_runs() {
     let mut c = Command::new(BIN);
     c.args(["act", &blind, "--notes", "--notebook", nbs, "--", "help"]).env("PLAYTRACE_ROLE", "player").env("PLAYTRACE_TRANSPORT", "mcp");
     let mcp = String::from_utf8(c.output().unwrap().stdout).unwrap();
-    assert!(mcp.contains("use the `note` tool") && mcp.contains("the `notes` tool lists them") && !mcp.contains("playtrace note"), "{mcp}");
+    assert!(mcp.contains("use the `save_note` tool") && mcp.contains("the `list_notes` tool lists them") && !mcp.contains("playtrace note"), "{mcp}");
     c.env("PLAYTRACE_MEMORY_WRITE", "off");
     let ro = String::from_utf8(c.output().unwrap().stdout).unwrap();
-    assert!(!ro.contains("use the `note` tool") && ro.contains("The `notes` tool lists"), "{ro}");
+    assert!(!ro.contains("use the `save_note` tool") && ro.contains("The `list_notes` tool lists"), "{ro}");
 }
 
 #[test]

@@ -30,9 +30,9 @@ elif cmd == "mcp":
         if q["method"] == "initialize":
             r = {"protocolVersion": q["params"]["protocolVersion"], "capabilities": {"tools": {}}, "serverInfo": {"name": "playtrace", "version": "1"}, "instructions": "RETRY RULE"}
         elif q["method"] == "tools/list" and role == "reflect":
-            r = {"tools": [{"name": "note", "description": "Note", "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}]}
-        elif q["method"] == "tools/call" and q["params"]["name"] == "note":
-            r = {"content": [{"type": "text", "text": "noted abc"}], "_meta": {"playtrace/envelope": {"tool": "note", "ok": True, "closed": True}}}
+            r = {"tools": [{"name": "save_note", "description": "Note", "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}]}
+        elif q["method"] == "tools/call" and q["params"]["name"] == "save_note":
+            r = {"content": [{"type": "text", "text": "noted abc"}], "_meta": {"playtrace/envelope": {"tool": "save_note", "ok": True, "closed": True}}}
         elif q["method"] == "tools/list":
             r = {"tools": [{"name": "step", "description": "Advance", "inputSchema": schema}, {"name": "look", "description": "Look", "inputSchema": {"type": "object", "properties": {}}}]}
         else:
@@ -159,7 +159,7 @@ def test_who_answered(tmp_path):
 
 @needs_langchain
 def test_after_the_run_the_session_goes_on_or_a_fresh_question_is_asked(tmp_path):
-    script = [{"text": "I try.", "calls": [["step", {"action": a}] for a in "abc"]}, {"when": "What did you learn", "text": "This.", "calls": [["note", {"text": "jump"}]]}, {"when": "noted abc", "text": "Done."},
+    script = [{"text": "I try.", "calls": [["step", {"action": a}] for a in "abc"]}, {"when": "What did you learn", "text": "This.", "calls": [["save_note", {"text": "jump"}]]}, {"when": "noted abc", "text": "Done."},
               {"when": "One question", "text": "42"}]
     out, run, played = launch(tmp_path, script, budget=2)
     note = {"after": ("--resume", out["session_id"]), "PLAYTRACE_ROLE": "reflect", "PLAYTRACE_RECORD": str(run / "cycle/note"), "prompt": "What did you learn?"}
@@ -167,8 +167,8 @@ def test_after_the_run_the_session_goes_on_or_a_fresh_question_is_asked(tmp_path
     assert (got["subtype"], got["num_turns"], got["session_id"], got["modelUsage"]["m1"]["inputTokens"]) == ("success", 2, out["session_id"], 20), "a note on the closed run does not end the call"
     body, m = sent[0]["body"], sent[0]["body"]["messages"]
     assert m[:3] == played[0]["body"]["messages"] + [m[2]] and [x["role"] for x in m] == ["system", "user", "assistant", "tool", "tool", "tool", "user"] and m[2]["content"] == "I try."
-    assert "the session is over" in json.dumps(m[5]) and m[6]["content"] == "What did you learn?" and [t["function"]["name"] for t in body["tools"]] == ["note"]
-    assert [[c["name"] for c in l["calls"]] for l in rows(run / "cycle/note/log.jsonl")] == [["note"], []] and len(rows(run / "play/log.jsonl")) == 1
+    assert "the session is over" in json.dumps(m[5]) and m[6]["content"] == "What did you learn?" and [t["function"]["name"] for t in body["tools"]] == ["save_note"]
+    assert [[c["name"] for c in l["calls"]] for l in rows(run / "cycle/note/log.jsonl")] == [["save_note"], []] and len(rows(run / "play/log.jsonl")) == 1
     # a probe after the note method continues from where that ended, and asks a fresh question with no tools and nothing of the run
     _, _, sent = launch(tmp_path, script, **{**note, "PLAYTRACE_RECORD": str(run / "cycle/probe"), "prompt": "One question"})
     assert [x["role"] for x in sent[0]["body"]["messages"]][7:] == ["assistant", "tool", "assistant", "user"]

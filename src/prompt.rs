@@ -34,7 +34,7 @@ pub struct PromptArgs {
     /// The memory-read setting: the notebook line is present (until `--preset P` exists, this flag stands for it).
     #[arg(long)]
     pub notebook_read: bool,
-    /// The memory-write setting `free` (the note tool); needs --notebook-read in player-1.
+    /// The memory-write setting `free` (the note tools); needs --notebook-read in player-1.
     #[arg(long)]
     pub notebook_write: bool,
     /// relay-0 only: the reflect turn, whose end is not announced (spec 4.1).
@@ -107,12 +107,14 @@ pub fn render(a: &PromptArgs) -> Result<Rendered> {
             if a.notebook_write && !a.notebook_read {
                 bail!("--notebook-write needs --notebook-read");
             }
+            // the commands of the bash wording, the tools of the other
+            let (list, save) = if id == "player-1" { ("notes", "note") } else { ("list_notes", "save_note") };
             let nb = match (a.notebook_read, a.notebook_write) {
-                (false, _) => "",
-                (true, false) => "A notebook for this game persists across runs; read it with notes.\n",
-                (true, true) => "A notebook for this game persists across runs; read it with notes, or add to it with note.\n",
+                (false, _) => String::new(),
+                (true, false) => format!("A notebook for this game persists across runs; read it with {list}.\n"),
+                (true, true) => format!("A notebook for this game persists across runs; read it with {list}, or add to it with {save}.\n"),
             };
-            Rendered { template: id, system: fill(system, CALL_BASH, nb), user: fill(user, CALL_BASH, nb) }
+            Rendered { template: id, system: fill(system, CALL_BASH, &nb), user: fill(user, CALL_BASH, &nb) }
         }
     })
 }

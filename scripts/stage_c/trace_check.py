@@ -19,8 +19,8 @@ The note method's and the probe's calls: cycle/note and cycle/probe, two folders
 there were calls."""
 import argparse, glob, json, os, re, sys
 
-GAME_TOOLS = {"step", "look", "help", "note", "replace_note", "withdraw_note", "notes"}
-NOTE_TOOLS = {"note", "notes"}   # after the run: a note method's resumed session has these two, a fresh call has none
+NOTE_TOOLS = {"save_note", "replace_note", "withdraw_note", "list_notes", "note", "notes"}   # after the run: a note method's resumed session has these, a fresh call has none. `note` and `notes` are the names in runs made before 2026-12-30
+GAME_TOOLS = {"step", "look", "help"} | NOTE_TOOLS
 SERVER = "playtrace"
 # Tools of the client itself that reach neither a file nor the network, each exempted by name after it was seen in a real trace.
 CODEX_HARMLESS = {"clock__curr_time"}

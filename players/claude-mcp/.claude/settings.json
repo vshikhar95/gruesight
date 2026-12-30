@@ -1,7 +1,7 @@
 {
   "permissions": {
     "defaultMode": "dontAsk",
-    "allow": ["mcp__playtrace__step", "mcp__playtrace__look", "mcp__playtrace__help", "mcp__playtrace__note", "mcp__playtrace__replace_note", "mcp__playtrace__withdraw_note", "mcp__playtrace__notes"],
+    "allow": ["mcp__playtrace__step", "mcp__playtrace__look", "mcp__playtrace__help", "mcp__playtrace__save_note", "mcp__playtrace__replace_note", "mcp__playtrace__withdraw_note", "mcp__playtrace__list_notes"],
     "deny": ["Bash", "Read", "Write", "Edit", "MultiEdit", "NotebookEdit", "Glob", "Grep", "WebFetch", "WebSearch", "Agent", "Task", "Skill", "TodoWrite"]
   },
   "disableAllHooks": true,

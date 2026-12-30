@@ -461,7 +461,7 @@ def test_analysis_ignores_note_method_names():
 
 def test_the_real_reflection_declaration_loads_and_pins_its_prompt():
     d = note_method.load_declaration(note_method.REPO_ROOT / "note-methods" / "reflection.toml")
-    assert (d["id"], d.get("model"), d["ceiling_usd"], d["files"]) == ("reflection", None, 0.1, ["players/claude/reflect-a.txt"])
+    assert (d["id"], d.get("model"), d["ceiling_usd"], d["files"]) == ("reflection", None, 0.1, ["note-methods/reflection.txt"])
     assert note_method.command_of(d)[1].endswith("note-methods/reflection.py")
 
 

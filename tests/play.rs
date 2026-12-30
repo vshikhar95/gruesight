@@ -545,7 +545,7 @@ fn after_the_run_the_session_goes_on_or_a_fresh_question_is_asked() {
     let ask = seen.lock().unwrap()[0].clone();
     assert!(msgs_of(&ask).len() == 1 && content(&ask["messages"][0]) == "Aside?" && ask.get("tools").is_none_or(|t| t.as_array().unwrap().is_empty()), "{ask}");
 
-    let (base, seen) = mock(vec![two("This.", json!([c("n1", "note", r#"{"text":"jump before the edge"}"#)])), text_reply("Done.")]);
+    let (base, seen) = mock(vec![two("This.", json!([c("n1", "save_note", r#"{"text":"jump before the edge"}"#)])), text_reply("Done.")]);
     let mut a = reflect.to_vec();
     a.extend(["--prompt", "What did you learn?"]);
     let out = play(&run, &g, &base, &a);
@@ -559,7 +559,7 @@ fn after_the_run_the_session_goes_on_or_a_fresh_question_is_asked() {
     assert!(!sent.contains("SECRET WHY") && !sent.contains("Aside?") && content(&m[5]) == "nothing ran: the session is over" && content(&m[6]) == "What did you learn?", "{sent}");
     let mut tools: Vec<&str> = seen[0]["tools"].as_array().unwrap().iter().map(|t| t["function"]["name"].as_str().unwrap()).collect();
     tools.sort_unstable();
-    assert_eq!(tools, ["note", "notes"]);
+    assert_eq!(tools, ["list_notes", "replace_note", "save_note", "withdraw_note"]);
     assert!(fs::read_to_string(&nb).is_ok_and(|t| t.contains("jump before the edge")), "the note is in the notebook");
     assert_eq!((read("play/transcript.jsonl"), segs("play/config.json").len()), (play_log, 1), "the play's own record stays as it was");
     assert_eq!(segs("cycle/note/config.json").iter().map(|s| (s["fresh"] == true, s["session_id"] == *sid)).collect::<Vec<_>>(), [(true, false), (false, true)]);
