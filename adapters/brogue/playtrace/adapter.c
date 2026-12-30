@@ -111,6 +111,8 @@ static unsigned long flags_at(int x, int y) {
     return f;
 }
 static int solid(int x, int y) { return (flags_at(x, y) & T_OBSTRUCTS_PASSABILITY) != 0; }
+/* A solid thing that gives way or acts when you walk into it: a bloodwort pod, a lever, a glass dewar (playerMoves() in Movement.c). */
+static int reacts(int x, int y) { return known(x, y) && tile_at(x, y)->flags & T_OBSTRUCTS_PASSABILITY && tile_at(x, y)->mechFlags & TM_PROMOTES_ON_PLAYER_ENTRY; }
 static int hazard(int x, int y) { return (flags_at(x, y) & (T_PATHING_BLOCKER & ~T_OBSTRUCTS_PASSABILITY)) != 0; }
 static int can_step(int d) {
     int x = player.loc.x + nbDirs[d][0], y = player.loc.y + nbDirs[d][1];
@@ -162,6 +164,7 @@ static char map_char(int x, int y) {
     if (g == G_UP_STAIRS || tile_at(x, y) == &tileCatalog[DUNGEON_EXIT]) return '<';
     if (g == G_CLOSED_DOOR) return '+';
     if (g == G_OPEN_DOOR || g == G_DOORWAY) return '\'';
+    if (reacts(x, y)) return '*';
     if (f & T_OBSTRUCTS_PASSABILITY) return f & T_OBSTRUCTS_DIAGONAL_MOVEMENT ? '#' : '&';
     if (f & T_IS_DEEP_WATER) return '~';
     if (f & T_AUTO_DESCENT) return '_';
@@ -195,6 +198,7 @@ static void walk_from_player(void) {
 static const char *on_foot(int x, int y, char *b) { /* a square you can't stand on is reached from beside it */
     int d, n = walk[x][y];
     if (n < 0) for (d = 0; d < 4; d++) { int nx = x + nbDirs[d][0], ny = y + nbDirs[d][1]; if (isPosInMap((pos){nx, ny}) && walk[nx][ny] >= 0 && (n < 0 || walk[nx][ny] + 1 < n)) n = walk[nx][ny] + 1; }
+    if (n < 0) for (d = 0; d < 8; d++) if (reacts(x + nbDirs[d][0], y + nbDirs[d][1])) return "behind something solid that you can walk into";
     if (n < 0) return "no known way there";
     sprintf(b, "%d step%s on foot", n, n == 1 ? "" : "s");
     return b;
@@ -363,7 +367,7 @@ static void perceive_map(pt_lines *L) {
     int x, y, x0 = DCOLS, x1 = -1, y0 = DROWS, y1 = -1; char row[DCOLS + 1], tens[DCOLS + 1], ones[DCOLS + 1];
     for (x = 0; x < DCOLS; x++) for (y = 0; y < DROWS; y++) if (map_char(x, y) != ' ') { x0 = min(x0, x); x1 = max(x1, x); y0 = min(y0, y); y1 = max(y1, y); }
     pt_line(L, PT_AUTHORED, NULL, "Map of what you have seen of this level. Column numbers run across the top (tens, then ones), row numbers down the left. "
-            "@ you; # wall; & other solid thing; . floor you can walk on; + closed door (walk into it to open); ' open door; > stairs down; < stairs up or the dungeon exit; "
+            "@ you; # wall; & other solid thing; * solid, but walking into it does something; . floor you can walk on; + closed door (walk into it to open); ' open door; > stairs down; < stairs up or the dungeon exit; "
             "~ deep water; _ chasm or hole; ^ other danger; ! potion; ? scroll; ) weapon; [ armor; / staff or wand; = ring, charm, key or gem; $ gold; : food; "
             "a capital letter is a creature; blank is unexplored.");
     for (x = x0; x <= x1; x++) { tens[x - x0] = x % 10 ? ' ' : (char)('0' + x / 10); ones[x - x0] = (char)('0' + x % 10); }
@@ -432,7 +436,7 @@ static int on_perceive(void *gp, const pt_val *req, pt_w *w) {
         if (!known(x, y) || (x == player.loc.x && y == player.loc.y)) continue;
         k = item_kind(item_at(x, y)); gl = tile_at(x, y)->displayChar;
         if (visible_item(x, y)) { itemName(visible_item(x, y), full, true, true, NULL); what = full; }
-        else what = k >= 0 ? ITEMS[k].name : gl == G_DOWN_STAIRS || gl == G_UP_STAIRS || tile_at(x, y)->mechFlags & TM_LIST_IN_SIDEBAR ? tile_at(x, y)->description : NULL;
+        else what = k >= 0 ? ITEMS[k].name : gl == G_DOWN_STAIRS || gl == G_UP_STAIRS || tile_at(x, y)->mechFlags & TM_LIST_IN_SIDEBAR || reacts(x, y) ? tile_at(x, y)->description : NULL;
         if (what) pt_line(&L, PT_DERIVED, "its position minus yours, in squares", "Seen: %s, %s of you, at column %d row %d, %s.", what, offset(x, y, at), x, y, on_foot(x, y, foot));
     }
     {
@@ -440,7 +444,7 @@ static int on_perceive(void *gp, const pt_val *req, pt_w *w) {
         for (d = 0; d < 8; d++) {
             int nx = player.loc.x + nbDirs[d][0], ny = player.loc.y + nbDirs[d][1]; creature *m = seen_monster(nx, ny);
             sprintf(s + strlen(s), "%s%s: %s%s", d ? "; " : "", BUTTONS[d], m ? monster_name(m) : known(nx, ny) ? tile_at(nx, ny)->description : "unknown",
-                    !known(nx, ny) || can_step(d) || (m && solid(nx, ny)) ? "" : m ? " (out of reach round a corner)" : solid(nx, ny) ? " (blocked)" : " (blocked by a corner)");
+                    !known(nx, ny) || can_step(d) || (m && solid(nx, ny)) ? "" : !m && reacts(nx, ny) ? " (solid, but walking into it does something)" : m ? " (out of reach round a corner)" : solid(nx, ny) ? " (blocked)" : " (blocked by a corner)");
         }
         pt_line(&L, PT_DERIVED, "the eight squares next to you", "Next to you: %s. You stand on %s, at column %d row %d.", s, tile_at(player.loc.x, player.loc.y)->description, player.loc.x, player.loc.y);
     }

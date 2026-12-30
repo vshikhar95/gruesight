@@ -39,5 +39,6 @@ Drives Brogue CE through the playtrace protocol without editing or copying any o
 
 - `lint`, `lint --stress` and `lint --probes` pass; the move checks cover walking, searching, a question refused and accepted, and changing level.
 - Which squares the adapter calls blocked was compared with the game over 12 walks: 1,850 moves, no disagreement.
+- Solid things that act when you walk into them (a bloodwort pod heals, a lever is pulled) are `*` on the map and are listed with their distance. Before 2026-12-30 the text called them blocked.
 - The text of 8 positions and their pictures are identical on both systems. On macOS the pictures first came out at the wrong size (Homebrew's SDL2 runs on SDL3), so the adapter now refuses to save one that isn't 1600x1000 or is only partly drawn.
 - A person's games of up to 483 keys, played in the window on macOS, replay with the same state hashes.
