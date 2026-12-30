@@ -5,6 +5,7 @@
 use crate::llm::{self, Client, Endpoint, LlmError, Opts};
 use crate::surface;
 use crate::player::{BindArgs, Pinned, ToolOut};
+use crate::remind::Reminder;
 use anyhow::{Context, Result, bail};
 use base64::Engine as _;
 use rig_core::completion::{CompletionRequest, CompletionResponse, FinishReason, Message, ToolDefinition};
@@ -451,9 +452,7 @@ struct Session<'a> {
     specs: &'a [ToolDefinition],
     model_reported: Option<String>,
     totals: Totals,
-    /// `[store] continue_until_budget` and `max_resumes` of the run config; `resumes` counts the nudges sent.
-    cont: bool,
-    max_resumes: u64,
+    /// The reminders sent (`remind`).
     resumes: u64,
     /// `[store] told_placement = every_turn`: the told text each request carries on a copy of its last message.
     told_every_turn: Option<String>,
@@ -477,26 +476,6 @@ impl Session<'_> {
         }
         append(tr, &v)
     }
-}
-
-/// Resume a player that stopped (no tool call after acting) while steps are left in the budget: only with a budget,
-/// the setting on, and fewer than `max` resumes so far. The budget closing the run (`run_closed`) is what ends it.
-fn should_resume(cont: bool, acts: u64, budget: Option<u64>, resumes: u64, max: u64) -> bool {
-    cont && resumes < max && budget.is_some_and(|b| acts < b)
-}
-
-/// `playtrace resume-prompt RUN --resumes N`: the same rule for a player launched from outside (players/codex/run-child.sh), read from the
-/// store and the run's config copy. Prints the `CONTINUE` text when the player should be resumed, else nothing. Works while the daemon holds the run.
-pub fn print_resume_prompt(run: &Path, resumes: u64) -> Result<()> {
-    let (conn, id) = crate::workspace::open_by_arg(&run.to_string_lossy())?;
-    let r = crate::store::runs::read_run(&conn, &id)?.with_context(|| format!("no such run {id}"))?;
-    let (cont, max) = crate::settings::resume_settings(run)?;
-    let acts = r.head_seq.saturating_sub(r.fork_seq);
-    if !r.closed && acts > 0 && should_resume(cont, acts, r.step_budget, resumes, max) {
-        let left = r.step_budget.unwrap_or(0) - acts;
-        println!("{}", crate::player_text::fill(crate::player_text::CONTINUE, &[("left", &left.to_string())]).as_str());
-    }
-    Ok(())
 }
 
 /// Sends `new` after `msgs` (the session so far, already in a transcript) and goes on until a limit, the end of the run or a reply that calls nothing.
@@ -620,15 +599,17 @@ fn run_loop(s: &mut Session, mut msgs: Vec<Msg>, new: Vec<Msg>, log: &mut std::f
             if s.a.after_run() {
                 return Ok("model_done".into());
             }
-            // A reply with no tool call after the model has acted is its closing sentence, unless the run asks to continue.
-            let budget = s.pinned.and_then(|p| p.knobs().step_budget);
-            if s.totals.acts > 0 && should_resume(s.cont, s.totals.acts, budget, s.resumes, s.max_resumes) {
-                s.resumes += 1;
-                let left = budget.unwrap_or(0) - s.totals.acts;
-                let m = Msg::User(crate::player_text::fill(crate::player_text::CONTINUE, &[("left", &left.to_string())]).as_str().into());
-                s.say(tr, &m)?;
-                msgs.push(m);
-                continue;
+            // It stopped playing: remind it while the run has something to play for (`remind`), else this is its closing sentence.
+            match crate::remind::remind(&s.run_dir)? {
+                Reminder::Say(t) => {
+                    s.resumes += 1;
+                    let m = Msg::User(t.as_str().into());
+                    s.say(tr, &m)?;
+                    msgs.push(m);
+                    continue;
+                }
+                Reminder::Stuck => return Ok(crate::store::runs::EndReason::PlayerStuck.as_str().into()),
+                Reminder::None => {}
             }
             if s.totals.acts > 0 || nudges >= 2 {
                 return Ok(if s.totals.acts > 0 { "model_done" } else { "no_tool_calls" }.into());
@@ -751,11 +732,10 @@ pub fn run(a: PlayArgs) -> Result<()> {
         })
     };
     let (system_sha, user_sha) = (sha_of(true), sha_of(false));
-    let (cont, max_resumes) = crate::settings::resume_settings(&run_dir)?;
     let picture = if ps.picture && !a.after_run() { Some(crate::config::Game::for_run(&run_dir, a.bind.game.as_deref())?) } else { None };
     let stop_on = stop_events(&run_dir, &a.stop_on)?;
     let client = Client::new(ep, Opts::default())?;
-    let mut s = Session { a: &a, pinned: pinned.as_ref(), client: &client, model: model.clone(), queue, skipped: vec![], run_dir, exhausted: false, specs: &specs, model_reported: None, totals: Totals::default(), cont, max_resumes, resumes: 0, told_every_turn: (told_placement == "every_turn").then_some(told.clone()), why, history_steps, picture, stop_on, answer: String::new() };
+    let mut s = Session { a: &a, pinned: pinned.as_ref(), client: &client, model: model.clone(), queue, skipped: vec![], run_dir, exhausted: false, specs: &specs, model_reported: None, totals: Totals::default(), resumes: 0, told_every_turn: (told_placement == "every_turn").then_some(told.clone()), why, history_steps, picture, stop_on, answer: String::new() };
     let res = run_loop(&mut s, history, new, &mut log, &mut tr);
     let stop_reason = match &res {
         Ok(r) => r.clone(),
@@ -1038,15 +1018,6 @@ mod tests {
         assert_eq!(specs[0].parameters["properties"]["why"]["type"], "string");
         assert_eq!(specs[0].parameters["required"], json!(["action"]), "why stays optional");
         assert!(specs[1].parameters["properties"].get("why").is_none());
-    }
-
-    #[test]
-    fn resume_only_with_setting_budget_and_room() {
-        assert!(should_resume(true, 3, Some(10), 0, 20));
-        assert!(!should_resume(false, 3, Some(10), 0, 20), "setting off");
-        assert!(!should_resume(true, 3, None, 0, 20), "no budget");
-        assert!(!should_resume(true, 10, Some(10), 0, 20), "budget used up");
-        assert!(!should_resume(true, 3, Some(10), 20, 20), "resume cap reached");
     }
 
     #[test]

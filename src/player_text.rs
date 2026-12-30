@@ -200,8 +200,11 @@ player_text! {
     TELL_OPERATOR_FIX = "tell the operator";
     /// `playtrace play` asks the model to use its tool when it answers in words only.
     NUDGE = "Use the step tool for every action.";
-    /// `playtrace play` with `[store] continue_until_budget`: the player stopped with steps left.
-    CONTINUE = "The run continues: {left} steps left. Keep playing.";
+    /// The player stopped before the run was over (`remind`); `{why}` is empty or ": " and what is left.
+    CONTINUE = "The run continues{why}. Keep playing.";
+    REMIND_GOAL = "the goal is not reached yet";
+    REMIND_STEPS = "{left} steps left";
+    REMIND_TICKS = "{left} ticks left";
     /// The answer to a call the player's session ended before, when that session is continued after the run.
     SESSION_OVER = "nothing ran: the session is over";
 
@@ -235,7 +238,7 @@ player_text! {
     D_QUIT_AS_STEP = "`quit` is not an input";
     /// The operator's wording for a step-shaped line sent to the `look` op (a CLI or a script; a connector never does this).
     OP_NOT_A_READ = "`{read}` is not a read; send an action as a `step`, and `quit` as a `close`";
-    OP_CLOSE_REASON = "`close` ends a run for quit, closed_by_harness or turn_cap, not {reason}";
+    OP_CLOSE_REASON = "`close` ends a run for quit, closed_by_harness, turn_cap or player_stuck, not {reason}";
     OP_BAD_REQUEST = "error: bad request: {why}";
     D_NO_STEP = "the call committed no step";
     // draft player text: harness-authored sentences that were literals or `format!`s outside this table; a detail from outside is a `{detail}` slot with paths removed

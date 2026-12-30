@@ -31,7 +31,7 @@ The system prompt of `playtrace prompt --transport mcp`, then the server's own i
 
 - One tool call at a time, in the order the model gave them. LangGraph alone would start all calls of a reply together.
 - A call whose arguments are not JSON is answered with an error. LangChain alone would end the session there.
-- The session ends when the run closes, at `<max-turns>` model requests, above the cost limit, after 5 tool errors in a row, or when the model stops calling tools. With `continue_until_budget` it is then asked to go on, as `playtrace resume-prompt` says.
+- The session ends when the run closes, at `<max-turns>` model requests, above the cost limit, after 5 tool errors in a row, or when the model stops calling tools. While the run is not over it is then asked to go on, as `playtrace resume-prompt` says (`continue_until_budget = false` turns that off).
 - `history_steps = N` sends only the last N rounds. `why` and `told_placement` are not supported, and a manifest that sets them is refused.
 - A busy provider (408, 409, 429, 5xx, a lost connection, an error inside a reply) is tried again up to 9 times, waiting 2 seconds at first and at most 2 minutes. Tool calls are never retried.
 - The model reported is the one the provider names in its replies. If it names none, the relay stops with `unknown_model`.

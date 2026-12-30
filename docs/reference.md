@@ -128,6 +128,10 @@ Every player reads the same goal line: in the MCP server's instructions, the pro
 | `quit`, `closed_by_harness`, `turn_cap` | The player, the harness or the limit on model turns ended it earlier. |
 | `adapter_failed` | The game stopped working (`adapter_error` in `trace.jsonl`). |
 
+**A player that stops early is told to go on.** While a run with a goal or a budget is not over, a player that stops calling tools gets a reminder such as `The run continues: the goal is not reached yet. Keep playing.` (what is left of a budget is added only when `budget_shown` lets the player know it). After `max_resumes` reminders in a row (default 5) with no step after any of them, the run closes as `player_stuck`. It works the same for every player: the built-in and LangChain players ask in their own loop, and Claude Code and Codex ask through a Stop hook, a small command they run when they want to end, so they go on in the same session. Set `continue_until_budget = false` to let players stop when they like, or `max_resumes = N` for more or fewer reminders. Each reminder is a line in the run's `reminders.jsonl`. Your own launcher can use the same rule: `playtrace resume-prompt RUN` prints the reminder, or nothing when the player may stop, and `--hook` prints it as a Stop hook's answer.
+
+`scripts/check_player_cli.py claude` (or `codex`) tests the installed program with a scripted model in a few seconds, with no login and no cost: it plays, goes on after stopping early, and stops at the goal. Run it before an experiment and after the program was updated.
+
 `playtrace score RUN` with no `--goal` scores a run by its own goal and ticks, whoever played it.
 
 ### Workspace and run store

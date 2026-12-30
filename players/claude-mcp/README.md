@@ -10,6 +10,9 @@ A static profile: nothing here changes per launch. The caller exports `PLAYTRACE
 The allowed tools are always `step`, `look`, `help`, `save_note`, `replace_note`, `list_notes`; the server lists only the ones the role and notebook allow (`reflect` gets
 only the three note tools). Isolation as in `../claude`: project/local settings only, strict MCP config, advisor tool off.
 
+A Stop hook in `.claude/settings.json` (the only hook) asks `playtrace resume-prompt` when the player wants to end, so it goes on in the same session until the run is over.
+`scripts/check_player_cli.py claude` tests that with the installed Claude Code and a scripted model. Do not add `--bare`: it turns hooks off.
+
 The client's tool timeout (`MCP_TOOL_TIMEOUT`) must exceed the connector's wait, which exceeds the run's step deadline plus its rebuild budget.
 `run-child.sh` takes `MCP_TOOL_TIMEOUT` from its environment, or asks the binary (`playtrace mcp-timeouts $PLAYTRACE_RUN`) when it is unset.
 

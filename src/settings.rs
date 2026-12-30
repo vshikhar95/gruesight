@@ -469,7 +469,7 @@ pub struct StoreCfg {
     /// `playtrace play` and the codex-cli connector: when the player stops with steps left in the step budget, send it `CONTINUE` and go on (default false; needs `step_budget`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub continue_until_budget: Option<bool>,
-    /// How many times a stopped player may be resumed (default `DEFAULT_MAX_RESUMES`; at least 1).
+    /// How many reminders in a row, with no step after any of them, a player gets before the run is closed `player_stuck` (default `DEFAULT_MAX_RESUMES`; at least 1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_resumes: Option<u64>,
     /// `playtrace play` only: where the player reads the run's told lines (`--told-file` or the adapter's `told:` hints):
@@ -492,7 +492,7 @@ pub struct StoreCfg {
 }
 
 /// Default for `[store] max_resumes`.
-pub const DEFAULT_MAX_RESUMES: u64 = 20;
+pub const DEFAULT_MAX_RESUMES: u64 = 5;
 
 /// Default step deadline: below the 600 s a connector or `play` waits for one `act` today (design D7: the deadline
 /// nests inside the connector's wait), and above any input of an adapter that steps faster than 120 ticks per
@@ -948,13 +948,13 @@ pub fn daemon_timing(dir: &Path) -> (u64, u64) {
     (st.step_deadline_secs.unwrap_or(DEFAULT_STEP_DEADLINE_SECS), st.rebuild_secs.unwrap_or(DEFAULT_REBUILD_SECS))
 }
 
-/// `(continue_until_budget, max_resumes)` of the run's config copy; `(false, default)` without a config or without the keys.
+/// `(continue_until_budget, max_resumes)` of the run's config copy; `(true, default)` without a config or without the keys.
 pub fn resume_settings(dir: &Path) -> Result<(bool, u64)> {
     let st = match header_of(dir) {
         Some(h) => run_config(dir, &h)?.and_then(|c| c.store).unwrap_or_default(),
         None => StoreCfg::default(),
     };
-    Ok((st.continue_until_budget.unwrap_or(false), st.max_resumes.unwrap_or(DEFAULT_MAX_RESUMES)))
+    Ok((st.continue_until_budget.unwrap_or(true), st.max_resumes.unwrap_or(DEFAULT_MAX_RESUMES)))
 }
 
 /// The `playtrace play` settings of the run's config copy that shape what the player is sent: the defaults without a config or without the keys.

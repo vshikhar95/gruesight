@@ -113,8 +113,8 @@ An arm config may carry a disguise. Its `[lexicon]` path is relative to the arm 
 | `note_limit` | Longest note in characters (500; from 1 to 4000). |
 | `turn_cap` | Hidden limit on model turns (3 x the step budget). At least 1, and not below the step budget (a smaller cap would end every run at the cap). The relay gives it to the player's CLI as `--max-turns`; when the CLI stops there the relay closes the run `turn_cap`. |
 | `step_deadline_secs` | Wall seconds one step may keep the game busy before the daemon kills it and closes the run `adapter_failed` (300). Raise it for a slow game. At least 1. |
-| `continue_until_budget` | `true` makes the tool-loop, langchain or codex-cli connector (`codex exec resume`, inside the same `wall_secs`) send a nudge and carry on when the player stops with steps left (false; claude-cli ignores it). Not on the run row: the ledger and MLflow take it from the manifest. |
-| `max_resumes` | At most this many nudges per run (20). At least 1. Same source as above. |
+| `continue_until_budget` | Whether a player that stops before its run is over is told to go on (true, for every connector: see "A goal, a loss and limits" in [the reference](reference.md)). `false` lets it stop. Not on the run row: the ledger and MLflow take it from the manifest. |
+| `max_resumes` | This many such reminders in a row with no step between them (5), and the run closes `player_stuck`. At least 1. Same source as above. |
 | `told_placement` | `help`, `system` or `every_turn`: where `playtrace play` puts the told text (help). Refused for `langchain`. Same source as above. |
 | `why` | `true` adds an optional `why` string to the `step` tool; it is logged, never fed back (false). Refused for `langchain`. Same source as above. |
 | `history_steps` | Each request of the tool-loop or langchain connector carries only the last N rounds (all of them). At least 1. Same source as above. |

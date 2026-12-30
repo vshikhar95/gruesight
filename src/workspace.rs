@@ -56,11 +56,12 @@ pub(crate) fn open_by_arg(arg: &str) -> Result<(Connection, String)> {
 /// so a daemon holding the engine makes it `run_busy`.
 pub fn close_command(dir: &Path, game: Option<&Path>, reason: EndReason) -> Result<()> {
     ensure!(
-        matches!(reason, EndReason::Quit | EndReason::ClosedByHarness | EndReason::TurnCap),
-        "`close` ends a run for {}, {} or {}; {} is written by the harness itself",
+        matches!(reason, EndReason::Quit | EndReason::ClosedByHarness | EndReason::TurnCap | EndReason::PlayerStuck),
+        "`close` ends a run for {}, {}, {} or {}; {} is written by the harness itself",
         EndReason::Quit.as_str(),
         EndReason::ClosedByHarness.as_str(),
         EndReason::TurnCap.as_str(),
+        EndReason::PlayerStuck.as_str(),
         reason.as_str()
     );
     let live = Game::for_run_live(dir, game)?;

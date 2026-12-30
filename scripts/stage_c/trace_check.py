@@ -29,8 +29,8 @@ CODEX_HARMLESS = {"clock__curr_time"}
 CODEX_LISTS = {"list_mcp_resources": {"resources": []}, "list_mcp_resource_templates": {"resourceTemplates": []}}
 NOTHING_LISTED = {n: n + " (nothing listed)" for n in CODEX_LISTS}
 # What a Codex event stream holds besides tool calls. A kind that is not listed (command_execution, file_change, web_search, a later one) is a problem.
-CODEX_ITEMS = {"agent_message", "reasoning", "error"}
-ROLLOUT_ITEMS = {"UserMessage", "AgentMessage", "Reasoning", "ContextCompaction"}
+CODEX_ITEMS = {"agent_message", "reasoning", "error", "hook_prompt"}   # hook_prompt: our Stop hook said to go on
+ROLLOUT_ITEMS = {"UserMessage", "HookPrompt", "AgentMessage", "Reasoning", "ContextCompaction"}
 ROLLOUT_RESPONSES = {"message", "reasoning"}
 
 

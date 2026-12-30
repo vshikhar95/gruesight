@@ -7,7 +7,8 @@ It starts `playtrace mcp` from PATH and passes only the listed `PLAYTRACE_*` var
 
 `run-child.sh` links `~/.codex/auth.json` (never copied or printed), puts a `playtrace` symlink to `$PLAYTRACE_BIN` first on PATH,
 and runs `codex exec` under `env -i` from an empty directory. The out-dir gets `codex.jsonl`, `last.txt`, the rollout log and the
-config used. With `[store] continue_until_budget`, it resumes the same session (`codex exec resume <thread id>`) while `playtrace resume-prompt` says to, up to `max_resumes`, and writes the count to `resumes.txt`. A resumed exec sets `PLAYTRACE_RESUMED=1`, so its new MCP server does not call the run's last result unseen.
+config used. A Stop hook in `config.toml` asks `playtrace resume-prompt` when the player wants to end, so it goes on in the same session until the run is over (`--dangerously-bypass-hook-trust`
+lets that one hook run in the fresh home, which has no other). If codex ended all the same, the launcher resumes the session (`codex exec resume <thread id>`) while `playtrace resume-prompt` says to, and writes the count to `resumes.txt`. A resumed exec sets `PLAYTRACE_RESUMED=1`, so its new MCP server does not call the run's last result unseen.
 
 ## As a relay launcher: `relay-child.sh`
 
