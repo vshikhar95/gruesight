@@ -475,9 +475,8 @@ impl Run {
     pub fn step_until(&mut self, buttons: &[String], frames: u32, until: Option<Until>, tip: Option<&str>) -> Result<Vec<Event>> {
         self.ensure_steppable()?;
         self.clear_halt();
-        // Set before the adapter steps: from here the engine can be ahead of the database, so a failure anywhere
-        // below (the adapter, a file append) must leave `stale` to `rollback`.
-        self.store_mut()?.dirty = true;
+        // Mark before stepping so any failure below leaves the engine stale on rollback.
+        self.store_mut()?.mark_dirty();
         let start = self.tick;
         let requested = u64::from(frames);
         let wall_start = now_ms();
@@ -597,7 +596,7 @@ impl Run {
             return Ok(());
         }
         let h = self.fetch_hash(tick).map_err(|e| self.fail(e))?;
-        self.store_mut()?.dirty = true;
+        self.store_mut()?.mark_dirty();
         append(&self.dir.join(HASHES), std::slice::from_ref(&h))?;
         self.store_mut()?.pending.hashes.push((h.tick, h.hash));
         self.last_hash_tick = Some(tick);
@@ -657,7 +656,7 @@ impl Run {
         self.ensure_steppable()?;
         let e = self.event(self.tick, EventKind::Core(kind), data);
         let row = event_row(&self.header, &e)?;
-        self.store_mut()?.dirty = true;
+        self.store_mut()?.mark_dirty();
         append(&self.dir.join(TRACE), &[TraceRecord::Event(e)])?;
         self.store_mut()?.pending.events.push(row);
         Ok(())

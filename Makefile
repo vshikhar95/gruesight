@@ -9,7 +9,7 @@
 #   test-langchain  the LangChain player against a scripted model server (in `make test` these are skipped when its environment is not there)
 #   mlflow-ui    the MLflow UI over $(PLAYTRACE_WORKSPACE)/mlflow.db on 127.0.0.1:$(MLFLOW_PORT), with everything that phones home switched off
 #   lint         cargo clippy --all-targets -- -D warnings (not part of `make test`)
-#   venv         `uv sync`: creates .venv (Python 3.13 from .python-version, SQLite >= 3.51.3) with pytest from uv.lock (once, from a fresh clone). Override the command: make UV="pmg uv" venv
+#   venv         `uv sync`: creates .venv (Python 3.13 from .python-version, SQLite >= 3.51.3) with pytest from uv.lock (once, from a fresh clone). Override with `make UV="..." venv` if needed.
 #   clean        removes target/. The tests leave read-only snapshot caches under target/tmp, which a plain `rm -rf` or `cargo clean` cannot delete, so they are made writable first.
 UV ?= uv
 VENV_PY := $(CURDIR)/.venv/bin/python

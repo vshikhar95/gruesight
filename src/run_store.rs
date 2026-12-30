@@ -1,33 +1,3 @@
-//! The run path on the workspace database: who may hold a run's engine, how a call becomes one step row, and how
-//! the run directory is rebuilt from the database.
-//!
-//! May depend on `store`, `run` and `config`. Engine-free workspace operations (`locate`, `close_command`, `workspace_check`) are in `workspace.rs`.
-//!
-//! The database is the record; the run directory is a projection of it (`store::export::project_run`). The
-//! rules, in the words of the design (D1-D3, D9) and the controller rulings W1-W8:
-//!
-//! - **One acquire** (`Run::acquire`). Everything that holds a stored run's engine (a one-shot `act`, `session`,
-//!   `autoplay`, the daemon) takes the run lock (`<workspace>/locks/<run id>.lock`), checks the directory's
-//!   `run.id` against the database, rebuilds the directory from the database, then replays it into a live
-//!   engine. A new run (`Run::create`) is the same thing for a run that did not exist yet.
-//! - **Append, commit, reply.** While a call runs, `Run` appends to the directory's files as ever (the
-//!   observation is built from them) and collects every appended record in the store link's *pending outcome*.
-//!   `Run::commit_call` then commits the whole call as one step row (`store::commit_step`); only after that does
-//!   a caller show anything. Reads (`look`, `help`, `hash`, `layout`) append nothing and commit no step.
-//! - **Recovery is one action**: `rebuild_projection` rewrites `inputs.jsonl`, `trace.jsonl`, `hashes.jsonl` and
-//!   `wall.jsonl` whole from the database. It runs on every acquire and after any call that did not commit.
-//! - **Uncommitted records are loud.** Dropping or finishing a `Run` that still holds pending records is a bug at
-//!   some call site: `finish` returns an error, and dropping panics under `debug_assertions` (an error exit
-//!   otherwise). Code that really means to drop them says so with `discard_pending(reason)`.
-//!
-//! Failpoints (`PLAYTRACE_FAILPOINT`, debug builds only; the macro expands to nothing in a release build):
-//! `after_append_before_commit` aborts the process once a call's records are appended and not yet committed;
-//! `commit_error` makes the commit fail before anything is written; `commit_error_after_commit` makes it fail
-//! after it landed (the store's lookup then answers from the saved step); `close_error` makes closing a run
-//! fail (`close_failed_error` makes the `adapter_failed` close fail; `rebuild_error_after_close` makes the directory rebuild after a close fail) (a `quit` or a `close` that the store refuses); `abort_after_commit` aborts the process once the commit has
-//! landed and before anything is answered (a daemon killed with the reply unsent); `slow_before_fence` and `slow_after_fence` sleep 6 s
-//! around the step deadline's fence (before it the kill wins, after it the commit wins).
-
 use crate::config::Game;
 use crate::protocol::*;
 use crate::run::Run;
@@ -40,10 +10,8 @@ use rusqlite::Connection;
 use std::path::Path;
 use std::time::Duration;
 
-/// How long a one-shot call waits for another holder of the run before `run_busy` (as the old `run.lock` did).
 pub const LOCK_WAIT: Duration = Duration::from_secs(60);
 
-/// A failpoint, compiled only under `debug_assertions` (see the module doc).
 macro_rules! failpoint {
     ($name:literal, $then:expr) => {
         #[cfg(debug_assertions)]
@@ -55,13 +23,11 @@ macro_rules! failpoint {
     };
 }
 
-/// Everything one call has appended to the run directory and not yet committed.
 #[derive(Default)]
 pub(crate) struct Pending {
     pub inputs: Vec<InputRow>,
     pub events: Vec<EventRow>,
     pub hashes: Vec<(u64, String)>,
-    /// Inputs a death dropped from the end of the call.
     pub dropped: u32,
     pub wall_start: Option<String>,
     pub wall_end: Option<String>,
@@ -73,35 +39,32 @@ impl Pending {
     }
 }
 
-/// The engine holder's link to the database: the connection, the run's id, its lock and what is committed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ProjectionState {
+    Clean,
+    Dirty,
+    EngineStale,
+}
+
 pub(crate) struct Store {
     conn: Connection,
     id: String,
     _lock: RunLock,
-    /// The run's head and tick as the database has them.
     head_seq: u64,
     tick: u64,
     pub pending: Pending,
-    /// The receipt of the latest step this holder committed (or found already committed), for the daemon's reply.
     pub last_receipt: Option<Receipt>,
-    /// Files were appended since the last commit or rebuild.
-    pub dirty: bool,
-    /// The engine is ahead of the database (a call failed after stepping): it must not step again.
-    stale: bool,
-    /// What ends this run inside the game.
+    pub state: ProjectionState,
     pub ends: Endings,
 }
 
-/// The run row's `goal`, `lose` and `tick_budget`, ready for the engine to stop on.
 #[derive(Default)]
 pub(crate) struct Endings {
     pub events: Vec<Until>,
-    /// The tick the run may not pass.
     pub last_tick: Option<u64>,
 }
 
 impl Endings {
-    /// Refuses a goal or losing event the game cannot report. `from`: the tick the run's own play starts at (a fork's cut).
     pub fn of(ends: &Ends, hello: &Hello, from: u64) -> Result<Endings> {
         ensure!(ends.goal.is_some() || ends.goal_text.is_none(), "store.goal_text needs store.goal, the event the game reports when it is reached");
         let mut events = vec![];
@@ -118,22 +81,25 @@ impl Endings {
 
 impl Store {
     pub fn new(conn: Connection, id: String, lock: RunLock, head_seq: u64, tick: u64, ends: Endings) -> Store {
-        Store { conn, id, _lock: lock, head_seq, tick, pending: Pending::default(), last_receipt: None, dirty: false, stale: false, ends }
+        Store { conn, id, _lock: lock, head_seq, tick, pending: Pending::default(), last_receipt: None, state: ProjectionState::Clean, ends }
+    }
+
+    pub fn mark_dirty(&mut self) {
+        if self.state == ProjectionState::Clean {
+            self.state = ProjectionState::Dirty;
+        }
     }
 }
 
-/// The game kinds the header maps to the standard kind `fail` (a death).
 pub(crate) fn fail_kinds(h: &Header) -> Vec<String> {
     h.event_kinds.iter().filter(|d| d.standard == Some(StandardKind::Fail)).map(|d| d.kind.clone()).collect()
 }
 
-/// The standard kind a game kind maps onto, by the header's declarations.
 fn standard_of(h: &Header, kind: &str) -> Option<String> {
     let k: StandardKind = h.event_kinds.iter().find(|d| d.kind == kind)?.standard?;
     serde_json::to_value(k).ok()?.as_str().map(str::to_owned)
 }
 
-/// One trace event as the store holds it: core kinds under their names, game kinds with their standard kind.
 pub(crate) fn event_row(header: &Header, e: &TraceEvent) -> Result<EventRow> {
     let (kind, standard_kind) = match &e.kind {
         EventKind::Core(k) => (k.name().to_owned(), None),
@@ -142,8 +108,6 @@ pub(crate) fn event_row(header: &Header, e: &TraceEvent) -> Result<EventRow> {
     Ok(EventRow { tick: e.tick, kind, standard_kind, span: e.span.clone(), data: serde_json::to_string(&e.data)?, sources: e.sources.as_ref().map(serde_json::to_string).transpose()? })
 }
 
-/// The row of a new run: the game and build the header names (the build id is the sha256 of its fingerprint, so
-/// one build id is always one fingerprint), the settings from the run config's `[store]`, and the opening rows.
 pub(crate) fn new_run_row(header: &Header, dir: &Path, cfg: crate::settings::StoreCfg, opening_events: Vec<EventRow>, hash0: String) -> Result<NewRun> {
     let fingerprint = serde_json::to_string(&serde_json::json!({"game_version": header.game_version, "git": header.git, "build": header.build}))?;
     Ok(NewRun {
@@ -170,27 +134,19 @@ pub(crate) fn new_run_row(header: &Header, dir: &Path, cfg: crate::settings::Sto
     })
 }
 
-/// `run_closed`, in the words `resume` always used.
 pub(crate) fn closed_error(dir: &Path) -> anyhow::Error {
     let msg = if crate::outcome::role() { "this run is closed (run_end recorded)".to_string() } else { format!("run {} is closed (run_end recorded); replay it or start a new one", dir.display()) };
     crate::outcome::coded("run_closed", msg)
 }
 
-/// What `acquire_with` insists on.
 #[derive(Clone, Copy)]
 pub struct Acquire {
-    /// How long to wait for another holder of the run (`None`: fail at once).
     pub wait: Option<Duration>,
-    /// Refuse a run whose last hash is before its last tick. Only a fork's child, between `fork_run` and its
-    /// cut-tick hash, is allowed to be loose.
+    /// Loose only for a fork child between `fork_run` and its cut-tick hash.
     pub strict_tail: bool,
 }
 
-/// What holding a stored run takes before any engine exists: the run's lock, a connection to its database and its
-/// row as read under the lock. A closed run can be held too (the daemon answers lookups for it with no engine);
-/// only `Run::acquire_held` turns a held open run into a steppable `Run`.
 pub(crate) struct Held {
-    /// The realpath of the workspace the database is in.
     pub workspace: std::path::PathBuf,
     pub conn: Connection,
     pub id: String,
@@ -199,22 +155,18 @@ pub(crate) struct Held {
 }
 
 impl Held {
-    /// Open the database the run lives in, check the sidecar, take the lock (`wait = None`: fail at once with
-    /// `run_busy`), then read the row. Nothing is rebuilt or replayed before the lock is held.
     pub(crate) fn take(dir: &Path, game: Option<&Path>, wait: Option<Duration>) -> Result<Held> {
         let workspace = crate::workspace::workspace_of(dir, game)?;
         let (conn, row) = open_stored(dir, &workspace)?;
         let id = row.id;
         let lock = RunLock::acquire(&workspace, &id, wait)?;
-        // What the database says now, under the lock: nobody can commit between this read and our replay.
+        // Re-read under the lock so no commit can land between this read and replay.
         let row = crate::store::runs::read_run(&conn, &id)?.with_context(|| format!("run {id} vanished from the database"))?;
         Ok(Held { workspace, conn, id, lock, row })
     }
 }
 
 impl Run {
-    /// The one way to hold a stored run's engine: lock, check the sidecar against the database, rebuild the
-    /// directory from the database, replay it. See the module doc. `wait`: `Some(LOCK_WAIT)` for a one-shot call.
     pub fn acquire(dir: &Path, game: Option<&Path>, wait: Option<Duration>) -> Result<Run> {
         Run::acquire_with(dir, game, Acquire { wait, strict_tail: true })
     }
@@ -227,10 +179,9 @@ impl Run {
         Run::acquire_held(held, dir, game, how.strict_tail)
     }
 
-    /// The rest of acquire, for a holder that has the lock and found the run open: rebuild the directory, replay.
     pub(crate) fn acquire_held(held: Held, dir: &Path, game: Option<&Path>, strict_tail: bool) -> Result<Run> {
         let Held { conn, id, lock, row, .. } = held;
-        crate::store::export::project_run(&conn, &id, dir)?; // recovery: the files are whatever the database says
+        crate::store::export::project_run(&conn, &id, dir)?;
         let g = Game::for_run(dir, game)?;
         let (mut run, replayed) = Run::replay(dir, &g, &[])?;
         if strict_tail {
@@ -243,23 +194,19 @@ impl Run {
         Ok(run)
     }
 
-    /// The receipt of the step the latest call committed (the daemon's reply), once.
     pub(crate) fn take_receipt(&mut self) -> Option<Receipt> {
         self.store.as_mut()?.last_receipt.take()
     }
 
-    /// The run's goal and how it is lost, as every player of the run reads it; `None` without either.
     pub(crate) fn goal_line(&self) -> Option<crate::player_text::PlayerText> {
         let (c, id) = self.store_ref()?;
         crate::player_text::Knobs::of(crate::store::runs::read_run(c, id).ok().flatten()?).goal_line()
     }
 
-    /// The database connection and run id, for the daemon's lookups and head reads.
     pub(crate) fn store_ref(&self) -> Option<(&Connection, &str)> {
         self.store.as_ref().map(|s| (&s.conn, s.id.as_str()))
     }
 
-    /// Put the engine's adapter under the step deadline's watch (the daemon only).
     pub(crate) fn watch(&mut self, w: std::sync::Arc<crate::deadline::Watch>) {
         if let Some(a) = self.adapter.as_mut() {
             a.watch(w.clone());
@@ -267,8 +214,6 @@ impl Run {
         self.watch = Some(w);
     }
 
-    /// The step deadline killed the adapter during a call that nothing else turned into a failure (a `look`):
-    /// the run closes `adapter_failed` like any adapter failure.
     pub(crate) fn deadline_passed(&mut self) -> anyhow::Error {
         self.fail(anyhow!("adapter killed by the step deadline"))
     }
@@ -277,25 +222,19 @@ impl Run {
         self.store.as_mut().context("this run has no run store link: a replay cannot step")
     }
 
-    /// An engine that may step: open, linked to the store, and not ahead of it.
     pub(crate) fn ensure_steppable(&mut self) -> Result<()> {
         ensure!(!self.closed, "the run is closed");
         let st = self.store_mut()?;
-        ensure!(!st.stale, "the engine is ahead of the database after a call that did not commit; take the run again");
+        ensure!(st.state != ProjectionState::EngineStale, "the engine is ahead of the database after a call that did not commit; take the run again");
         Ok(())
     }
 
-    /// The call's inputs after a death were not run: stored with the step (`steps.dropped_inputs`).
     pub fn set_dropped(&mut self, n: usize) {
         if let Some(st) = self.store.as_mut() {
             st.pending.dropped = u32::try_from(n).unwrap_or(u32::MAX);
         }
     }
 
-    /// Commit everything the call appended as ONE step row: `action` is the call's text, `text` what the player
-    /// is shown. Nothing may be shown before this returns `Ok`. On a commit error the store's rule applies: a
-    /// fresh lookup answers `Saved` (the step landed after all) or the engine has moved on without the store, and
-    /// the run is closed `adapter_failed`.
     pub fn commit_call(&mut self, action: &str, text: &str) -> Result<Receipt> {
         self.seal_tick()?;
         failpoint!("after_append_before_commit", std::process::abort());
@@ -340,16 +279,12 @@ impl Run {
         }
     }
 
-    /// A step is in the database: the run directory is then already the projection, except that a step that
-    /// closed the run (the budget) also gets its derived `run_end`.
     fn landed(&mut self, receipt: &Receipt) -> Result<()> {
         let st = self.store_mut()?;
-        st.dirty = false;
+        st.state = ProjectionState::Clean;
         st.last_receipt = Some(receipt.clone());
         if receipt.closed {
             self.closed = true;
-            // The step is committed and stands whatever happens to the files: a failed rebuild is told on stderr
-            // and the next acquire rebuilds the directory.
             if let Err(e) = self.rebuild_projection() {
                 crate::lexicon::warn(&format!("warning: step {} is committed, but rewriting the run directory failed: {e:#}", receipt.seq));
             }
@@ -357,7 +292,6 @@ impl Run {
         Ok(())
     }
 
-    /// `commit_step` failed (and rolled back). Ask the database whether the step is there after all.
     fn commit_failed(&mut self, action: &str, e: CommitError) -> Result<Receipt> {
         let found = {
             let st = self.store_mut()?;
@@ -381,7 +315,6 @@ impl Run {
         })
     }
 
-    /// A `look`'s observation, in its own short transaction (never a step).
     pub fn record_look(&mut self, text: &str) -> Result<()> {
         let tick = self.tick;
         let st = self.store_mut()?;
@@ -389,29 +322,26 @@ impl Run {
         crate::store::commit::record_look(&mut st.conn, &st.id, tick, text).map_err(|e| anyhow!("{e}"))
     }
 
-    /// Rewrite `inputs.jsonl`, `trace.jsonl`, `hashes.jsonl` and `wall.jsonl` whole from the database.
     pub fn rebuild_projection(&mut self) -> Result<()> {
         let dir = self.dir.clone();
         let st = self.store_mut()?;
         crate::store::export::project_run(&st.conn, &st.id, &dir)?;
-        st.dirty = false;
+        if st.state == ProjectionState::Dirty {
+            st.state = ProjectionState::Clean;
+        }
         Ok(())
     }
 
-    /// A call failed after the engine may have stepped: drop what it collected, make the files the database's
-    /// again, and keep this engine from stepping on (it is ahead of the database; the next acquire replays).
     pub fn rollback(&mut self) {
         let Some(st) = self.store.as_mut() else { return };
         st.pending = Pending::default();
-        if st.dirty {
-            st.stale = true;
+        if st.state == ProjectionState::Dirty {
+            st.state = ProjectionState::EngineStale;
             self.tick = st.tick;
-            let _ = self.rebuild_projection(); // best effort: the next acquire rebuilds it anyway
+            let _ = self.rebuild_projection();
         }
     }
 
-    /// Drop pending records on purpose, with the reason (autoplay ends after a decision with no step after it).
-    /// Core rows alone leave the engine where the database is; a dropped input leaves it ahead.
     pub fn discard_pending(&mut self, reason: &str) {
         let Some(st) = self.store.as_ref() else { return };
         let (n, stepped) = (st.pending.inputs.len() + st.pending.events.len(), !st.pending.inputs.is_empty());
@@ -419,7 +349,7 @@ impl Run {
             crate::lexicon::warn(&format!("note: dropped {n} uncommitted record(s): {reason}"));
             self.rollback();
             if let Some(st) = self.store.as_mut() {
-                st.stale = stepped;
+                st.state = if stepped { ProjectionState::EngineStale } else { ProjectionState::Clean };
             }
         }
     }
@@ -434,7 +364,6 @@ impl Run {
         bail!("bug: {n} record(s) were appended to the run and never committed; this call site must commit_call or discard_pending");
     }
 
-    /// Close the run in the store with `reason` and rebuild the directory (it then ends with the derived `run_end`).
     pub(crate) fn close_in_store(&mut self, reason: EndReason) -> Result<()> {
         failpoint!("close_error", return Err(anyhow!("failpoint close_error")));
         let st = self.store_mut()?;
@@ -444,7 +373,6 @@ impl Run {
         self.rebuild_projection()
     }
 
-    /// The adapter failed or a commit was lost: the run closes `adapter_failed` at the database's head.
     pub(crate) fn close_failed(&mut self) -> Result<()> {
         let Some(st) = self.store.as_mut() else { return Ok(()) };
         st.pending = Pending::default();
@@ -454,7 +382,6 @@ impl Run {
         self.rebuild_projection()
     }
 
-    /// Store the hash of the run's current tick when no step ends there (the cut tick of a fork), then rebuild.
     pub fn record_head_hash(&mut self) -> Result<()> {
         let h = self.current_hash()?;
         let st = self.store_mut()?;
@@ -493,14 +420,10 @@ fn failpoint_is(name: &str) -> bool {
     }
 }
 
-/// Now, RFC 3339 with milliseconds (for a step whose inputs carry no wall times).
 fn now_rfc3339() -> String {
     humantime::format_rfc3339_millis(std::time::SystemTime::now()).to_string()
 }
 
-/// The workspace database and the row of the run in `dir`, or the refusal: a directory with no `run.id` is a
-/// legacy run, a `run.id` this workspace does not hold belongs to another workspace. A refusal creates no
-/// database: only a workspace that already has one can hold the run.
 pub(crate) fn open_stored(dir: &Path, workspace: &Path) -> Result<(Connection, crate::store::runs::RunRow)> {
     let Some(id) = crate::store::runs::read_run_id(dir)? else {
         ensure!(dir.is_dir(), "no such directory: {}", dir.display());
@@ -582,7 +505,7 @@ mod tests {
         std::fs::create_dir(&inputs).unwrap();
         assert!(run.step(&["right".to_owned()], 5, None).is_err());
         run.rollback();
-        assert!(run.store.as_ref().unwrap().stale, "the engine is ahead of the database");
+        assert_eq!(run.store.as_ref().unwrap().state, super::ProjectionState::EngineStale, "the engine is ahead of the database");
         assert_eq!(run.tick, 5, "back at the committed tick");
         assert!(run.step(&["right".to_owned()], 5, None).is_err(), "and it cannot step again");
         std::fs::remove_dir(&inputs).unwrap();

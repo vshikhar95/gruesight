@@ -13,10 +13,8 @@ use std::path::Path;
 use std::time::UNIX_EPOCH;
 
 pub const AGENT: &str = "agent.jsonl";
-/// Slack on each side of a tool call's window when joining acts to it.
-const SLACK_MS: i64 = 250;
+const TOOL_WINDOW_SLACK_MS: i64 = 250;
 
-/// Milliseconds since the epoch of an RFC 3339 timestamp.
 pub fn wall_ms(s: &str) -> Result<i64> {
     let t = humantime::parse_rfc3339(s).with_context(|| format!("bad timestamp {s:?}"))?;
     Ok(t.duration_since(UNIX_EPOCH)?.as_millis() as i64)
@@ -30,7 +28,6 @@ fn trunc(s: &str, n: usize) -> String {
     if s.chars().count() <= n { s.to_string() } else { s.chars().take(n).collect::<String>() + "…" }
 }
 
-/// Display-only: replace each space-separated word starting with `/` by its last non-empty path component.
 fn short(cmd: &str) -> String {
     cmd.split(' ')
         .map(|w| if w.starts_with('/') { w.rsplit('/').find(|p| !p.is_empty()).unwrap_or(w) } else { w })
@@ -38,15 +35,12 @@ fn short(cmd: &str) -> String {
         .join(" ")
 }
 
-/// wall.jsonl and agent.jsonl, each empty when absent.
 pub fn load(run: &Path) -> Result<(Vec<WallStamp>, Vec<AgentEvent>)> {
     fn opt<T: serde::de::DeserializeOwned>(run: &Path, name: &str) -> Result<Vec<T>> {
         if run.join(name).is_file() { read_jsonl(&run.join(name)) } else { Ok(vec![]) }
     }
     Ok((opt(run, WALL)?, opt(run, AGENT)?))
 }
-
-// ---------------------------------------------------------------- OTLP attributes
 
 #[derive(Clone)]
 pub(crate) enum Val {
@@ -60,7 +54,6 @@ pub(crate) enum Val {
 pub(crate) struct Attrs(HashMap<String, Val>);
 
 impl Attrs {
-    /// Scalars only; arrays and maps are not needed by any allowlisted field.
     fn extend(&mut self, kvs: &[KeyValue]) {
         for kv in kvs {
             let v = match kv.value.as_ref().and_then(|v| v.value.as_ref()) {
@@ -101,9 +94,6 @@ impl Attrs {
     }
 }
 
-/// What survives of a Bash call's `parameters` JSON string. Commands can carry secrets (exports, auth
-/// headers), so the full command (500 chars) is kept only when a word's basename is `playtrace`;
-/// any other command is reduced to its program name. Nothing else (description, ...) is read.
 fn bash_command(params: &str) -> Option<String> {
     let v: serde_json::Value = serde_json::from_str(params).ok()?;
     let get = |k: &str| v.get(k).and_then(|x| x.as_str());
@@ -150,7 +140,6 @@ fn parse_batch(line: &str) -> Option<ExportLogsServiceRequest> {
     serde_json::from_value(v).ok()
 }
 
-/// One log record to an `AgentEvent` by allowlist; `None` for every other event name.
 fn convert(a: &Attrs, name: &str, t_ms: i64, keep_replies: bool) -> Option<AgentEvent> {
     let kind = match name {
         "user_prompt" => AgentKind::Prompt,
@@ -394,7 +383,7 @@ fn join_acts(wall: &[WallStamp], events: &mut [AgentEvent]) -> Result<(usize, us
     let mut windows: Vec<(usize, i64, i64)> = vec![];
     for (i, e) in events.iter().enumerate().filter(|(_, e)| e.kind == AgentKind::ToolCall) {
         let t = wall_ms(&e.t_wall)?;
-        windows.push((i, t - e.duration_ms.unwrap_or(0) as i64 - SLACK_MS, t + SLACK_MS));
+        windows.push((i, t - e.duration_ms.unwrap_or(0) as i64 - TOOL_WINDOW_SLACK_MS, t + TOOL_WINDOW_SLACK_MS));
     }
     let (mut matched, mut unmatched) = (0, 0);
     for w in wall {

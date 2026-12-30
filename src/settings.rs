@@ -1,7 +1,3 @@
-//! Run settings (docs/run-settings-and-memory-0.md 1): the header fields, the one reader of them
-//! (`RunSettings::of`), presets, the run config file and per-call overrides. Additive:
-//! a run without any of the new header fields behaves exactly as before.
-
 use crate::facts::{Facts, View};
 use crate::protocol::*;
 use anyhow::{Context, Result, bail, ensure};
@@ -9,13 +5,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-/// `memory.shown` unless set: how many notes NOTES shows.
 pub const DEFAULT_SHOWN: usize = 5;
-/// The run's copy of its config file.
 pub const CONFIG_COPY: &str = "config.toml";
 pub const PRESETS: [&str; 6] = ["play", "read", "learn", "learn-free", "told", "assisted"];
 
-/// The new header fields, as created at `new`/`session`/`autoplay`/`fork`. Default = none (a v1 run).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct NewFields {
     pub experience_window: Option<Window>,
@@ -27,27 +20,20 @@ pub struct NewFields {
     pub lexicon: Option<LexiconRef>,
 }
 
-// ---------------------------------------------------------------- the reader
-
-/// Everything a run says about what its agent sees and may remember. The only reader of the settings
-/// fields; `Facts::of`, `View::of_run` and `notebook::Reader::new` go through it.
 #[derive(Debug, Clone)]
 pub struct RunSettings {
-    /// The header has at least one of the new fields. False: per-call flags behave exactly as in v1.
+    /// True when the header carries any v2 settings field; false preserves legacy per-call flag behavior.
     pub fresh: bool,
     pub mode: Mode,
     pub strict: bool,
     pub facts: Facts,
     pub window: Window,
-    /// NOTES is shown (only meaningful when `fresh`; a v1 run takes `--notes` per call).
     pub read: bool,
     pub write: MemWrite,
-    /// As stored: relative to the runs dir, or absolute. `None` = the game's default notebook.
     pub notebook: Option<String>,
     pub shown: usize,
     pub filter: Option<NoteFilter>,
     pub who: Option<Who>,
-    /// sha256 of the run's lexicon (spec 3), if it has one.
     pub lexicon: Option<String>,
 }
 
@@ -123,7 +109,6 @@ impl RunSettings {
     }
 }
 
-/// The per-call flags of `act` (and autoplay on a resumed run) that `RunSettings::call` weighs.
 pub struct CallFlags<'a> {
     pub strict: bool,
     pub facts: Option<&'a str>,
@@ -152,8 +137,6 @@ fn names_or_none(n: &[String]) -> String {
     if n.is_empty() { "none".into() } else { n.join(",") }
 }
 
-/// The first line of a run's trace, if it is a header. `None` for anything unreadable (the caller's own
-/// loading reports that).
 pub fn header_of(dir: &Path) -> Option<Header> {
     use std::io::BufRead;
     let mut line = String::new();
@@ -164,7 +147,6 @@ pub fn header_of(dir: &Path) -> Option<Header> {
     }
 }
 
-/// `act`'s plan for one call: v1 flags for a v1 run, the run's fixed settings (and the tightening check) otherwise.
 pub fn plan_call(dir: &Path, game: Option<&Path>, c: &CallFlags) -> Result<CallPlan> {
     match header_of(dir).map(|h| RunSettings::of(&h)).filter(|s| s.fresh) {
         None => RunSettings::call(&RunSettings::of_legacy(), Path::new(""), c),
@@ -178,7 +160,6 @@ impl RunSettings {
     }
 }
 
-/// The notebook the note commands use for a run: the flag, else the one a run with the new fields fixes.
 pub fn notebook_for(h: Option<&Header>, runs_dir: &Path, flag: Option<&Path>) -> Result<Option<PathBuf>> {
     match (flag, h.map(RunSettings::of)) {
         (Some(f), _) => Ok(Some(f.to_path_buf())),
@@ -193,7 +174,6 @@ pub fn role() -> Option<String> {
     std::env::var("PLAYTRACE_ROLE").ok().filter(|v| !v.is_empty())
 }
 
-/// A refusal that exits 2 with a `not_in_role` message (agent-UX error codes).
 #[derive(Debug)]
 pub struct NotInRole(pub String);
 
@@ -276,7 +256,6 @@ pub fn absolute_notebook(p: &Path) -> Result<PathBuf> {
     canon(p).with_context(|| crate::player_text::with_path(crate::player_text::CTX_NOTEBOOK, crate::player_text::CTX_NOTEBOOK_OP, &[], p))
 }
 
-/// The line printed when settings were applied (1.5).
 pub fn line(h: &Header) -> String {
     let s = RunSettings::of(h);
     let write = match s.write {
@@ -297,9 +276,6 @@ pub fn line(h: &Header) -> String {
     )
 }
 
-// ---------------------------------------------------------------- flags
-
-/// The run-settings flags of `new`, `session`, `autoplay` and `fork`.
 #[derive(clap::Args, Clone, Default)]
 pub struct Flags {
     /// Start from a built-in preset: play, read, learn, learn-free, told, assisted. Flags and
