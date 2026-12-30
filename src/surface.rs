@@ -1,4 +1,4 @@
-//! `surface.json`: everything the model reads for one session, per field with a sha256 (agent-ux spec §4.7).
+//! `surface.json`: everything the model reads for one session, per field with a sha256.
 //! Fields are compared one by one across sessions, never as one aggregate hash.
 
 use crate::player::ToolDef;

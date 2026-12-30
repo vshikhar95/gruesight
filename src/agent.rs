@@ -124,7 +124,7 @@ fn bash_command(params: &str) -> Option<String> {
         })
     };
     // Simple commands split at shell separators; leading `VAR=value` words and `env` are skipped.
-    // ponytail: naive split (ignores quoting), errs toward dropping words, never toward keeping them.
+    // Naive split (ignores quoting); errs toward dropping words rather than keeping them.
     let cmds: Vec<Vec<&str>> = full
         .split([';', '&', '|', '\n'])
         .map(|seg| {

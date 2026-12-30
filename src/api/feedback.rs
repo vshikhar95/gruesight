@@ -1,4 +1,4 @@
-//! `feedback.list` (backend.md §3.7, hux §3.4a): a human run's feedback answers, as recorded. Open to the owner
+//! `feedback.list`: a human run's feedback answers, as recorded. Open to the owner
 //! and the operator only; player and writer roles are not roles of the api at all (`Role::resolve`), so
 //! "feedback is told" holds by construction.
 

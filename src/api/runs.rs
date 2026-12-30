@@ -1,4 +1,4 @@
-//! `runs.list` and `run.show` (backend.md §3.1, §3.2; hux §2.2, §2.3a). Headers, line counts and small sidecar
+//! `runs.list` and `run.show`. Headers, line counts and small sidecar
 //! files only: no replay, no row cache. One row builder (`derive`) feeds both resources.
 
 use super::Ctx;
@@ -223,7 +223,7 @@ pub fn list(ctx: &Ctx, req: ListReq) -> Result<List, ApiError> {
     let n = limit(req.limit, 100, 1000)?;
     let f = req.filter.unwrap_or_default();
     if let Some(s) = &f.since {
-        // ponytail: text comparison of UTC ISO times; a non-UTC offset would compare wrongly, so refuse it.
+        // Lexicographic comparison assumes UTC ISO timestamps; reject non-UTC offsets.
         let ok = s.len() >= 4
             && s.starts_with(|c: char| c.is_ascii_digit())
             && s.chars().all(|c| c.is_ascii_digit() || "-:.TZ".contains(c));
@@ -427,7 +427,7 @@ fn header_view(h: &Header) -> HeaderView {
 }
 
 /// A run with the run-settings fields: each setting's value from `RunSettings`, its source from the overrides,
-/// the run's `config.toml` and the preset. Spec gap: a flag that matched the config file, or that was given
+/// the run's `config.toml` and the preset. Note: a flag that matched the config file, or that was given
 /// where the file is silent, is not recorded as an override and reads as `file` or `preset`/`default`; a fork's
 /// settings inherited from its parent also read as `default`.
 fn settings_fields(run: &RunRef, h: &Header) -> Result<Vec<ConfigField>, ApiError> {
@@ -538,7 +538,7 @@ fn settings_fields(run: &RunRef, h: &Header) -> Result<Vec<ConfigField>, ApiErro
 
 /// A v1 run: mode, strict and facts from the header (`header`), then the per-call flags found in the distinct
 /// `wall.jsonl` commands (`legacy-argv`), each with the distinct values seen.
-/// ponytail: the argv is split on whitespace (the recorded command is a joined argv; a quoted argument with a
+/// Caveat: the argv is split on whitespace (the recorded command is a joined argv; a quoted argument with a
 /// space would split). Upgrade to a shell-words parser if such paths appear.
 fn legacy_fields(run: &RunRef, h: &Header) -> Result<Vec<ConfigField>, ApiError> {
     let s = RunSettings::of(h);

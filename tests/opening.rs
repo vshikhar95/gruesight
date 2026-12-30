@@ -1,59 +1,17 @@
 //! Tick-0 events (from `reset`) and `hello.hints`, against tests/mock_adapter.py.
 
+mod common;
+use common::{game_with_toml, new_run, ok, pt};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-
-const BIN: &str = env!("CARGO_BIN_EXE_playtrace");
 
 fn game(name: &str, flags: &[&str]) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    let mock = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/mock_adapter.py");
-    let mut argv = vec![
-        format!("{:?}", "python3"),
-        format!("{:?}", mock.to_str().unwrap()),
-    ];
-    argv.extend(flags.iter().map(|f| format!("{f:?}")));
-    fs::write(
-        dir.join("playtrace.toml"),
-        format!("adapter = [{}]\nhash_interval = 30\n", argv.join(", ")),
-    )
-    .unwrap();
-    dir
-}
-
-fn pt(args: &[&str]) -> Output {
-    Command::new(BIN).args(args).output().unwrap()
-}
-
-fn ok(args: &[&str]) -> String {
-    let out = pt(args);
-    assert!(
-        out.status.success(),
-        "{args:?} failed: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    String::from_utf8(out.stdout).unwrap()
+    game_with_toml(name, flags, "")
 }
 
 fn story0(name: &str) -> String {
     let g = game(name, &[]);
-    let run = ok(&[
-        "new",
-        g.to_str().unwrap(),
-        "--start",
-        "story0",
-        "--mode",
-        "assisted",
-    ])
-    .lines()
-    .next()
-    .unwrap()
-    .strip_prefix("run ")
-    .unwrap()
-    .to_string();
+    let run = new_run(&g, &["--start", "story0", "--mode", "assisted"]);
     for cmd in ["hold right 40", "hold jump right 20", "hold right 10"] {
         let words: Vec<&str> = std::iter::once("act")
             .chain([run.as_str()])

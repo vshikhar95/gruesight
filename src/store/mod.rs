@@ -378,7 +378,7 @@ fn ids(c: &Connection) -> Result<(i64, i64)> {
     ))
 }
 
-/// Adapted from Codex's `workspace::open` (codex/local-workflow).
+/// Validate the database application_id and schema user_version.
 fn check_ids(app: i64, ver: i64) -> Result<()> {
     ensure!(app == APPLICATION_ID, "not a Playtrace workspace database");
     ensure!(

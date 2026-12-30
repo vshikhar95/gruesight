@@ -1,12 +1,12 @@
 //! `recap` leaks nothing the run's view hides and
 //! its regenerated observations match what `act` showed.
 
+mod common;
+use common::{ok, run_of, set_mock_adapter};
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-
-const BIN: &str = env!("CARGO_BIN_EXE_playtrace");
+use std::process::Output;
 
 /// A game whose header has a told hint, whose opening scene's place carries a told string, whose perception
 /// has a told line, and whose directory (so every recorded argv) carries an arm name.
@@ -16,34 +16,12 @@ fn setup(name: &str) -> PathBuf {
         .join("armsecret-game");
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
-    let mock = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/mock_adapter.py");
-    fs::write(dir.join("playtrace.toml"), format!("adapter = [\"python3\", {:?}, \"--flights\", \"--told\", \"--told-place\"]\nhash_interval = 30\n", mock.to_str().unwrap())).unwrap();
+    set_mock_adapter(&dir, &["--flights", "--told", "--told-place"], "");
     dir
 }
 
 fn pt(args: &[&str], env: &[(&str, &str)]) -> Output {
-    Command::new(BIN)
-        .args(args)
-        .envs(env.iter().copied())
-        .output()
-        .unwrap()
-}
-
-fn ok(args: &[&str]) -> String {
-    let o = pt(args, &[]);
-    assert!(
-        o.status.success(),
-        "{args:?}: {}",
-        String::from_utf8_lossy(&o.stderr)
-    );
-    String::from_utf8_lossy(&o.stdout).into_owned()
-}
-
-fn run_of(out: &str) -> String {
-    out.lines()
-        .find_map(|l| l.strip_prefix("run "))
-        .unwrap()
-        .to_string()
+    common::pt_env(args, env, "")
 }
 
 /// A fork at tick 10 of a story run; after it two deaths (ticks 20 and 25: `x >= 40` on the ground), a jump, a wait.

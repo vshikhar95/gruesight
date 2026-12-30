@@ -193,7 +193,7 @@ fn adapter_failure_in_a_batch_shows_nothing_uncommitted_and_a_fixed_message() {
     let g = game("ux_crash", &["--crash-at", "5"]);
     let run = new_run(&g, &[]);
     let a = act(&run, &["wait 1; wait 10"], true, &[]);
-    // W3/I3: nothing of the failed call is committed, so nothing of it is shown, and the run closes at its committed tick
+    // Nothing of the failed call is committed, so nothing of it is shown, and the run closes at its committed tick.
     assert_code(&a, "adapter_failed", 1, "ran 0 of 2; run closed at tick 0");
     assert!(
         a.err
@@ -570,7 +570,7 @@ fn daemon_and_direct_paths_agree() {
             assert_eq!(d.env, t.env, "{cmd:?} role={role}");
         }
     }
-    // an adapter failure after a good first command: same text, same envelope, nothing of the call shown (W3/I3)
+    // Adapter failure after a good first command: same text, same envelope, nothing of the call shown.
     let (d, t) = (
         act(&served, &["wait 1; wait 100"], true, &[]),
         act(&twin, &["wait 1; wait 100"], true, &[]),

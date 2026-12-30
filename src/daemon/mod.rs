@@ -20,7 +20,7 @@
 //! client needs to print an error exactly as the one-shot path does. A daemon that is started on a CLOSED run
 //! holds the lock and the database but no engine, and answers lookups and `head` from the store.
 //!
-//! A step's reply is built from the receipt `Run::commit_call` returned, after the commit (I3). The word
+//! A step's reply is built from the receipt `Run::commit_call` returned, after the commit. The word
 //! `closed` is never part of a receipt's text: the client renders it from the receipt's `closed` flag.
 //!
 //! This file holds the protocol both sides see (`Cmd`, `Request`, `ViewOpts`, `NotesCfg`, `receipt_json`, the socket path, `run`);

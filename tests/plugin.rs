@@ -102,7 +102,7 @@ fn relative_links_resolve() {
                 continue;
             }
             checked += 1;
-            // ponytail: anchors are not checked (so none are used); add a slugger if they are
+            // Anchors are not checked (none are used); add a slugger if anchors are introduced.
             if dest_url.starts_with('/')
                 || dest_url.contains('#')
                 || !file.parent().unwrap().join(&*dest_url).is_file()
@@ -120,23 +120,28 @@ fn relative_links_resolve() {
 }
 
 /// The help of every subcommand, asked once each: the words after `playtrace` to its help text.
-struct Help(HashMap<Vec<String>, String>);
+struct Help(HashMap<Vec<String>, Option<String>>);
 
 impl Help {
+    fn try_of(&mut self, path: &[String]) -> Option<&str> {
+        self.0
+            .entry(path.to_vec())
+            .or_insert_with(|| {
+                let out = Command::new(env!("CARGO_BIN_EXE_playtrace"))
+                    .args(path)
+                    .arg("--help")
+                    .output()
+                    .unwrap();
+                out.status
+                    .success()
+                    .then(|| String::from_utf8(out.stdout).unwrap())
+            })
+            .as_deref()
+    }
+
     fn of(&mut self, path: &[String]) -> &str {
-        self.0.entry(path.to_vec()).or_insert_with(|| {
-            let out = Command::new(env!("CARGO_BIN_EXE_playtrace"))
-                .args(path)
-                .arg("--help")
-                .output()
-                .unwrap();
-            assert!(
-                out.status.success(),
-                "{path:?}: {}",
-                String::from_utf8_lossy(&out.stderr)
-            );
-            String::from_utf8(out.stdout).unwrap()
-        })
+        self.try_of(path)
+            .unwrap_or_else(|| panic!("{path:?}: --help failed"))
     }
 
     fn subcommands(&mut self, path: &[String]) -> Vec<String> {
@@ -150,6 +155,22 @@ impl Help {
             .filter(|c| *c != "help")
             .map(String::from)
             .collect()
+    }
+
+    fn exists(&mut self, path: &[String], word: &str, allow_hidden: bool) -> bool {
+        if self.subcommands(path).iter().any(|c| c == word) {
+            return true;
+        }
+        if !allow_hidden
+            || !path.is_empty()
+            || !word.starts_with(|c: char| c.is_ascii_lowercase())
+            || !word
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        {
+            return false;
+        }
+        self.try_of(&[word.to_string()]).is_some()
     }
 }
 
@@ -177,7 +198,7 @@ fn commands(line: &str, help: &mut Help) -> Vec<(Vec<String>, BTreeSet<String>)>
         let rest = &words[named.map_or(0, |i| i + 1)..];
         let mut path: Vec<String> = vec![];
         for word in rest {
-            if !help.subcommands(&path).iter().any(|c| c == word) {
+            if !help.exists(&path, word, named.is_some()) {
                 break;
             }
             path.push(word.to_string());
@@ -221,7 +242,7 @@ fn every_flag_the_texts_name_exists() {
         }
         for line in code.iter().flat_map(|c| c.lines()) {
             for (path, named) in commands(line, &mut help) {
-                if !top.contains(&path[0]) {
+                if help.try_of(&path[..1]).is_none() {
                     bad.push(format!(
                         "{}: no subcommand {:?} in `{line}`",
                         file.display(),

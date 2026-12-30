@@ -80,7 +80,7 @@ fn verbs_of(command: &str) -> Vec<&'static str> {
 }
 
 /// A verb per stamp. A run of stamps sharing one `command` is one chained call: the j-th takes the j-th piece.
-/// ponytail: a `tap --until` writes several stamps for one command, so a chain holding one misaligns; split by wall gaps if it matters.
+/// Caveat: a `tap --until` writes several stamps for one command, so a chain holding one misaligns; split by wall gaps if it matters.
 fn stamp_verbs(wall: &[WallStamp]) -> Vec<&'static str> {
     let mut out = vec![];
     let mut j = 0;
@@ -137,7 +137,7 @@ pub fn deaths_of<'a>(header: &Header, events: &[&'a TraceEvent]) -> Vec<&'a Trac
 /// The tick of each death, in order: recap numbers them 1..N. A stored run
 /// counts them by the run store's rule (`store::counts`, the one the ledger's `deaths` uses); a directory with
 /// no `run.id` is a legacy run and keeps today's rule (`deaths_of`). So does a run whose row is not in the
-/// resolved database (ruling W1: a read-only tool keeps working on any directory), with one warning line on stderr.
+/// resolved database (read-only tools keep working on any directory), with one warning line on stderr.
 pub fn death_ticks(
     dir: &Path,
     runs_dir: &Path,
@@ -399,7 +399,7 @@ fn observations(
             let exp = experience::lines_since(&a.run, header, view.facts, *t, since_fork)?;
             let mut text = provenance::view_text(p, view, &exp);
             if notes_on {
-                // ponytail: `created` has second resolution, so a note written in the act's own second counts as already there
+                // `created` has 1-second resolution, so a note written in the act's own second counts as already present.
                 let at = humantime::parse_rfc3339(&w.wall_end).ok();
                 let lines: Vec<String> = entries
                     .iter()

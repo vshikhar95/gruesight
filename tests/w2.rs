@@ -1,56 +1,20 @@
-//! W2 agent UX: batched `act`, `tap`, `[autoplay]` defaults, paged dialogue.
+//! Agent UX: batched `act`, `tap`, `[autoplay]` defaults, paged dialogue.
 
+mod common;
+use common::{game_with_toml, ok, pt, test_script};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
-
-const BIN: &str = env!("CARGO_BIN_EXE_playtrace");
 
 fn game(name: &str, flags: &[&str], extra_toml: &str) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
-    let mut argv = vec![
-        format!("{:?}", "python3"),
-        format!("{:?}", tests.join("mock_adapter.py").to_str().unwrap()),
-    ];
-    argv.extend(flags.iter().map(|f| format!("{f:?}")));
-    let toml = format!(
-        "adapter = [{}]\nhash_interval = 30\n\n[settings]\nspeed = 2\n\n[policies.mock]\ncmd = [\"python3\", {:?}]\n\n{extra_toml}",
-        argv.join(", "),
-        tests.join("mock_policy.py").to_str().unwrap()
+    let extra = format!(
+        "[settings]\nspeed = 2\n\n[policies.mock]\ncmd = [\"python3\", {:?}]\n\n{extra_toml}",
+        test_script("mock_policy.py").to_str().unwrap()
     );
-    fs::write(dir.join("playtrace.toml"), toml).unwrap();
-    dir
-}
-
-fn pt(args: &[&str]) -> Output {
-    Command::new(BIN)
-        .args(args)
-        .stdin(Stdio::null())
-        .output()
-        .unwrap()
-}
-
-fn ok(args: &[&str]) -> String {
-    let o = pt(args);
-    assert!(
-        o.status.success(),
-        "{args:?}: {}",
-        String::from_utf8_lossy(&o.stderr)
-    );
-    String::from_utf8(o.stdout).unwrap()
+    game_with_toml(name, flags, &extra)
 }
 
 fn new_run(g: &Path, start: &str) -> String {
-    ok(&["new", g.to_str().unwrap(), "--start", start])
-        .lines()
-        .next()
-        .unwrap()
-        .strip_prefix("run ")
-        .unwrap()
-        .to_string()
+    common::new_run(g, &["--start", start])
 }
 
 fn file(run: &str, name: &str) -> String {

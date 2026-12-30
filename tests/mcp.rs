@@ -790,7 +790,7 @@ async fn concurrent_call_is_step_busy() {
     c.cancel().await.unwrap();
 }
 
-// ---------------------------------------------------------------- the step contract (design D7)
+// ---------------------------------------------------------------- the step contract
 
 /// A game with a slow adapter: one step takes about `ms`.
 fn slow_run(name: &str, ms: &str) -> (PathBuf, String) {

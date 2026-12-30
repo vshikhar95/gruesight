@@ -2,57 +2,23 @@
 //! `note --at`, entry source/model, the channel-inclusion reading rule, trailing flags, the private frames
 //! dir and path-free notes output under `PLAYTRACE_ROLE`.
 
+mod common;
+use common::{err, game_with_toml, ok, pt, test_script};
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-
-const BIN: &str = env!("CARGO_BIN_EXE_playtrace");
+use std::process::Output;
 
 fn setup(name: &str) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
-    let toml = format!(
-        "adapter = [\"python3\", {:?}, \"--flights\"]\nhash_interval = 30\n\n[renderer]\nframes = [\"python3\", {:?}, \"--frames\"]\n",
-        tests.join("mock_adapter.py").to_str().unwrap(),
-        tests.join("mock_renderer.py").to_str().unwrap()
+    let extra = format!(
+        "[renderer]\nframes = [\"python3\", {:?}, \"--frames\"]\n",
+        test_script("mock_renderer.py").to_str().unwrap()
     );
-    fs::write(dir.join("playtrace.toml"), toml).unwrap();
-    dir
+    game_with_toml(name, &["--flights"], &extra)
 }
 
 fn pt_env(args: &[&str], env: &[(&str, &str)]) -> Output {
-    Command::new(BIN)
-        .args(args)
-        .envs(env.iter().copied())
-        .output()
-        .unwrap()
-}
-
-fn pt(args: &[&str]) -> Output {
-    pt_env(args, &[])
-}
-
-fn ok(args: &[&str]) -> String {
-    let o = pt(args);
-    assert!(
-        o.status.success(),
-        "{args:?}: {}",
-        String::from_utf8_lossy(&o.stderr)
-    );
-    String::from_utf8_lossy(&o.stdout).into_owned()
-}
-
-fn err(args: &[&str]) -> String {
-    let o = pt(args);
-    assert!(
-        !o.status.success(),
-        "{args:?} should fail: {}",
-        String::from_utf8_lossy(&o.stdout)
-    );
-    String::from_utf8_lossy(&o.stderr).into_owned()
+    common::pt_env(args, env, "")
 }
 
 /// A new run (54 ticks played), left open.

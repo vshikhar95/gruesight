@@ -627,7 +627,7 @@ mod tests {
 
     use crate::protocol::Mode;
 
-    /// W6: records that were appended and never committed are a bug at the call site, never a silent loss.
+    /// Records that were appended and never committed are a bug at the call site, never a silent loss.
     #[test]
     fn uncommitted_records_are_an_error() {
         let d = tempfile::tempdir().unwrap();

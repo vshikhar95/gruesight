@@ -12,7 +12,7 @@ use rusqlite::Connection;
 use std::path::Path;
 use std::time::Duration;
 
-/// The workspace the run in `dir` lives in: `PLAYTRACE_WORKSPACE`, else its game's runs folder (W2). The game is
+/// The workspace the run in `dir` lives in: `PLAYTRACE_WORKSPACE`, else its game's runs folder. The game is
 /// found from the run directory (or `--game`); a symlinked run directory is also tried by its real path, since the
 /// relay links run directories into place.
 pub(crate) fn workspace_of(dir: &Path, game: Option<&Path>) -> Result<std::path::PathBuf> {

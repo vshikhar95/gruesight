@@ -1,63 +1,22 @@
 //! Staging and storyboard projections against the mock adapter and mock renderer.
 
+mod common;
+use common::{game_with_toml, ok, pt_stdin as pt, test_script};
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
 
-const BIN: &str = env!("CARGO_BIN_EXE_playtrace");
 const STORY: &str = "hold right 25\nhold jump right 1\nhold right 40\nwait 60\nquit\n";
 
 /// A fresh game dir whose playtrace.toml runs the mock adapter with `flags` (and the mock renderer unless `renderer` is false).
 fn game(name: &str, flags: &[&str], renderer: bool) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
-    let mut argv = vec![
-        format!("{:?}", "python3"),
-        format!("{:?}", tests.join("mock_adapter.py").to_str().unwrap()),
-    ];
-    argv.extend(flags.iter().map(|f| format!("{f:?}")));
-    let mut toml = format!(
-        "adapter = [{}]\nhash_interval = 30\n\n[settings]\nspeed = 2\n",
-        argv.join(", ")
-    );
+    let mut extra = String::from("[settings]\nspeed = 2\n");
     if renderer {
-        toml += &format!(
+        extra += &format!(
             "\n[renderer]\nframes = [\"python3\", {:?}, \"--frames\"]\n",
-            tests.join("mock_renderer.py").to_str().unwrap()
+            test_script("mock_renderer.py").to_str().unwrap()
         );
     }
-    fs::write(dir.join("playtrace.toml"), toml).unwrap();
-    dir
-}
-
-fn pt(args: &[&str], stdin: &str) -> Output {
-    let mut child = Command::new(BIN)
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(stdin.as_bytes())
-        .unwrap();
-    child.wait_with_output().unwrap()
-}
-
-fn ok(args: &[&str]) -> String {
-    let out = pt(args, "");
-    assert!(
-        out.status.success(),
-        "{args:?} failed: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    String::from_utf8(out.stdout).unwrap()
+    game_with_toml(name, flags, &extra)
 }
 
 fn story(name: &str, flags: &[&str], renderer: bool) -> String {

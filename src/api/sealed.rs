@@ -1,10 +1,10 @@
-//! A sealed experiment as a study (hux §2.6): its rows come from the workspace database (`experiment_runs.row_json`,
+//! A sealed experiment as a study: its rows come from the workspace database (`experiment_runs.row_json`,
 //! `seal_events`), read-only, and it maps into `studies::Show`. The input is the experiment's workspace dir
 //! (`<workspace>/experiments/<game>/<name>`) or a manifest dir holding `experiment.toml` (then the workspace is
 //! `PLAYTRACE_WORKSPACE` and the caller names the game dir). Nothing is computed that the Python layer defines: the
 //! seal's hash is compared with `records.jsonl` when that export exists, never rebuilt here.
 //!
-//! # Spec gaps
+//! # Current limitations
 //! - A cell's `n_planned` is `status.json`'s `planned` when the experiment has exactly one cell; with several
 //!   it is 0 and a warning says so (no per-arm plan is in the database or `status.json`).
 //! - Rows of every `role` count in their (arm, checkpoint) cell; the writer/reader split is in the row values only.
@@ -25,7 +25,7 @@ pub(crate) struct Sealed {
     pub show: Show,
     /// `None` when the game isn't registered (the runs are then unresolved).
     #[allow(dead_code)]
-    // ponytail: `view` resolves runs through Roots; a later caller may want the dir
+    // `view` resolves runs through Roots; kept for callers that need the dir
     pub game: Option<GameRef>,
 }
 

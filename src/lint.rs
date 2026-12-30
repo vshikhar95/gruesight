@@ -741,7 +741,7 @@ const PROBES: [(&str, &str, ProbeFn); 5] = [
 pub fn probes(dir: &Path) -> Result<bool> {
     let game = Game::load(dir)?;
     // The watch kills a process group, so each adapter gets its own (which also takes a wrapper script's children).
-    // ponytail: a Ctrl-C therefore does not reach the adapter; it still sees EOF on stdin
+    // Caveat: Ctrl-C therefore does not reach the adapter; it still sees EOF on stdin.
     crate::adapter::set_own_process_group(true);
     let w = Watch::spawn();
     let mut l = Lint::default();

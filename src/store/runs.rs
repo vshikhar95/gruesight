@@ -323,7 +323,7 @@ pub(super) fn create_run_in(tx: &rusqlite::Transaction, r: &NewRun) -> Result<St
 ///   the last input shortened the same way). A step starting at `at` is not inherited.
 ///
 /// Inherited steps keep no wall times or invocation (the child's `wall.jsonl` holds its own steps only,
-/// as today's fork writes none). No observation is copied (design D2: the child's
+/// as today's fork writes none). No observation is copied (the child's
 /// observations are its own). A step cut at `at` has its `dropped_inputs` zeroed: the inputs a death dropped
 /// came after the cut. The child gets `parent_run`, `parent_tick = at` and `fork_seq` = the number of
 /// inherited steps; its budget and settings come from `new` (which must not name a parent, fork_seq or
@@ -1034,7 +1034,7 @@ mod tests {
             assert!(ends.windows(2).all(|w| w[0].1 == w[1].0), "{ends:?}");
             // Inherited steps carry no wall times: the child's wall.jsonl would hold its own steps only.
             assert!(!mine.join("wall.jsonl").exists(), "at {at}");
-            // Design D2: no observation is copied, and a step cut at the fork keeps no dropped inputs.
+            // No observation is copied, and a step cut at the fork keeps no dropped inputs.
             assert_eq!(
                 c.query_row(
                     "SELECT count(*) FROM observations WHERE run_id = ?1",

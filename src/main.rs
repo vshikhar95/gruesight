@@ -306,6 +306,7 @@ enum Cmd {
     /// Serve this run's player tools (step, look, help, and the note tools with --notebook) as a stdio MCP server.
     Mcp(mcp::McpArgs),
     /// Print the nested timeouts of a run: the connector's wait, and the client's tool timeout in ms (for `MCP_TOOL_TIMEOUT`).
+    #[command(hide = true)]
     McpTimeouts {
         run: PathBuf,
         /// `{step_deadline_secs, rebuild_secs, connector_wait_secs, client_tool_timeout_ms}` instead of the bare milliseconds.
@@ -313,6 +314,7 @@ enum Cmd {
         json: bool,
     },
     /// For an outside launcher of a player: the player stopped; print the "keep playing" message while its run is not over, else nothing. After `[store] max_resumes` messages in a row with no step between them it closes the run `player_stuck`.
+    #[command(hide = true)]
     ResumePrompt {
         run: PathBuf,
         /// Print it as a Stop hook's answer (Claude Code, Codex).
@@ -320,6 +322,7 @@ enum Cmd {
         hook: bool,
     },
     /// Print the filled player prompts (templates compiled in): relay-0 is today's relay prompt, player-1 the spec template.
+    #[command(hide = true)]
     Prompt(prompt::PromptArgs),
     /// An LLM plays one run through a tool loop (see PROTOCOL.md).
     Play(play::PlayArgs),
@@ -356,6 +359,7 @@ enum Cmd {
         command: Vec<String>,
     },
     /// Close a run from outside its engine (the harness's end of a run). `quit` is for playtests only.
+    #[command(hide = true)]
     Close {
         run: PathBuf,
         /// Why: `turn_cap`, `closed_by_harness` or `quit`.
@@ -461,6 +465,7 @@ enum Cmd {
     /// A legacy run that is a fork child is imported as a plain run (no parent link). One legacy run is one stored run:
     /// a second import is refused. An import interrupted after the run was stored is completed by running the same
     /// command again (or with `--out <a parent>/<the stored directory name>` to restore a lost directory elsewhere).
+    #[command(hide = true)]
     Import {
         /// The legacy run directory.
         dir: PathBuf,
@@ -473,6 +478,7 @@ enum Cmd {
     },
     /// Print a closed run's counts (steps, ticks, deaths, episodes) and its `run_sha256`, from the run store.
     /// Refuses a run that is still open. The output is JSON.
+    #[command(hide = true)]
     RunCounts {
         /// The run id (32 hex characters; the workspace is `PLAYTRACE_WORKSPACE`), or the run's directory (its
         /// workspace is resolved as for `act`).
@@ -490,6 +496,7 @@ enum Cmd {
         out: PathBuf,
     },
     /// Print the sha256 of the embedded workspace schema (the freeze pin set records it).
+    #[command(hide = true)]
     SchemaSha,
     /// Workspace commands.
     Workspace {
@@ -497,6 +504,7 @@ enum Cmd {
         cmd: WorkspaceCmd,
     },
     /// Store what the models of a run said and did (its model turns) in the workspace database, from the files the players left.
+    #[command(hide = true)]
     Turns {
         #[command(subcommand)]
         cmd: turns::Cmd,
@@ -513,9 +521,11 @@ enum Cmd {
     },
     /// Count what a disguised run (`--lexicon`) leaked: each `from`, each `forbid`, the game id and
     /// the game directory's name in `<run>/private/view.log` (and `--also` files). Counts only; exits 1 on any hit.
+    #[command(hide = true)]
     LeakCheck(leakcheck::Args),
     /// Read-only account of a session for the reflect writer: deaths, or `--last-turns N` acts
     /// with their regenerated observations.
+    #[command(hide = true)]
     Recap(recap::Args),
     /// Write a static HTML page for a run, a study or a game into a cache folder and open it (read-only; takes no run settings).
     View(view::Args),
@@ -608,6 +618,7 @@ enum Cmd {
     ReviewReport { run: PathBuf },
     /// Merge an AI agent's OpenTelemetry metadata (Collector `file` exporter JSON) into <run>/agent.jsonl.
     /// Prompt text, reply text (unless --keep-replies), thinking and tool output are never stored.
+    #[command(hide = true)]
     AgentIngest {
         run: PathBuf,
         /// Collector output files (newline-delimited OTLP JSON logs).
@@ -653,6 +664,7 @@ enum Cmd {
         seed: u32,
     },
     /// Write the JSON Schema of the adapter contract and run files.
+    #[command(hide = true)]
     Schema {
         #[arg(default_value = "schema")]
         dir: PathBuf,

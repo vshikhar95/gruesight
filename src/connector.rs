@@ -1,4 +1,4 @@
-//! The connector side of the MCP step contract (design D7, section 11): `step`, `look` and `help` talk to the run's
+//! The connector side of the MCP step contract: `step`, `look` and `help` talk to the run's
 //! daemon directly, and the connector keeps the last receipt as *pending* until it knows the player saw it.
 //!
 //! The state is in memory only, and the daemon knows nothing of it:
@@ -26,7 +26,7 @@ use std::path::PathBuf;
 use std::sync::{Mutex, TryLockError};
 use std::time::{Duration, Instant};
 
-/// The nested timeouts of one run, computed in one place (design D7): the step deadline and the rebuild budget fit inside
+/// The nested timeouts of one run, computed in one place: the step deadline and the rebuild budget fit inside
 /// the connector's wait for a daemon reply, which fits inside the client's per-call tool timeout.
 #[derive(Debug, PartialEq, Eq, serde::Serialize)]
 pub struct Timeouts {

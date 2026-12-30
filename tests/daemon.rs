@@ -1,5 +1,7 @@
 //! `playtrace daemon`: a live adapter per run behind a Unix socket; `act` falls back to replay.
 
+mod common;
+use common::{BIN, ok, pt};
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -7,47 +9,12 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
-const BIN: &str = env!("CARGO_BIN_EXE_playtrace");
-
 fn game(name: &str) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    let mock = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/mock_adapter.py");
-    let toml = format!(
-        "adapter = [\"python3\", {:?}]\nhash_interval = 30\n\n[settings]\nspeed = 2\n",
-        mock.to_str().unwrap()
-    );
-    fs::write(dir.join("playtrace.toml"), toml).unwrap();
-    dir
-}
-
-fn pt(args: &[&str]) -> Output {
-    Command::new(BIN)
-        .args(args)
-        .stdin(Stdio::null())
-        .output()
-        .unwrap()
-}
-
-fn ok(args: &[&str]) -> String {
-    let out = pt(args);
-    assert!(
-        out.status.success(),
-        "{args:?} failed: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    String::from_utf8(out.stdout).unwrap()
+    common::game(name, &[])
 }
 
 fn new_run(g: &Path) -> String {
-    ok(&["new", g.to_str().unwrap(), "--seed", "7"])
-        .lines()
-        .next()
-        .unwrap()
-        .strip_prefix("run ")
-        .unwrap()
-        .to_string()
+    common::new_run(g, &["--seed", "7"])
 }
 
 /// A run with a daemon; stops the daemon on drop, even when the test fails.

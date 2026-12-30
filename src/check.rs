@@ -674,7 +674,7 @@ fn entrances(ctx: &Ctx) -> Vec<Finding> {
                     });
                 }
             }
-            // ponytail: a run that ends inside the window is not judged.
+            // Runs ending inside the entrance window are not flagged.
             None if ctx.doc.end >= t + ENTRANCE_WINDOW => out.push(Finding {
                 tick: t,
                 reason: format!("{actor} entered but was never drawn"),
@@ -757,7 +757,7 @@ fn luminance(c: &[f64]) -> Option<f64> {
     Some(0.2126 * lin(*r) + 0.7152 * lin(*g) + 0.0722 * lin(*b))
 }
 
-/// WCAG 2 contrast ratio, 1..21. Alpha is ignored (ponytail: a translucent bg is treated as
+/// WCAG 2 contrast ratio, 1..21. Alpha is ignored (translucent backgrounds are treated as
 /// opaque; blend over what is behind it if that gives false alarms).
 fn contrast_ratio(fg: &[f64], bg: &[f64]) -> Option<f64> {
     let (a, b) = (luminance(fg)?, luminance(bg)?);
@@ -1123,8 +1123,8 @@ fn claims(ctx: &Ctx) -> Vec<Finding> {
             continue;
         };
         for c in claims_in(line) {
-            // ponytail: only nouns that name something the run ever draws are judged, so
-            // "forty days" is ignored; the cost is a miss when the claimed thing is never there.
+            // Only nouns naming an entity drawn in the run are checked (ignores phrases like
+            // "forty days", at the cost of missing an absent claimed item).
             let known = |noun: &str| {
                 ctx.samples
                     .iter()
@@ -1217,7 +1217,7 @@ fn coverage(ctx: &Ctx) -> Vec<Finding> {
                 LayoutKind::Sprite => backed,
                 LayoutKind::Scenery => i.feature.is_some(),
                 _ => {
-                    // ponytail: HUD-like ids are exempt by name; a game that names HUD items otherwise lists them in its text.
+                    // HUD-like ids are exempt by name; games using other ids must mention them in perception text.
                     let hud = ["hud", "dialogue", "objective"]
                         .iter()
                         .any(|h| i.id.contains(h));

@@ -1,5 +1,4 @@
-//! The run lock: whoever holds a run's engine holds this, and is the only process that commits its steps
-//! (design D9, option A).
+//! The run lock: whoever holds a run's engine holds this, and is the only process that commits its steps.
 //!
 //! The lock is keyed by run id inside the workspace, `<workspace>/locks/<run_id>.lock`, never a file in the
 //! run directory: the relay symlinks run directories, and a copied directory must not yield a second

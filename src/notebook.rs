@@ -647,7 +647,7 @@ impl Status {
 }
 
 /// Whether a reader of the run in `dir` sees the status tags: an operator always does; under a player role only when the run's
-/// `claims_told` is true (design section 11: telling players their claims are checked is a plan setting, default not told).
+/// `claims_told` is true (telling players their claims are checked is a plan setting, default off).
 /// The harness checks the claims either way; only what the player reads changes. A run whose settings cannot be read hides them.
 pub fn tags_shown(dir: Option<&Path>, game: Option<&Path>) -> bool {
     !crate::outcome::role()

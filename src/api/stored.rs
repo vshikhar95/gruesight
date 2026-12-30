@@ -1,5 +1,5 @@
 //! What the api reads from the workspace database, read-only (`store::open_ro`): a base-layer run's steps and
-//! observations (`run.timeline` groups, hux §2.3), its model turns, and a sealed experiment's rows (`studies`). Never
+//! observations (`run.timeline` groups), its model turns, and a sealed experiment's rows (`studies`). Never
 //! `steps.invocation_json` (it holds home paths). A failure is a path-free warning string, never an error:
 //! the caller shows the file-derived view with the warning beside it.
 

@@ -8,9 +8,6 @@
 //! real session returns against the recorded list.
 //!
 //! `{name}` in a text is a slot filled by `fill`; the surface keeps the template.
-//!
-//! Draft player text: the wording of everything below that design D13 or section 7.1 does not give is a draft (marked
-//! `// draft` per group); a rule forces the meaning of some of them, not the words.
 
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
@@ -178,7 +175,7 @@ macro_rules! player_text {
 }
 
 player_text! {
-    // ---- tools: the wording around the three-line errors (draft)
+    // ---- tools: hints and three-line errors
     STEP_ACTION_PROP = "one input, or several separated by ';', e.g. `hold <button> 10`";
     STEP_HINT = r#"step takes only {"action": "<game action>"}, e.g. {"action": "hold <button> 30"}. The run is fixed for this session."#;
     PICTURE_BELOW = "The game's screen at this tick is the picture that follows.";
@@ -186,7 +183,7 @@ player_text! {
     NOTE_HINT = r#"save_note takes only {"text": "..."}. The run is fixed for this session."#;
     REPLACE_NOTE_HINT = r#"replace_note takes only {"id": "<8-hex note id>", "text": "..."}. Call list_notes to see the ids."#;
     NOTES_HINT = "list_notes takes no arguments";
-    // draft player text: serde's own wording is never shown (it changes with a dependency version); these are ours
+    // Serde's own wording is never shown (it changes across dependency versions).
     BAD_ARGS_UNKNOWN_FIELD = "bad arguments for {tool}: unknown field `{field}`";
     BAD_ARGS_MISSING_FIELD = "bad arguments for {tool}: missing field `{field}`";
     BAD_ARGS_WRONG_TYPE = "bad arguments for {tool}: `{path}` has the wrong type";
@@ -209,7 +206,6 @@ player_text! {
     SESSION_OVER = "nothing ran: the session is over";
 
     // ---- the connector's errors and notices
-    /// Design section 7.1, accepted in section 11: the owner's draft wording.
     UNSEEN_RESULT = "your previous step did run, and its result is below. Nothing new ran. Read it, then send your next action.";
     STEP_BUSY = "another call is still running. Nothing ran. Wait for its result, then send your next call.";
     RUN_CLOSED = "this run is over, so nothing ran.";
@@ -226,30 +222,29 @@ player_text! {
     HEAD_REFUSED = "the game server refused the head request";
     CALL_REFUSED = "the call was refused";
     CALL_FAILED = "the call failed";
-    // draft player text: was `tool call failed: {e}`; the operator gets the cause on stderr
+    // The operator gets the underlying cause on stderr.
     TOOL_CALL_FAILED = "the tool call failed; tell the operator";
 
     // ---- what the daemon says to a front end (the connector prints these `usage` texts to the player)
-    // draft player text: a read word sent as a step; one entry per case, since only `look` and `help` have a tool (the old wording named a `close` an MCP player does not have)
+    // Read commands sent as a step; only `look` and `help` have dedicated MCP tools.
     D_LOOK_AS_STEP = "`look` is a read, not a step; call the `look` tool to see the game";
     D_HELP_AS_STEP = "`help` is a read, not a step; call the `help` tool for the inputs";
     D_READ_NOT_AVAILABLE = "`{action}` is a read, not a step, and it is not available to you";
-    // draft player text: `quit` sent as a step; a player in an experiment cannot end the run (design section 11). The "nothing ran" line follows from the error's own shape.
+    // `quit` sent as a step; a player in an experiment cannot end the run.
     D_QUIT_AS_STEP = "`quit` is not an input";
     /// The operator's wording for a step-shaped line sent to the `look` op (a CLI or a script; a connector never does this).
     OP_NOT_A_READ = "`{read}` is not a read; send an action as a `step`, and `quit` as a `close`";
     OP_CLOSE_REASON = "`close` ends a run for quit, closed_by_harness, turn_cap or player_stuck, not {reason}";
     OP_BAD_REQUEST = "error: bad request: {why}";
     D_NO_STEP = "the call committed no step";
-    // draft player text: harness-authored sentences that were literals or `format!`s outside this table; a detail from outside is a `{detail}` slot with paths removed
+    // Harness-authored error sentences; external details use a `{detail}` slot with paths removed.
     D_NOT_A_STEP = "the call did not run as a step";
     VIEW_FAILED = "the game's view could not be built";
     ENVELOPE_FAILED = "the tool could not report its result; tell the operator";
     SPAWN_FAILED = "the tool could not start; tell the operator";
     NOTE_SOURCE_BAD = "a note source is 1 to 64 letters, digits, `-` or `_`";
     G_FLAG_NAME = "{flag}";
-    // draft player text: the contexts that were `format!`s around an error, now table entries. The `_OP` ones are the operator's wording and name the path;
-    // the others are what a player reads and have NO path slot (a player's text is never a scrubbed copy of a path: `with_path` picks by role)
+    // Context templates: `_OP` variants name the path for operators; player variants have no path slot (`with_path` picks by role).
     CMD_FAILED_CTX = "command {n} of {of} (`{seg}`) failed; reached tick {tick}";
     CTX_NOTEBOOK_OP = "--notebook {path}";
     CTX_NOTEBOOK = "the notebook path";
@@ -262,7 +257,7 @@ player_text! {
     D_READ_INCOMPLETE = "a read did not complete";
 
     // ---- the NOTES block and the notes tools
-    // draft player text: the header and the status tags (a tag is shown only when the run's `claims_told` is true)
+    // Status tags are shown only when the run's `claims_told` is true.
     NOTES_HEADER = "NOTES (yours, may be wrong) {shown} of {total}:";
     NOTES_BLOCK_LINE = "- {id} {tag} {fact}";
     NOTES_BLOCK_LINE_UNTAGGED = "- {id} {fact}";
@@ -274,7 +269,7 @@ player_text! {
     NOTES_LIST_LINE = "{id} {tag} {fact} by {by}{mark}";
     NOTES_LIST_LINE_UNTAGGED = "{id} {fact} by {by}{mark}";
     RETRACTED_MARK = " (retracted)";
-    // draft player text: `notes --check` under a player role when the run does not tell its claims are checked
+    // `list-notes --check` under a player role when the run does not expose claim checks.
     NOTES_CHECK_NOT_TOLD = "`--check` is not available here; list the notes without it";
     NOTE_ECHO = "{verb} {id} {tag} {fact}";
     NOTE_ECHO_UNTAGGED = "{verb} {id} {fact}";
@@ -348,7 +343,6 @@ player_text! {
     G_USAGE_LOOK = "usage: look [json]";
     G_NO_LAYOUT = "adapter lacks the layout capability";
     G_UNKNOWN_COMMAND = "unknown command {verb}; try `help`";
-    // draft player text: reviewed with the surface in Phase 2
     G_TOO_LONG_ACTION = "at most {cap} ticks ({secs} s) in one action, all its inputs together; this one can run up to {asked}. Split it into more steps";
     G_BAD_CONDITION = "a condition looks like kind[key=value]";
     G_UNKNOWN_KIND = "unknown event kind {kind}; game kinds: {game}; standard kinds: {standard}";
@@ -366,7 +360,7 @@ player_text! {
     NOTES_NOT_ON = "notes are off in this run";
     NOTE_WRITE_OFF = "this run fixes memory.write=off: notes are refused";
     NOTE_AFTER_CLOSE = "this run fixes memory.write={mode}: notes are accepted only after the run is closed (`quit`)";
-    // draft player text: `--source` is the harness's stamp (the environment's PLAYTRACE_NOTE_SOURCE is honoured, the flag is not)
+    // `--source` is the harness's stamp (PLAYTRACE_NOTE_SOURCE is honoured, the flag is not under player role).
     NOTE_SOURCE_BY_HARNESS = "the source of a note is set by the harness; leave out --source";
 }
 

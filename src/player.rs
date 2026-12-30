@@ -132,13 +132,12 @@ struct NoteArgs {
     replaces: Option<String>,
 }
 
-// Design D13's drafts, pinned per experiment by surface.json. Buttons are `<button>` here; real names are in `help` (section 11).
+// Pinned per experiment by surface.json. Buttons use `<button>` here; real names are in `help`.
 const STEP_DESC: &str = "Send one action to the game and get what you see next. The game is frozen between steps. `action` is one input, or several separated by ';' (up to 2000 characters), for example `hold <button> 10` or `hold <button> 10; hold <button> <button> 5`. All inputs are checked before any runs, and you see the game after the last one. Call `help` once for the inputs and this game's buttons. Returns plain text: the tick, the events, and what you see now. Send one step at a time and wait for its result. If a call fails, its text says whether anything ran.";
 const LOOK_DESC: &str =
     "See the game as it is now. Changes nothing, so it is always safe to repeat.";
 const HELP_DESC: &str = "List the inputs and this game's buttons. Changes nothing.";
-// draft player text: the `{limit}` slot (the run's note limit) .
-// Design D13's draft: the retry rule in the server's own words (the connector makes it true: a resent step is looked up, never applied twice).
+// Retry rule in the server's own words (the connector enforces it: a resent step is looked up, never applied twice).
 // `budget_shown = start` adds a sentence (`player_text::INSTRUCTIONS_BUDGET`), so the instructions differ per arm.
 const INSTRUCTIONS: &str = "You play one game run with `step`. The run is fixed for this session. If a result does not arrive, send the same step again: it will not run twice.";
 // The note tools each do one thing and take only required arguments: a client or provider that makes every argument required

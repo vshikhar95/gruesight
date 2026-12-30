@@ -2,58 +2,14 @@
 //! shown, and the run directory is a projection of the database that one recovery action can rebuild.
 //! All through the debug binary (so the failpoints exist), against `tests/mock_adapter.py`.
 
+mod common;
+use common::{game, pt, pt_env};
 use rusqlite::Connection;
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Output};
 
-const BIN: &str = env!("CARGO_BIN_EXE_playtrace");
 const FILES: [&str; 3] = ["inputs.jsonl", "trace.jsonl", "hashes.jsonl"];
-
-/// A fresh game dir whose playtrace.toml runs the mock adapter with `flags`. Its runs folder is the workspace.
-fn game(name: &str, flags: &[&str]) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    let mock = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/mock_adapter.py");
-    let mut argv = vec![
-        format!("{:?}", "python3"),
-        format!("{:?}", mock.to_str().unwrap()),
-    ];
-    argv.extend(flags.iter().map(|f| format!("{f:?}")));
-    fs::write(
-        dir.join("playtrace.toml"),
-        format!(
-            "adapter = [{}]\nhash_interval = 30\n\n[settings]\nspeed = 2\n",
-            argv.join(", ")
-        ),
-    )
-    .unwrap();
-    dir
-}
-
-fn pt_env(args: &[&str], env: &[(&str, &str)], stdin: &str) -> Output {
-    let mut child = Command::new(BIN)
-        .args(args)
-        .envs(env.iter().copied())
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(stdin.as_bytes())
-        .unwrap();
-    child.wait_with_output().unwrap()
-}
-
-fn pt(args: &[&str]) -> Output {
-    pt_env(args, &[], "")
-}
 
 fn text(o: &Output) -> String {
     String::from_utf8_lossy(&o.stdout).into_owned()
@@ -140,7 +96,7 @@ fn export(g: &Path, dir: &str) -> tempfile::TempDir {
     out
 }
 
-/// The live files equal the export, byte for byte (I4).
+/// The live files equal the export, byte for byte.
 fn assert_live_equals_export(g: &Path, dir: &str) {
     let out = export(g, dir);
     for f in FILES {
