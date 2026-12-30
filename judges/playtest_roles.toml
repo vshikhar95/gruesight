@@ -1,0 +1,25 @@
+# Who reviews a playtest (judges/playtest.py). One table per reviewer; `looks_for` is what that role cares about.
+
+[director]
+title = "game director"
+looks_for = """
+- What does the player set out to do, and does the game make them want to go on?
+- Does the opening introduce the game before it tests the player?
+- Is there a moment you would tell a friend about, and a stretch where a player would put the game down?
+- When a run ends, does it end for a reason the player can learn from?"""
+
+[designer]
+title = "game and level designer"
+looks_for = """
+- Danger: what hurt or killed players, could they see it coming, and what could they have done about it?
+- Choices: does the player have more than one sensible option at the dangerous moments?
+- Space: does the layout lead players somewhere, or do they backtrack and search empty rooms? Compare the routes of the runs.
+- Pacing: long stretches in which nothing happens, or several threats at once."""
+
+[interface]
+title = "interface and onboarding designer"
+looks_for = """
+- Can a first-time player tell where they are, what is dangerous, and what changed since the last picture?
+- Is anything important hard to see: low contrast, tiny, or far from where the player looks?
+- Does the screen offer or explain controls at the moment they are needed?
+- Does the wording of messages match what happened?"""
