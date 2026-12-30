@@ -32,7 +32,7 @@ usage: relay_lib.py <cmd> args
                                (the prompt's --transport: mcp or api) P_LAUNCHER (absolute) P_KEYENV (the variable the relay passes through by name, or empty)
   launchersha MANIFEST         the experiment's launcher_sha256: dirsha of players/claude-mcp for a claude-only manifest, else the sha over the sorted `folder NUL dirsha NUL` lines of every pinned player folder
   runconfig MANIFEST IDX CFG OUT   write OUT = the plan row IDX's arm config CFG plus the `[store]` table the row asks for (step_budget, turn_cap, transport (mcp, or tool_loop for a tool-loop arm), and
-                               the row's budget_shown, claims_told, note_limit, step_deadline_secs, rebuild_secs, continue_until_budget, max_resumes, told_placement, why, history_steps when it has them); prints "step_budget turn_cap". A CFG with its own [store] is refused
+                               the row's goal, goal_text, lose, tick_budget, budget_shown, claims_told, note_limit, step_deadline_secs, rebuild_secs, continue_until_budget, max_resumes, told_placement, why, history_steps when it has them); prints "step_budget turn_cap". A CFG with its own [store] is refused
   dirsha DIR                   sha256 of a sorted walk of DIR: each file's relative path and bytes (the launcher pin: players/claude-mcp)
   shas FILE...                 sha256 of the files' bytes, concatenated in order
   slot MANIFEST ARM CHAIN SEQ TRY   "orig_idx orig_ok repl_idx repl_ok" of a writer slot ("-" when none; ok = not note_ok:false)
@@ -262,14 +262,15 @@ def run(a):
         text = open(r[2], encoding="utf-8").read()
         text = anchor_paths(text, os.path.dirname(os.path.abspath(r[2])), r[2])
         if "store" in tomllib.loads(text):
-            raise ExperimentError("%s has a [store] table: the relay writes it from the manifest (step_budget, turn_cap, budget_shown, claims_told, note_limit, step_deadline_secs, rebuild_secs, continue_until_budget, max_resumes, told_placement, why, history_steps)" % r[2])
+            raise ExperimentError("%s has a [store] table: the relay writes it from the manifest (goal, goal_text, lose, tick_budget, step_budget, turn_cap, budget_shown, claims_told, note_limit, step_deadline_secs, rebuild_secs, continue_until_budget, max_resumes, told_placement, why, history_steps)" % r[2])
         sb = row.get("step_budget")
         if not isinstance(sb, int) or sb < 1:
             raise ExperimentError("plan row %s has no step_budget: the harness enforces the step budget, so the manifest (or the arm) must set one" % r[1])
         cap = row.get("turn_cap", 3 * sb)
         store = ["step_budget = %d" % sb, "turn_cap = %d" % cap, "transport = %s" % json.dumps(experiment.player_of(exp, row["arm"])["transport"])]
-        if "budget_shown" in row:
-            store.append("budget_shown = %s" % json.dumps(row["budget_shown"]))
+        for k in ("goal", "goal_text", "lose", "budget_shown"):
+            if k in row:
+                store.append("%s = %s" % (k, json.dumps(row[k])))
         if "claims_told" in row:
             store.append("claims_told = %s" % ("true" if row["claims_told"] else "false"))
         if "told_placement" in row:
@@ -277,7 +278,7 @@ def run(a):
         for k in ("continue_until_budget", "why"):
             if k in row:
                 store.append("%s = %s" % (k, "true" if row[k] else "false"))
-        for k in ("note_limit", "step_deadline_secs", "rebuild_secs", "max_resumes", "history_steps"):   # integers; the daemon reads the last two from the run's config copy (src/settings.rs daemon_timing)
+        for k in ("tick_budget", "note_limit", "step_deadline_secs", "rebuild_secs", "max_resumes", "history_steps"):   # integers; the daemon reads the last two from the run's config copy (src/settings.rs daemon_timing)
             if k in row:
                 store.append("%s = %d" % (k, row[k]))
         with open(r[3], "w", encoding="utf-8") as f:

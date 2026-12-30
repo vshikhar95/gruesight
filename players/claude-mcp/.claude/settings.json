@@ -4,6 +4,8 @@
     "allow": ["mcp__playtrace__step", "mcp__playtrace__look", "mcp__playtrace__help", "mcp__playtrace__save_note", "mcp__playtrace__replace_note", "mcp__playtrace__list_notes"],
     "deny": ["Bash", "Read", "Write", "Edit", "MultiEdit", "NotebookEdit", "Glob", "Grep", "WebFetch", "WebSearch", "Agent", "Task", "Skill", "TodoWrite"]
   },
-  "disableAllHooks": true,
+  "hooks": {
+    "Stop": [{ "hooks": [{ "type": "command", "command": "[ -z \"$PLAYTRACE_RUN\" ] || \"${PLAYTRACE_BIN:-playtrace}\" resume-prompt \"$PLAYTRACE_RUN\" --hook", "timeout": 60 }] }]
+  },
   "enableAllProjectMcpServers": false
 }

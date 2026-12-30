@@ -105,13 +105,16 @@ An arm config may carry a disguise. Its `[lexicon]` path is relative to the arm 
 | Key | Meaning (default) |
 |---|---|
 | `step_budget` | The arm's budget (else the manifest's). The harness closes the run on the step that spends it. |
+| `goal`, `goal_text` | The game event that reaches the goal, `kind` or `kind[key=value]`, and the goal in the words every player reads (the event itself). The run closes `goal_reached` on that very tick. |
+| `lose` | The game event that loses the run, written like `goal`. The run closes `lost` on that very tick (none: a run plays on after a death). |
+| `tick_budget` | Ticks a run may play, from its checkpoint; the run closes `tick_budget` after the last one, in the middle of a step if need be (none). `budget_shown` covers it too. |
 | `budget_shown` | `hidden`, `start` or `every_step`: whether the player is told the budget (`hidden`). |
 | `claims_told` | Whether the player sees each note's status tag (false). Only notes made before 2026-12-30 can carry a claim to check, so for new notebooks leave it out. |
 | `note_limit` | Longest note in characters (500; from 1 to 4000). |
 | `turn_cap` | Hidden limit on model turns (3 x the step budget). At least 1, and not below the step budget (a smaller cap would end every run at the cap). The relay gives it to the player's CLI as `--max-turns`; when the CLI stops there the relay closes the run `turn_cap`. |
 | `step_deadline_secs` | Wall seconds one step may keep the game busy before the daemon kills it and closes the run `adapter_failed` (300). Raise it for a slow game. At least 1. |
-| `continue_until_budget` | `true` makes the tool-loop, langchain or codex-cli connector (`codex exec resume`, inside the same `wall_secs`) send a nudge and carry on when the player stops with steps left (false; claude-cli ignores it). Not on the run row: the ledger and MLflow take it from the manifest. |
-| `max_resumes` | At most this many nudges per run (20). At least 1. Same source as above. |
+| `continue_until_budget` | Whether a player that stops before its run is over is told to go on (true, for every connector: see "A goal, a loss and limits" in [the reference](reference.md)). `false` lets it stop. Not on the run row: the ledger and MLflow take it from the manifest. |
+| `max_resumes` | This many such reminders in a row with no step between them (5), and the run closes `player_stuck`. At least 1. Same source as above. |
 | `told_placement` | `help`, `system` or `every_turn`: where `playtrace play` puts the told text (help). Refused for `langchain`. Same source as above. |
 | `why` | `true` adds an optional `why` string to the `step` tool; it is logged, never fed back (false). Refused for `langchain`. Same source as above. |
 | `history_steps` | Each request of the tool-loop or langchain connector carries only the last N rounds (all of them). At least 1. Same source as above. |

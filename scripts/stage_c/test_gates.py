@@ -141,6 +141,15 @@ def test_verify_checks_budget_grain_and_endings(vw, fake_bin):
         cs[r2[3]["run_id"]]["end_reason"] = why
         v = run_verify(exp, r2, fake_bin(cs))
         assert ("ending", 4) in checks(v) and v.verdict == "incomplete", why
+    # the goal, a loss and the ticks are ends of the game: no finding, though the run has fewer steps than its budget; more steps than that still block
+    for why in ("goal_reached", "lost", "tick_budget"):
+        for steps, bad in ((7, False), (41, True)):
+            r2 = copy.deepcopy(rows)
+            r2[3].update(end_reason=why, steps=steps)
+            cs = {r["run_id"]: counts_for(r["idx"], steps=r["steps"]) for r in r2}
+            cs[r2[3]["run_id"]]["end_reason"] = why
+            v = run_verify(exp, r2, fake_bin(cs))
+            assert ("ending", 4) not in checks(v) and (("budget", 4) in checks(v)) is bad, (why, steps)
     # grain, transport and surface: one per arm
     for k, other in (("step_grain", "input"), ("transport", "cli"), ("surface_sha256", "cd" * 32)):
         r2 = copy.deepcopy(rows)

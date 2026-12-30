@@ -33,7 +33,8 @@ use crate::protocol::*;
 use crate::run::Run;
 use crate::store::commit::{CommitError, EventRow, InputRow, Lookup, Receipt, StepOutcome, StepWall};
 use crate::store::lock::RunLock;
-use crate::store::runs::{EndReason, NewRun, RunRefusal};
+use crate::store::runs::{EndReason, Ends, NewRun, RunRefusal};
+use crate::until::Until;
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use rusqlite::Connection;
 use std::path::Path;
@@ -87,11 +88,37 @@ pub(crate) struct Store {
     pub dirty: bool,
     /// The engine is ahead of the database (a call failed after stepping): it must not step again.
     stale: bool,
+    /// What ends this run inside the game.
+    pub ends: Endings,
+}
+
+/// The run row's `goal`, `lose` and `tick_budget`, ready for the engine to stop on.
+#[derive(Default)]
+pub(crate) struct Endings {
+    pub events: Vec<Until>,
+    /// The tick the run may not pass.
+    pub last_tick: Option<u64>,
+}
+
+impl Endings {
+    /// Refuses a goal or losing event the game cannot report. `from`: the tick the run's own play starts at (a fork's cut).
+    pub fn of(ends: &Ends, hello: &Hello, from: u64) -> Result<Endings> {
+        ensure!(ends.goal.is_some() || ends.goal_text.is_none(), "store.goal_text needs store.goal, the event the game reports when it is reached");
+        let mut events = vec![];
+        for (key, c) in [("goal", &ends.goal), ("lose", &ends.lose)] {
+            if let Some(c) = c {
+                let u = Until::parse(c, hello).with_context(|| format!("store.{key} = {c:?}"))?;
+                ensure!(!u.mapped.is_empty() || hello.event_kinds.iter().any(|k| k.kind == u.kind), "store.{key} = {c:?}: this game never reports a `{}` event", u.kind);
+                events.push(u);
+            }
+        }
+        Ok(Endings { events, last_tick: ends.tick_budget.map(|b| from.saturating_add(b)) })
+    }
 }
 
 impl Store {
-    pub fn new(conn: Connection, id: String, lock: RunLock, head_seq: u64, tick: u64) -> Store {
-        Store { conn, id, _lock: lock, head_seq, tick, pending: Pending::default(), last_receipt: None, dirty: false, stale: false }
+    pub fn new(conn: Connection, id: String, lock: RunLock, head_seq: u64, tick: u64, ends: Endings) -> Store {
+        Store { conn, id, _lock: lock, head_seq, tick, pending: Pending::default(), last_receipt: None, dirty: false, stale: false, ends }
     }
 }
 
@@ -131,6 +158,7 @@ pub(crate) fn new_run_row(header: &Header, dir: &Path, cfg: crate::settings::Sto
         parent_run: None,
         parent_tick: None,
         fork_seq: 0,
+        ends: Ends { goal: cfg.goal, goal_text: cfg.goal_text, lose: cfg.lose, tick_budget: cfg.tick_budget },
         step_budget: cfg.step_budget,
         turn_cap: cfg.turn_cap,
         note_limit: cfg.note_limit.unwrap_or(500),
@@ -210,13 +238,20 @@ impl Run {
         }
         ensure!(run.tick == row.tick, "run {id}: the database is at tick {} but its inputs replay to tick {}", row.tick, run.tick);
         run.closed = false;
-        run.store = Some(Store::new(conn, id, lock, row.head_seq, row.tick));
+        let ends = Endings::of(&row.ends, &run.hello, row.parent_tick.unwrap_or(0))?;
+        run.store = Some(Store::new(conn, id, lock, row.head_seq, row.tick, ends));
         Ok(run)
     }
 
     /// The receipt of the step the latest call committed (the daemon's reply), once.
     pub(crate) fn take_receipt(&mut self) -> Option<Receipt> {
         self.store.as_mut()?.last_receipt.take()
+    }
+
+    /// The run's goal and how it is lost, as every player of the run reads it; `None` without either.
+    pub(crate) fn goal_line(&self) -> Option<crate::player_text::PlayerText> {
+        let (c, id) = self.store_ref()?;
+        crate::player_text::Knobs::of(crate::store::runs::read_run(c, id).ok().flatten()?).goal_line()
     }
 
     /// The database connection and run id, for the daemon's lookups and head reads.

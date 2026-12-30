@@ -111,6 +111,8 @@ static unsigned long flags_at(int x, int y) {
     return f;
 }
 static int solid(int x, int y) { return (flags_at(x, y) & T_OBSTRUCTS_PASSABILITY) != 0; }
+/* A solid thing that gives way or acts when you walk into it: a bloodwort pod, a lever, a glass dewar (playerMoves() in Movement.c). */
+static int reacts(int x, int y) { return known(x, y) && tile_at(x, y)->flags & T_OBSTRUCTS_PASSABILITY && tile_at(x, y)->mechFlags & TM_PROMOTES_ON_PLAYER_ENTRY; }
 static int hazard(int x, int y) { return (flags_at(x, y) & (T_PATHING_BLOCKER & ~T_OBSTRUCTS_PASSABILITY)) != 0; }
 static int can_step(int d) {
     int x = player.loc.x + nbDirs[d][0], y = player.loc.y + nbDirs[d][1];
@@ -162,6 +164,7 @@ static char map_char(int x, int y) {
     if (g == G_UP_STAIRS || tile_at(x, y) == &tileCatalog[DUNGEON_EXIT]) return '<';
     if (g == G_CLOSED_DOOR) return '+';
     if (g == G_OPEN_DOOR || g == G_DOORWAY) return '\'';
+    if (reacts(x, y)) return '*';
     if (f & T_OBSTRUCTS_PASSABILITY) return f & T_OBSTRUCTS_DIAGONAL_MOVEMENT ? '#' : '&';
     if (f & T_IS_DEEP_WATER) return '~';
     if (f & T_AUTO_DESCENT) return '_';
@@ -195,6 +198,7 @@ static void walk_from_player(void) {
 static const char *on_foot(int x, int y, char *b) { /* a square you can't stand on is reached from beside it */
     int d, n = walk[x][y];
     if (n < 0) for (d = 0; d < 4; d++) { int nx = x + nbDirs[d][0], ny = y + nbDirs[d][1]; if (isPosInMap((pos){nx, ny}) && walk[nx][ny] >= 0 && (n < 0 || walk[nx][ny] + 1 < n)) n = walk[nx][ny] + 1; }
+    if (n < 0) for (d = 0; d < 8; d++) if (reacts(x + nbDirs[d][0], y + nbDirs[d][1])) return "behind something solid that you can walk into";
     if (n < 0) return "no known way there";
     sprintf(b, "%d step%s on foot", n, n == 1 ? "" : "s");
     return b;
@@ -207,7 +211,7 @@ static int at_edge(int x, int y) { /* you could walk here, and something beside 
 }
 
 /* ---- protocol ---- */
-typedef struct { int64_t tick; int depth, hp, dead; } Game; /* depth, hp, dead: as last reported in events */
+typedef struct { int64_t tick; int depth, hp, dead; unsigned char seen[NUMBER_MONSTER_KINDS]; } Game; /* all but tick: as last reported in events; seen: how many of each kind of creature were in view */
 
 static int on_hello(void *gp, pt_w *w) {
     static const char *caps[] = {"blind", "assisted", "state_dump"}, *starts[] = {"new"};
@@ -219,7 +223,8 @@ static int on_hello(void *gp, pt_w *w) {
     static const struct { const char *kind, *desc, *std, *field, *fdesc; } EV[] = {
         {"depth", "you arrived on a dungeon level", "scene", "place", "the level, as the screen names it"},
         {"death", "you died", "fail", NULL, NULL},
-        {"health", "your health changed", NULL, "percent", "how full the health bar is now"}};
+        {"health", "your health changed", NULL, "percent", "how full the health bar is now"},
+        {"creature_seen", "a creature came into view: more of its kind are in view than one key press ago, or than when you arrived", NULL, "creature", "its name, as the text gives it"}};
     int i;
     (void)gp;
     pt_w_begin_object(w);
@@ -232,7 +237,7 @@ static int on_hello(void *gp, pt_w *w) {
     pt_w_key(w, "continuous_starts"); pt_w_str_array(w, starts, 1);
     pt_w_key(w, "hints"); pt_w_str_array(w, hints, 4);
     pt_w_key(w, "event_kinds"); pt_w_begin_array(w);
-    for (i = 0; i < 3; i++) {
+    for (i = 0; i < 4; i++) {
         pt_w_begin_object(w); pt_w_kstr(w, "kind", EV[i].kind); pt_w_kstr(w, "description", EV[i].desc);
         if (EV[i].std) pt_w_kstr(w, "standard", EV[i].std);
         pt_w_key(w, "fields"); pt_w_begin_object(w); if (EV[i].field) pt_w_kstr(w, EV[i].field, EV[i].fdesc); pt_w_end_object(w);
@@ -245,12 +250,21 @@ static int on_hello(void *gp, pt_w *w) {
 
 static int percent(int a, int b) { return b > 0 ? (a > 0 ? (100 * a + b - 1) / b : 0) : 0; }
 static void events(Game *g, pt_w *w) {
+    unsigned char seen[NUMBER_MONSTER_KINDS] = {0};
     int hp = percent(player.currentHP, player.info.maxHP), dead = (player.bookkeepingFlags & MB_IS_DYING) != 0;
 #define EVENT(k) pt_w_begin_object(w); pt_w_kint(w, "tick", g->tick); pt_w_kstr(w, "kind", k); pt_w_key(w, "data"); pt_w_begin_object(w)
 #define END_EVENT pt_w_end_object(w); pt_w_end_object(w)
     if (rogue.depthLevel != g->depth) { char b[32]; sprintf(b, "Depth %d", rogue.depthLevel); EVENT("depth"); pt_w_kstr(w, "place", b); END_EVENT; }
     if (hp != g->hp) { EVENT("health"); pt_w_kint(w, "percent", hp); END_EVENT; }
     if (dead && !g->dead) { EVENT("death"); END_EVENT; }
+    /* counted by kind, not by creature: the game gives a creature no lasting name, and its address differs between processes */
+    if (rogue.depthLevel != g->depth) memset(g->seen, 0, sizeof g->seen);
+    for (creatureIterator c = iterateCreatures(monsters); hasNextCreature(c);) {
+        creature *m = nextCreature(&c); int k = m->info.monsterID;
+        if (m->info.flags & MONST_INANIMATE || !canSeeMonster(m) || seen[k] == 255) continue;
+        if (++seen[k] > g->seen[k]) { EVENT("creature_seen"); pt_w_kstr(w, "creature", monster_name(m)); END_EVENT; }
+    }
+    memcpy(g->seen, seen, sizeof seen);
     g->depth = rogue.depthLevel; g->hp = hp; g->dead = dead; over = over || dead;
 }
 
@@ -363,7 +377,7 @@ static void perceive_map(pt_lines *L) {
     int x, y, x0 = DCOLS, x1 = -1, y0 = DROWS, y1 = -1; char row[DCOLS + 1], tens[DCOLS + 1], ones[DCOLS + 1];
     for (x = 0; x < DCOLS; x++) for (y = 0; y < DROWS; y++) if (map_char(x, y) != ' ') { x0 = min(x0, x); x1 = max(x1, x); y0 = min(y0, y); y1 = max(y1, y); }
     pt_line(L, PT_AUTHORED, NULL, "Map of what you have seen of this level. Column numbers run across the top (tens, then ones), row numbers down the left. "
-            "@ you; # wall; & other solid thing; . floor you can walk on; + closed door (walk into it to open); ' open door; > stairs down; < stairs up or the dungeon exit; "
+            "@ you; # wall; & other solid thing; * solid, but walking into it does something; . floor you can walk on; + closed door (walk into it to open); ' open door; > stairs down; < stairs up or the dungeon exit; "
             "~ deep water; _ chasm or hole; ^ other danger; ! potion; ? scroll; ) weapon; [ armor; / staff or wand; = ring, charm, key or gem; $ gold; : food; "
             "a capital letter is a creature; blank is unexplored.");
     for (x = x0; x <= x1; x++) { tens[x - x0] = x % 10 ? ' ' : (char)('0' + x / 10); ones[x - x0] = (char)('0' + x % 10); }
@@ -432,7 +446,7 @@ static int on_perceive(void *gp, const pt_val *req, pt_w *w) {
         if (!known(x, y) || (x == player.loc.x && y == player.loc.y)) continue;
         k = item_kind(item_at(x, y)); gl = tile_at(x, y)->displayChar;
         if (visible_item(x, y)) { itemName(visible_item(x, y), full, true, true, NULL); what = full; }
-        else what = k >= 0 ? ITEMS[k].name : gl == G_DOWN_STAIRS || gl == G_UP_STAIRS || tile_at(x, y)->mechFlags & TM_LIST_IN_SIDEBAR ? tile_at(x, y)->description : NULL;
+        else what = k >= 0 ? ITEMS[k].name : gl == G_DOWN_STAIRS || gl == G_UP_STAIRS || tile_at(x, y)->mechFlags & TM_LIST_IN_SIDEBAR || reacts(x, y) ? tile_at(x, y)->description : NULL;
         if (what) pt_line(&L, PT_DERIVED, "its position minus yours, in squares", "Seen: %s, %s of you, at column %d row %d, %s.", what, offset(x, y, at), x, y, on_foot(x, y, foot));
     }
     {
@@ -440,7 +454,7 @@ static int on_perceive(void *gp, const pt_val *req, pt_w *w) {
         for (d = 0; d < 8; d++) {
             int nx = player.loc.x + nbDirs[d][0], ny = player.loc.y + nbDirs[d][1]; creature *m = seen_monster(nx, ny);
             sprintf(s + strlen(s), "%s%s: %s%s", d ? "; " : "", BUTTONS[d], m ? monster_name(m) : known(nx, ny) ? tile_at(nx, ny)->description : "unknown",
-                    !known(nx, ny) || can_step(d) || (m && solid(nx, ny)) ? "" : m ? " (out of reach round a corner)" : solid(nx, ny) ? " (blocked)" : " (blocked by a corner)");
+                    !known(nx, ny) || can_step(d) || (m && solid(nx, ny)) ? "" : !m && reacts(nx, ny) ? " (solid, but walking into it does something)" : m ? " (out of reach round a corner)" : solid(nx, ny) ? " (blocked)" : " (blocked by a corner)");
         }
         pt_line(&L, PT_DERIVED, "the eight squares next to you", "Next to you: %s. You stand on %s, at column %d row %d.", s, tile_at(player.loc.x, player.loc.y)->description, player.loc.x, player.loc.y);
     }

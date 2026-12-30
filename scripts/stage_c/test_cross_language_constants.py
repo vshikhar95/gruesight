@@ -21,7 +21,8 @@ def test_the_manifests_setting_rules_are_the_binarys():
     assert re.search(r'budget_shown\s*\n?\s*&& !(\[[^\]]+\])\.contains', check).group(1).replace('"', "'") == str(list(experiment.BUDGET_SHOWN))
     # the keys the binary refuses at zero are the keys Python refuses below 1 (step_budget has its own check in `_load`)
     zero = set(re.findall(r'\("(\w+)", self\.\w+\)', check))
-    assert zero == {"step_budget", "turn_cap", "note_limit", "step_deadline_secs", "rebuild_secs", "max_resumes", "history_steps"}
+    zero.discard("goal"), zero.discard("lose")   # listed there for their grammar
+    assert zero == {"tick_budget", "step_budget", "turn_cap", "note_limit", "step_deadline_secs", "rebuild_secs", "max_resumes", "history_steps"}
     assert zero - {"step_budget"} <= set(experiment.RUN_SETTINGS)
     assert "must be at least 1" in check
     assert re.search(r'told_placement\s*\n?\s*&& !(\[[^\]]+\])\.contains', check).group(1).replace('"', "'") == str(list(experiment.TOLD_PLACEMENT))
@@ -74,7 +75,7 @@ RELAY_SH = (STAGE / "relay.sh").read_text()
 
 def sql_set(column):
     """The members of `column IN ('a', 'b', ...)` in the schema's CHECK."""
-    return set(re.findall(r"'(\w+)'", re.search(r"%s\s+IN\s*\(([^)]*)\)" % column, SCHEMA_SQL).group(1)))
+    return set(re.findall(r"'(\w+)'", re.findall(r"%s\s+IN\s*\(([^)]*)\)" % column, SCHEMA_SQL)[-1]))   # the last one: a later schema version may build the table again
 
 
 def end_reasons_in_rust():
@@ -83,7 +84,7 @@ def end_reasons_in_rust():
 
 def test_end_reasons_agree_between_rust_sql_and_python():
     rust = end_reasons_in_rust()
-    assert rust == {"step_budget", "quit", "closed_by_harness", "adapter_failed", "turn_cap"}
+    assert rust == {"goal_reached", "lost", "tick_budget", "player_stuck", "step_budget", "quit", "closed_by_harness", "adapter_failed", "turn_cap"}
     assert rust == sql_set("end_reason"), "the enum and the schema's CHECK"
     # `from_str` knows the same names (the Rust unit test every_end_reason_satisfies_the_schemas_check proves the CHECK takes each)
     assert set(re.findall(r'"(\w+)" => EndReason::', RUNS_RS)) == rust
@@ -102,7 +103,7 @@ def test_end_reasons_agree_between_rust_sql_and_python():
             used |= set(re.findall(r'end_reason["\)\s]*[=!]=?\s*"(\w+)"', line))
             if "end_reason=" in line:
                 used |= set(re.findall(r'else "(\w+)"', line))
-            if "ADAPTER_ENDS =" in line or "for er in (" in line:
+            if "ADAPTER_ENDS =" in line or "FULL_ENDS =" in line or "for er in (" in line:
                 used |= set(re.findall(r'"(\w+)"', line))
         assert used and used <= known, (name, sorted(used - known))
     assert any("step_budget" in (STAGE / n).read_text() for n in ("exp_verify.py", "exp_rehearsal.py"))
@@ -112,7 +113,7 @@ def test_the_run_counts_keys_are_the_binarys():
     body = COUNTS_RS[COUNTS_RS.index("pub struct RunCounts"):]
     body = body[:body.index("}")]
     import exp_runstore
-    assert tuple(re.findall(r"pub (\w+):", body)) == exp_runstore.COUNT_KEYS + exp_runstore.OPTIONAL_COUNT_KEYS   # the later keys are optional: a binary pinned before them does not print them
+    assert tuple(re.findall(r"pub (\w+):", body)) == exp_runstore.COUNT_KEYS + exp_runstore.OPTIONAL_COUNT_KEYS + exp_runstore.RUN_END_KEYS   # the later keys are optional: a binary pinned before them does not print them
 
 
 def test_the_effective_setting_defaults_are_the_binarys():
@@ -151,7 +152,7 @@ def test_the_store_table_keys_the_relay_writes_are_the_binarys(tmp_path):
     import relay_lib
     store = SETTINGS_RS[SETTINGS_RS.index("pub struct StoreCfg"):]
     rust_keys = set(re.findall(r"pub (\w+):", store[:store.index("\n}")]))
-    m = world(tmp_path, "".join('%s\n' % l for l in ('budget_shown = "start"', "claims_told = true", "note_limit = 300", "turn_cap = 90", "step_deadline_secs = 100", "rebuild_secs = 200", "continue_until_budget = true", "max_resumes = 7", 'told_placement = "system"', "why = true", "history_steps = 3")))
+    m = world(tmp_path, "".join('%s\n' % l for l in ('budget_shown = "start"', "claims_told = true", "note_limit = 300", "turn_cap = 90", "step_deadline_secs = 100", "rebuild_secs = 200", "continue_until_budget = true", "max_resumes = 7", 'told_placement = "system"', "why = true", "history_steps = 3", 'goal = "won[by=me]"', 'goal_text = "Win"', 'lose = "fail"', "tick_budget = 50")))
     cfg, out = tmp_path / "arm.toml", tmp_path / "run.toml"
     cfg.write_text('preset = "read"\n')
     relay_lib.run(["runconfig", str(m), "1", str(cfg), str(out)])

@@ -62,7 +62,9 @@ else
   if [ -n "${PLAYTRACE_NOTEBOOK:-}" ]; then TOOLS=$TOOLS,${P}list_notes; [ "${PLAYTRACE_MEMORY_WRITE:-free}" = off ] || TOOLS=$TOOLS,${P}save_note,${P}replace_note; fi
 fi
 ALLOWED=(); for t in ${TOOLS//,/ }; do ALLOWED+=("$t"); done
-exec env -u CLAUDE_CODE_SESSION_ID CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1 CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 MCP_TOOL_TIMEOUT="$MCP_TOOL_TIMEOUT" \
+# The Stop hook of .claude/settings.json asks playtrace when the player wants to stop: it is told to go on until the run is over, and playtrace itself gives up after
+# `[store] max_resumes` reminders in a row, so claude's own cap on them (8) is lifted out of the way.
+exec env -u CLAUDE_CODE_SESSION_ID CLAUDE_CODE_STOP_HOOK_BLOCK_CAP=100000 CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1 CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 MCP_TOOL_TIMEOUT="$MCP_TOOL_TIMEOUT" \
   claude -p "$PROMPT" --agent player --model "$PLAYTRACE_MODEL" --max-turns "$TURNS" \
   --setting-sources project,local --strict-mcp-config --mcp-config "$CWD/.mcp.json" \
   --tools "$TOOLS" --allowedTools "${ALLOWED[@]}" "$@"

@@ -32,6 +32,7 @@ OPTIONAL = {
     "connector": _S, "provider": _S, "player_model": _S, "cost_basis": _S, "preset": _S, "tokens_in": _I, "tokens_out": _I, "run_config_sha256": _S,
     "budget_shown": _S, "claims_told": _B, "note_limit": _I, "turn_cap": _I, "step_deadline_secs": _I, "rebuild_secs": _I,
     "continue_until_budget": _B, "max_resumes": _I, "told_placement": _S, "why": _B, "history_steps": _I,
+    "goal": _S, "goal_text": _S, "lose": _S, "tick_budget": _I,
     "transport": _S, "exploratory": _B, "plumbing": _B,   # exploratory and plumbing are stamped by the layer from the manifest (exp_row), never passed by a caller
 }
 FIELDS = {**REQUIRED, **OPTIONAL}

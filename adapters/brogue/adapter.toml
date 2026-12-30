@@ -1,7 +1,7 @@
 # `playtrace adapter fetch brogue`: Brogue CE at this commit, plus the files beside this one.
 upstream = "https://github.com/tmewett/BrogueCE"
 commit = "6a28a1e045ffc50e74ed68bbecb75144208bbb42"
-tree = "7593c6f8da5978cc4975732e5243405c0d468cd1"
+tree = "bb38cd2dd49bf6775ed7c194969b9005a54619c8"
 
 [needs]   # on the machine that builds and plays it; `playtrace doctor` checks this
 programs = ["cc", "pkg-config", "python3"]

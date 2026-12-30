@@ -43,9 +43,11 @@ mod project;
 mod provenance;
 mod render;
 mod turns;
+mod until;
 mod view;
 mod protocol;
 mod recap;
+mod remind;
 mod run;
 mod run_store;
 mod score;
@@ -289,13 +291,13 @@ enum Cmd {
     /// Replay a run and score a game event as an objective. Prints one JSON result.
     Score {
         run: PathBuf,
-        /// Game or standard event kind, optionally filtered as kind[key=value].
+        /// Game or standard event kind, optionally filtered as kind[key=value]. Default: the run's own `[store] goal`.
         #[arg(long)]
-        goal: String,
+        goal: Option<String>,
         /// Intermediate milestone to count between planner calls (same grammar as goal).
         #[arg(long)]
         progress: Option<String>,
-        /// Count events within this many game ticks from the start or fork (inclusive).
+        /// Count events within this many game ticks from the start or fork (inclusive). Default, when --goal is the run's own: its `[store] tick_budget`.
         #[arg(long)]
         budget_ticks: Option<u64>,
         #[arg(long)]
@@ -310,12 +312,12 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
-    /// For an outside launcher of a player: print the "keep playing" message when `[store] continue_until_budget` says to resume it, else nothing.
+    /// For an outside launcher of a player: the player stopped; print the "keep playing" message while its run is not over, else nothing. After `[store] max_resumes` messages in a row with no step between them it closes the run `player_stuck`.
     ResumePrompt {
         run: PathBuf,
-        /// How many times this player has been resumed so far.
+        /// Print it as a Stop hook's answer (Claude Code, Codex).
         #[arg(long)]
-        resumes: u64,
+        hook: bool,
     },
     /// Print the filled player prompts (templates compiled in): relay-0 is today's relay prompt, player-1 the spec template.
     Prompt(prompt::PromptArgs),
@@ -685,7 +687,7 @@ fn run(mut cli: Cli) -> Result<()> {
     match cli.cmd {
         Cmd::Doctor(a) => doctor::run(&a),
         Cmd::InitJs { game, example } => init_js::install(&game, example),
-        Cmd::Score { run, goal, progress, budget_ticks, game } => score::run(&run, game.as_deref(), &goal, progress.as_deref(), budget_ticks),
+        Cmd::Score { run, goal, progress, budget_ticks, game } => score::run(&run, game.as_deref(), goal.as_deref(), progress.as_deref(), budget_ticks),
         Cmd::Session(a) => session(a),
         // the one place the process environment is written: single-threaded here, before any client or runtime
         Cmd::Play(a) => {
@@ -698,7 +700,7 @@ fn run(mut cli: Cli) -> Result<()> {
         }
         Cmd::McpTimeouts { run, json } => mcp::print_timeouts(&run, json),
         Cmd::Prompt(a) => prompt::run(a),
-        Cmd::ResumePrompt { run, resumes } => play::print_resume_prompt(&run, resumes),
+        Cmd::ResumePrompt { run, hook } => remind::print(&run, hook),
         Cmd::SurfaceFill { file, tool_names_seen, source, client_json } => surface::fill(&file, &tool_names_seen, source.as_deref(), client_json.as_deref()),
         Cmd::New(a) => {
             let game = Game::load(&a.game)?;
@@ -933,6 +935,9 @@ fn create_for(a: &NewArgs, auto_advance: Option<String>, player: bool) -> Result
         None => (a.mode.unwrap_or(Mode::Blind), a.strict, None),
     };
     let (fields, config_copy) = fields.map_or((settings::NewFields::default(), None), |(f, c)| (f, c));
+    if lexicon.is_some() && store_cfg.goal.is_some() && store_cfg.goal_text.is_none() {
+        bail!("a run with a lexicon needs store.goal_text: without it the player would read the goal in the game's own words");
+    }
     if let Some(l) = &lexicon {
         lexicon::check_notebook(&l.lexicon.sha, fields.memory.as_ref(), &game.runs_dir())?;
     }
@@ -966,6 +971,9 @@ fn create_for(a: &NewArgs, auto_advance: Option<String>, player: bool) -> Result
     let view = facts::View::new(run.header.strict, facts::Facts::of(&run.header));
     for h in facts::visible_hints(facts::run_hints(&run.header, &run.hello), &view) {
         lexicon::say(&format!("hint: {h}"));
+    }
+    if let Some(g) = run.goal_line() {
+        lexicon::say(&g);
     }
     if let Some(p) = facts::primer(&run.header) {
         lexicon::say(&format!("primer [{}]: {p}", facts::PRIMER_TAG));
@@ -1096,6 +1104,7 @@ fn session(a: NewArgs) -> Result<()> {
     exec(&mut run, Command::Look { json: false }, &mut lexicon::tee(&mut out), &show, true, 0)?;
     for line in std::io::stdin().lock().lines() {
         match run_line(&mut run, &line?, &mut out, &show)? {
+            Flow::Done if run.closed => return run.finish(false), // the run's goal, loss or limit ended it: the rest of the input is not played
             Flow::Empty | Flow::Done => {}
             Flow::Usage(e, _) => writeln!(out, "{}\n", lexicon::player_text(&format!("error: {e}")))?,
             Flow::Quit => {

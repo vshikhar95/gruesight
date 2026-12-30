@@ -505,6 +505,10 @@ mod tests {
     fn closed_run_export_ends_with_run_end() {
         let (_d, mut c) = open_tmp();
         let cases = [
+            (EndReason::GoalReached, "goal_reached"),
+            (EndReason::Lost, "lost"),
+            (EndReason::TickBudget, "tick_budget"),
+            (EndReason::PlayerStuck, "player_stuck"),
             (EndReason::StepBudget, "step_budget"),
             (EndReason::Quit, "quit"),
             (EndReason::ClosedByHarness, "closed_by_harness"),

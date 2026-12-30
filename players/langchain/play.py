@@ -297,8 +297,8 @@ async def play(a, run, ref, info):
         info.update(template_id=prompt["template_id"], system_sha256=sha(system), user_sha256=prompt["user_sha256"], resumes=0)
         ref.say(role="system", text=system)
         messages = await talk(a, ref, tools, system, [], a.prompt)
-        # the model stopped calling tools: `continue_until_budget` may ask it to go on, by the rule every outside player uses
-        while not ref.stop and (text := playtrace("resume-prompt", str(run), "--resumes", str(info["resumes"])).strip()):
+        # the model stopped calling tools: playtrace asks it to go on until the run is over, by the rule every player gets
+        while not ref.stop and (text := playtrace("resume-prompt", str(run)).strip()):
             info["resumes"] += 1
             messages = await talk(a, ref, tools, system, messages, text)
     for f in set((run / "cycle").glob("surface*.json")) - before:

@@ -65,6 +65,8 @@ wait-until <kind>[key=value] [--max <ticks>]
                              data condition is simple equality on one key: `controls[locked=false]`, `say[page=2]`
 tap <button> [--until <kind>[key=value]] [--max N] [--press F] [--release F]
                              wait for each page, press F, release F (1 each), until the kind fires (max 50 presses)
+stop-if <kind>[key=value]    at the start of a `;` list: the whole call stops at the first such event, and the
+                             inputs after it are not run
 look [json]                  perceive (text, or the full perception as JSON)
 hash                         state hash at the current tick
 layout                       screen layout as JSON (capability `layout`)
@@ -87,6 +89,8 @@ playtrace act <run-dir> quit                       # closes the run
 
 **Batching.** `act` and `session` take several commands on one line, separated by `;`: `act <run> "hold right 10; hold jump 5"`. All commands are parsed first, so a typo (exit 2, "command 2 of 3 ... nothing ran") records nothing; then they run in order, each recorded exactly as a separate `act` would (one input line, one `act` event, a hash after each), so the trace, inputs and hashes equal those of separate calls. To keep tokens down the output is `> <command>` followed by that command's `tick N` and events, and only the last command adds the full perception (`look`, `help`, `hash`, `layout` and `quit` are not inputs: send each on its own, never inside a batch). A single command prints as before. The daemon takes the whole line too.
 
+**`stop-if`** lets a player ask for control back early. `act <run> "stop-if creature_seen; hold right 10; hold up 5"` stops on the tick a creature comes into view: the rest of that input and the inputs after it are not run, and the last line says so (`Stopped by creature_seen at tick 14, as you asked. Whatever was left of this step was not run.`). It counts as one step. Several `stop-if` may come first; any of them stops the call. `help` lists the game's event kinds.
+
 **`tap`** is for paged dialogue and reads like a person pressing A. With `--until <kind>` it is **paced**: it waits with no buttons until the next `dialogue_line` is fully shown (or a `choice`, or the `--until` event; at most `--wait-max` ticks, default 10 s of game time, per page), presses the button for `--press` frames (1), releases it for `--release` frames (1), and repeats, at most `--max` presses (default 50). It never presses while text is still typing, so it does not fast-forward it and pacing-dependent events still fire. Without `--until` it is a single press and release, with no waiting. `--mash` (opt-in) drops the waiting and presses every other frame; in some games that speeds the text up, so avoid it when timing matters. Every `dialogue_line` that fired is printed in order as `say <tick> <speaker>: (page p/n) <line>`; other events print as usual. It always stops at a `choice` (standard or mapped from a game kind) and never picks for you. The waits and presses are recorded as ordinary steps.
 
 `act` exits with status 2 on a usage error and records nothing. Both `act` and `replay` find the game by walking up from the run dir to the nearest `playtrace.toml`; `--game <dir>` overrides that.
@@ -96,6 +100,39 @@ Runs are pinned to the game commit they were created on. `new`/`session` refuse 
 ### Faster act: daemon
 
 `act` replays the whole run each call, which gets slow past ~10k ticks. `playtrace daemon start <run-dir> [--game DIR] [--idle-secs 900]` keeps a live adapter for the run in a background process, reached over a Unix socket named `pt-<first 16 hex of sha256(realpath(workspace) + run id)>.sock` in a private per-user directory (`PROTOCOL.md`, "The daemon's socket"; `playtrace daemon socket <run-dir>` prints the path). While it runs, `act` sends the command there instead of replaying; outputs and the files written (`inputs.jsonl`, `trace.jsonl`, `hashes.jsonl`) are the same as without it. If no daemon answers, `act` silently replays as before. `daemon status <run-dir>` prints `running at tick N` or `not running` (exit 1); `daemon stop <run-dir>` ends it and leaves the run open; `act ... quit` closes the run and ends it too, and so does the idle timeout (the run stays open). Its stderr is appended to `<run-dir>/daemon.log`. A daemon keeps its adapter in its own process group (so the step deadline can kill the adapter and everything it started): a stuck adapter can outlive a killed daemon, and it holds no lock. Two memoryless `act` clients that send the same action at the same head collapse into one step (the second gets the first one's receipt); that is the retry guarantee, not a bug. One daemon serves one command at a time, so concurrent `act`s queue up. Edit the run files by hand only with the daemon stopped (the files are a projection of the workspace database, and are rewritten from it the next time a process takes the run). `playtrace close <run-dir> --reason turn_cap|closed_by_harness|quit` ends a run from outside its engine; it takes the run lock, so stop the daemon first.
+
+### A goal, a loss and limits
+
+A run can be told what ends it. The settings go in the `[store]` table of its config (`new`, `session`, `fork` and `autoplay` take `--config FILE`):
+
+```toml
+[store]
+goal = "depth[place=Depth 2]"        # the game event that reaches the goal: kind, or kind[key=value]
+goal_text = "Reach the second level of the dungeon"   # the words every player reads (default: the event itself)
+lose = "death"                       # the game event that loses the run (default: none, so a run plays on after a death)
+tick_budget = 600                    # ticks the run may play
+step_budget = 200                    # steps (calls) the run may play
+budget_shown = "every_step"          # hidden (default), start or every_step: whether the player is told the limits
+```
+
+The game confirms the goal: a run ends when the adapter reports the event, never because a model says so. It ends on the very tick, even in the middle of a step, and the rest of the step is not run. If one tick brings both the loss and the goal, the run is lost; a goal on the last tick counts as reached. A fork counts its ticks from the cut.
+
+Every player reads the same goal line: in the MCP server's instructions, the prompt, `help`, and what `new` and `session` print. The run's last event, `run_end` in `trace.jsonl`, and `playtrace run-counts` give the reason:
+
+| Reason | Meaning |
+|---|---|
+| `goal_reached` | The game reported the goal event. |
+| `lost` | The game reported the losing event. |
+| `tick_budget`, `step_budget` | The run used up its ticks or its steps. |
+| `player_stuck` | The player kept answering without playing. This says nothing about the game. |
+| `quit`, `closed_by_harness`, `turn_cap` | The player, the harness or the limit on model turns ended it earlier. |
+| `adapter_failed` | The game stopped working (`adapter_error` in `trace.jsonl`). |
+
+**A player that stops early is told to go on.** While a run with a goal or a budget is not over, a player that stops calling tools gets a reminder such as `The run continues: the goal is not reached yet. Keep playing.` (what is left of a budget is added only when `budget_shown` lets the player know it). After `max_resumes` reminders in a row (default 5) with no step after any of them, the run closes as `player_stuck`. It works the same for every player: the built-in and LangChain players ask in their own loop, and Claude Code and Codex ask through a Stop hook, a small command they run when they want to end, so they go on in the same session. Set `continue_until_budget = false` to let players stop when they like, or `max_resumes = N` for more or fewer reminders. Each reminder is a line in the run's `reminders.jsonl`. Your own launcher can use the same rule: `playtrace resume-prompt RUN` prints the reminder, or nothing when the player may stop, and `--hook` prints it as a Stop hook's answer.
+
+`scripts/check_player_cli.py claude` (or `codex`) tests the installed program with a scripted model in a few seconds, with no login and no cost: it plays, goes on after stopping early, and stops at the goal. Run it before an experiment and after the program was updated.
+
+`playtrace score RUN` with no `--goal` scores a run by its own goal and ticks, whoever played it.
 
 ### Workspace and run store
 

@@ -51,7 +51,8 @@ pub fn fork(parent: &Path, at: u64, out: Option<&Path>, game: Option<&Path>, edi
         new.header_json = serde_json::to_string(&header)?;
         new.label = dir.file_name().map(|n| n.to_string_lossy().into_owned());
         // the child's budget and settings are the parent's, with the fork's own config laid over them
-        let cfg = crate::settings::StoreCfg { step_budget: new.step_budget, turn_cap: new.turn_cap, note_limit: Some(new.note_limit), budget_shown: Some(new.budget_shown.clone()), claims_told: Some(new.claims_told), transport: Some(new.transport.clone()), ..Default::default() }.over(&copies.store);
+        let cfg = crate::settings::StoreCfg { goal: new.ends.goal.clone(), goal_text: new.ends.goal_text.clone(), lose: new.ends.lose.clone(), tick_budget: new.ends.tick_budget, step_budget: new.step_budget, turn_cap: new.turn_cap, note_limit: Some(new.note_limit), budget_shown: Some(new.budget_shown.clone()), claims_told: Some(new.claims_told), transport: Some(new.transport.clone()), ..Default::default() }.over(&copies.store);
+        new.ends = runs::Ends { goal: cfg.goal, goal_text: cfg.goal_text, lose: cfg.lose, tick_budget: cfg.tick_budget };
         (new.step_budget, new.turn_cap, new.note_limit) = (cfg.step_budget, cfg.turn_cap, cfg.note_limit.unwrap_or(new.note_limit));
         (new.budget_shown, new.claims_told, new.transport) = (cfg.budget_shown.unwrap_or(new.budget_shown), cfg.claims_told.unwrap_or(new.claims_told), cfg.transport.unwrap_or(new.transport));
         let id = runs::fork_run(&mut conn, &row.id, at, &new)?;

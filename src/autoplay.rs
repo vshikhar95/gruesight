@@ -798,7 +798,13 @@ pub fn run(run: &mut Run, game: &Game, o: &Opts) -> Result<()> {
     }
     print_stats(run, &st, start, wall);
     if run.closed {
-        println!("the step budget ended the run at tick {}", run.tick);
+        let why = match run.store_ref().and_then(|(c, id)| crate::store::runs::read_run(c, id).ok().flatten()).and_then(|r| r.end_reason) {
+            Some(crate::store::runs::EndReason::GoalReached) => "the goal",
+            Some(crate::store::runs::EndReason::Lost) => "the losing event",
+            Some(crate::store::runs::EndReason::TickBudget) => "the tick budget",
+            _ => "the step budget",
+        };
+        println!("{why} ended the run at tick {}", run.tick);
     }
     Ok(())
 }

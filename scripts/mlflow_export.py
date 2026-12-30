@@ -24,7 +24,7 @@ os.environ.update(MLFLOW_DISABLE_TELEMETRY="true", DO_NOT_TRACK="true", MLFLOW_M
 # Allowlists: a ledger field not named here is not sent (note_failure, note_ids and prompts never are).
 PARAMS = ("idx", "arm", "role", "chain", "seq", "checkpoint", "step_budget", "config_sha256", "model", "note_model", "note_method", "probe", "transport",
           "connector", "provider", "player_model", "cost_basis", "preset",   # who played (`connector` is claude-cli when the row has none: a row of before the player tables)
-          "budget_shown", "claims_told", "note_limit", "turn_cap", "step_deadline_secs", "rebuild_secs", "continue_until_budget", "max_resumes", "told_placement", "why", "history_steps")   # the run's effective settings
+          "budget_shown", "claims_told", "note_limit", "turn_cap", "step_deadline_secs", "rebuild_secs", "continue_until_budget", "max_resumes", "told_placement", "why", "history_steps", "goal", "goal_text", "lose", "tick_budget")   # the run's effective settings
 TAGS = ("run_id", "chain_try", "replaces", "status", "end_reason", "step_grain", "exploratory", "note_ok", "probe_ok", "freeze_sha", "manifest_sha256",
         "binary_sha256", "launcher_sha256", "surface_sha256", "prompt_sha256", "run_sha256", "note_method_sha256", "run_config_sha256")
 METRICS = ("steps", "ticks", "deaths", "first_death_step", "notes_written", "leak_hits", "cost", "note_cost", "probe_cost", "tokens_in", "tokens_out")   # a cost_basis of `subscription` means the cost of 0 is not money spent

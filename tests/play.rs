@@ -514,33 +514,61 @@ fn told_every_turn_why_and_history_steps_together() {
     assert!(pt(&["replay", &run]).status.success());
 }
 
-/// `resume-prompt` is the tool loop's resume rule for an outside launcher: it reads the open run's step count and config while the daemon lives.
+fn end_reason(run: &str) -> Option<String> {
+    let log = fs::read_to_string(Path::new(run).join("trace.jsonl")).unwrap();
+    log.lines().map(|l| serde_json::from_str::<Value>(l).unwrap()).find_map(|v| (v["kind"] == "run_end").then(|| v["data"]["reason"].as_str().unwrap().to_string()))
+}
+
+/// `resume-prompt` is the tool loop's rule for an outside player: while a daemon holds the run it says what is left, on by default, and closes the
+/// run `player_stuck` when no step followed `max_resumes` reminders in a row. A budget the player is not told of stays untold.
 #[test]
-fn resume_prompt_follows_the_run_settings() {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("play_resume_prompt");
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(dir.join("runs/cfg")).unwrap();
-    let mock_adapter = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/mock_adapter.py");
-    fs::write(dir.join("playtrace.toml"), format!("adapter = [\"python3\", {:?}]\nhash_interval = 30\n\n[settings]\nspeed = 2\n", mock_adapter.to_str().unwrap())).unwrap();
-    let cfg = dir.join("runs/cfg/run.toml");
-    fs::write(&cfg, "[store]\nstep_budget = 3\ncontinue_until_budget = true\nmax_resumes = 2\n").unwrap();
-    let out = pt(&["new", dir.to_str().unwrap(), "--config", cfg.to_str().unwrap()]);
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    let run = String::from_utf8(out.stdout).unwrap().lines().next().unwrap().strip_prefix("run ").unwrap().to_string();
-    let _stop = Stop(run.clone());
-    let ask = |n: &str| {
-        let o = Std::new(BIN).args(["resume-prompt", &run, "--resumes", n]).env("PLAYTRACE_ROLE", "player").output().unwrap();
+fn resume_prompt_keeps_a_player_going_until_the_run_ends() {
+    let ask = |run: &str, hook: &[&str]| {
+        let o = Std::new(BIN).args(["resume-prompt", run]).args(hook).env("PLAYTRACE_ROLE", "player").output().unwrap();
         assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
         String::from_utf8(o.stdout).unwrap()
     };
-    assert_eq!(ask("0"), "", "no step taken yet");
-    assert!(pt(&["daemon", "start", &run, "--game", dir.to_str().unwrap()]).status.success());
-    assert!(pt(&["act", &run, "wait 1"]).status.success());
-    assert_eq!(ask("0"), "The run continues: 2 steps left. Keep playing.\n");
-    assert_eq!(ask("2"), "", "resume cap reached");
-    assert!(pt(&["act", &run, "wait 1"]).status.success());
-    assert!(pt(&["act", &run, "wait 1"]).status.success());
-    assert_eq!(ask("0"), "", "the budget closed the run");
+    let (g, run) = told_run("remind_steps", "[store]\nstep_budget = 3\nbudget_shown = \"start\"\nmax_resumes = 2\n");
+    let _stop = Stop(run.clone());
+    assert!(pt(&["daemon", "start", &run, "--game", g.to_str().unwrap()]).status.success());
+    assert_eq!(ask(&run, &[]), "Use the step tool for every action.\n", "no step taken yet");
+    let act = |run: &str| assert!(pt(&["act", run, "wait 1"]).status.success());
+    act(&run);
+    for _ in 0..2 {
+        assert_eq!(ask(&run, &[]), "The run continues: 2 steps left. Keep playing.\n");
+    }
+    act(&run); // it played, so the count starts again
+    assert_eq!(ask(&run, &["--hook"]), "{\"decision\":\"block\",\"reason\":\"The run continues: 1 steps left. Keep playing.\"}\n");
+    act(&run);
+    assert_eq!((ask(&run, &["--hook"]).as_str(), end_reason(&run).as_deref()), ("", Some("step_budget")));
+
+    let (g, run) = told_run("remind_stuck", "[store]\ngoal = \"coin\"\nstep_budget = 9\nmax_resumes = 1\n");
+    let _stop = Stop(run.clone());
+    assert!(pt(&["daemon", "start", &run, "--game", g.to_str().unwrap()]).status.success());
+    act(&run);
+    assert_eq!(ask(&run, &[]), "The run continues: the goal is not reached yet. Keep playing.\n", "the budget is hidden");
+    assert_eq!((ask(&run, &[]).as_str(), end_reason(&run).as_deref()), ("", Some("player_stuck")));
+
+    for (name, cfg) in [("remind_off", "[store]\nstep_budget = 9\ncontinue_until_budget = false\n"), ("remind_no_end", "[store]\nnote_limit = 100\n")] {
+        let (_, run) = told_run(name, cfg);
+        assert_eq!((ask(&run, &[]).as_str(), end_reason(&run)), ("", None), "{name}");
+    }
+}
+
+/// The built-in player follows the same rule: reminded after each reply without a tool call, stuck when it only talks.
+#[test]
+fn a_player_that_only_talks_is_reminded_and_then_stuck() {
+    let (g, run) = told_run("play_stuck", "[store]\ngoal = \"coin\"\nmax_resumes = 2\n");
+    let _stop = Stop(run.clone());
+    let (base, seen) = mock(vec![text_reply("Hello."), call_reply("c1", "step", r#"{"action":"wait 1"}"#), text_reply("I am done.")]);
+    let out = play(&run, &g, &base, &[]);
+    assert!(out.status.success() && String::from_utf8_lossy(&out.stdout).contains("stop: player_stuck"), "{out:?}");
+    let last = seen.lock().unwrap().last().unwrap().clone();
+    let users: Vec<String> = last["messages"].as_array().unwrap().iter().filter(|m| m["role"] == "user").skip(1).map(content).collect();
+    let go_on = "The run continues: the goal is not reached yet. Keep playing.";
+    assert_eq!(users, ["Use the step tool for every action.", go_on, go_on]);
+    assert_eq!(end_reason(&run).as_deref(), Some("player_stuck"));
+    assert!(pt(&["replay", &run]).status.success());
 }
 
 /// A note method's and a probe's calls after the run: the player's own session goes on with the note tools, a fresh question knows nothing of it, and neither ends or changes the play's record.

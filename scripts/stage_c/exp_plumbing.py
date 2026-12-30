@@ -7,7 +7,7 @@ Nothing is mocked but the game (tests/mock_adapter.py) and the model (stub_child
 
 How the twin is derived (`twin_manifest`, `twin_arm_configs`):
   kept as they are   seed_order, order, step_budget, exclude, binary_pin (the plumbing run needs the very binary the real run will pin), arm ids and order, readers, chains,
-                     writers_per_chain, checkpoint (id), notebooks_from, note_method, probe, step_budget and every run setting (budget_shown, claims_told, note_limit, turn_cap,
+                     writers_per_chain, checkpoint (id), notebooks_from, note_method, probe, step_budget and every run setting (goal, goal_text, lose, tick_budget, budget_shown, claims_told, note_limit, turn_cap,
                      step_deadline_secs, rebuild_secs, continue_until_budget, max_resumes, told_placement, why, history_steps), at the top level and per arm; [guards] model, writer_model, writer_ceiling_usd and a numeric reflect_ceiling_usd (a note
                      method's declaration must agree with them)
   replaced           name -> <name>-plumbing; game -> the mock game; cap_usd -> enough for the stub's costs; prereg -> a one-claim prereg and checks (TWIN_PREREG, TWIN_CHECKS);
@@ -111,9 +111,11 @@ def twin_manifest(exp, checkpoint_runs):
     m = exp.m
     if m.get("plumbing") or m.get("exploratory"):
         raise PlumbingError("%s is %s manifest: a plumbing record is for a real (frozen) experiment" % (exp.id, "a plumbing" if m.get("plumbing") else "an exploratory"))
+    # The mock game has none of the real game's events: its runs get a goal and a loss that never come, so they play as many steps as the real plan allows.
+    never = {"goal": "coin[at=-1]", "lose": "coin[at=-2]"}
     n = len(exp.plan_rows())
     top = [("name", m["name"] + "-plumbing"), ("game", "../../game"), ("binary_pin", m["binary_pin"]), ("cap_usd", round(1 + 0.1 * n, 2)), ("seed_order", m["seed_order"])]
-    top += [(k, m[k]) for k in ("step_budget", "order", "exclude") + experiment.RUN_SETTINGS if k in m]
+    top += [(k, never.get(k, m[k])) for k in ("step_budget", "order", "exclude") + experiment.RUN_SETTINGS if k in m]
     top += [("plumbing", True), ("prereg", "prereg.md")]
     lines = ["%s = %s" % (k, _v(v)) for k, v in top] + (["[player]"] + ["%s = %s" % (k, _v(v)) for k, v in m["player"].items()] if "player" in m else []) + ["[guards]"] + ["%s = %s" % (k, _v(v)) for k, v in _guards(exp).items()]
     for c in m["checkpoint"]:
@@ -123,7 +125,7 @@ def twin_manifest(exp, checkpoint_runs):
         kept = [("id", a["id"]), ("config", arm_config_name(a, "config")), ("readers", a["readers"])]
         if a["chains"]:
             kept += [("chains", a["chains"]), ("writers_per_chain", a["writers_per_chain"]), ("writer_config", arm_config_name(a, "writer_config"))]
-        kept += [(k, a[k]) for k in ("checkpoint", "notebooks_from", "note_method", "probe", "step_budget") + experiment.RUN_SETTINGS if k in a]
+        kept += [(k, never.get(k, a[k])) for k in ("checkpoint", "notebooks_from", "note_method", "probe", "step_budget") + experiment.RUN_SETTINGS if k in a]
         lines += ["%s = %s" % (k, _v(v)) for k, v in kept]
         if "player" in a:   # the twin plays through the same connector, so its pins and launch checks are the real ones'
             lines += ["[arm.player]"] + ["%s = %s" % (k, _v(v)) for k, v in a["player"].items()]

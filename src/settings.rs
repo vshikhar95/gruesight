@@ -4,7 +4,7 @@
 
 use crate::facts::{Facts, View};
 use crate::protocol::*;
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -425,6 +425,18 @@ pub struct RunConfig {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StoreCfg {
+    /// The game event that reaches the run's goal, `kind` or `kind[key=value]` (default: none). The run closes `goal_reached` on that very tick.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub goal: Option<String>,
+    /// The goal in the words every player reads (default: the event itself). Needs `goal`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub goal_text: Option<String>,
+    /// The game event that loses the run, written like `goal` (default: none, so a run plays on after a death). The run closes `lost` on that very tick.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lose: Option<String>,
+    /// Ticks the run may play; it closes `tick_budget` after the last one, in the middle of a step if need be (default: none). A fork counts from its cut.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tick_budget: Option<u64>,
     /// Played steps after which the run closes (default: none).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step_budget: Option<u64>,
@@ -457,7 +469,7 @@ pub struct StoreCfg {
     /// `playtrace play` and the codex-cli connector: when the player stops with steps left in the step budget, send it `CONTINUE` and go on (default false; needs `step_budget`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub continue_until_budget: Option<bool>,
-    /// How many times a stopped player may be resumed (default `DEFAULT_MAX_RESUMES`; at least 1).
+    /// How many reminders in a row, with no step after any of them, a player gets before the run is closed `player_stuck` (default `DEFAULT_MAX_RESUMES`; at least 1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_resumes: Option<u64>,
     /// `playtrace play` only: where the player reads the run's told lines (`--told-file` or the adapter's `told:` hints):
@@ -480,7 +492,7 @@ pub struct StoreCfg {
 }
 
 /// Default for `[store] max_resumes`.
-pub const DEFAULT_MAX_RESUMES: u64 = 20;
+pub const DEFAULT_MAX_RESUMES: u64 = 5;
 
 /// Default step deadline: below the 600 s a connector or `play` waits for one `act` today (design D7: the deadline
 /// nests inside the connector's wait), and above any input of an adapter that steps faster than 120 ticks per
@@ -497,10 +509,19 @@ pub const MAX_NOTE_LIMIT: u64 = 4000;
 
 impl StoreCfg {
     fn check(&self, what: &str) -> Result<()> {
-        for (k, v) in [("step_budget", self.step_budget), ("turn_cap", self.turn_cap), ("note_limit", self.note_limit), ("step_deadline_secs", self.step_deadline_secs), ("rebuild_secs", self.rebuild_secs), ("max_resumes", self.max_resumes), ("history_steps", self.history_steps)] {
+        for (k, v) in [("tick_budget", self.tick_budget), ("step_budget", self.step_budget), ("turn_cap", self.turn_cap), ("note_limit", self.note_limit), ("step_deadline_secs", self.step_deadline_secs), ("rebuild_secs", self.rebuild_secs), ("max_resumes", self.max_resumes), ("history_steps", self.history_steps)] {
             if v == Some(0) {
                 bail!("{what}: store.{k} must be at least 1");
             }
+        }
+        for (k, v) in [("goal", &self.goal), ("lose", &self.lose)] {
+            if let Some(c) = v {
+                crate::until::Until::split(c).with_context(|| format!("{what}: store.{k} = {c:?}"))?;
+            }
+        }
+        if let Some(t) = &self.goal_text {
+            // every player reads it as one line; whether the goal it goes with is here or on the run a fork continues is known when the run is made
+            ensure!(!t.trim().is_empty() && t.chars().count() <= 300 && !t.chars().any(char::is_control), "{what}: store.goal_text must be one line of 1 to 300 characters");
         }
         if let Some(n) = self.note_limit
             && n > MAX_NOTE_LIMIT
@@ -533,6 +554,11 @@ impl StoreCfg {
     /// `other`'s keys over this one's (a fork's config over its parent's row).
     pub fn over(&self, other: &StoreCfg) -> StoreCfg {
         StoreCfg {
+            goal: other.goal.clone().or_else(|| self.goal.clone()),
+            // words belong to the goal they were written for
+            goal_text: other.goal_text.clone().or_else(|| if other.goal.is_some() { None } else { self.goal_text.clone() }),
+            lose: other.lose.clone().or_else(|| self.lose.clone()),
+            tick_budget: other.tick_budget.or(self.tick_budget),
             step_budget: other.step_budget.or(self.step_budget),
             turn_cap: other.turn_cap.or(self.turn_cap),
             note_limit: other.note_limit.or(self.note_limit),
@@ -922,13 +948,13 @@ pub fn daemon_timing(dir: &Path) -> (u64, u64) {
     (st.step_deadline_secs.unwrap_or(DEFAULT_STEP_DEADLINE_SECS), st.rebuild_secs.unwrap_or(DEFAULT_REBUILD_SECS))
 }
 
-/// `(continue_until_budget, max_resumes)` of the run's config copy; `(false, default)` without a config or without the keys.
+/// `(continue_until_budget, max_resumes)` of the run's config copy; `(true, default)` without a config or without the keys.
 pub fn resume_settings(dir: &Path) -> Result<(bool, u64)> {
     let st = match header_of(dir) {
         Some(h) => run_config(dir, &h)?.and_then(|c| c.store).unwrap_or_default(),
         None => StoreCfg::default(),
     };
-    Ok((st.continue_until_budget.unwrap_or(false), st.max_resumes.unwrap_or(DEFAULT_MAX_RESUMES)))
+    Ok((st.continue_until_budget.unwrap_or(true), st.max_resumes.unwrap_or(DEFAULT_MAX_RESUMES)))
 }
 
 /// The `playtrace play` settings of the run's config copy that shape what the player is sent: the defaults without a config or without the keys.

@@ -315,8 +315,9 @@ impl Connector {
     fn render(&self, r: &Receipt) -> PlayerText {
         let t = PlayerText::game(&r.text).redacted();
         if r.closed {
+            let t = r.end_reason.and_then(text::ending_line).map_or(t.clone(), |l| t.with_line(&l));
             t.with_line(&text::CLOSED_WORD.text())
-        } else if let Some(l) = self.knobs.steps_left_line(r.seq) {
+        } else if let Some(l) = self.knobs.left_line(r.seq, r.tick_after) {
             t.with_line(&l)
         } else {
             t
