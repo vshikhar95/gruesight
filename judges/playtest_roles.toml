@@ -23,3 +23,13 @@ looks_for = """
 - Is anything important hard to see: low contrast, tiny, or far from where the player looks?
 - Does the screen offer or explain controls at the moment they are needed?
 - Does the wording of messages match what happened?"""
+
+[fun]
+title = "player-experience reviewer: is this fun to play"
+looks_for = """
+- You can't feel fun, and a model that plays doesn't either. Look for its signs in what happened, and say what a person would probably have felt there and why. Don't give a score.
+- Real choices: moments where two options were both tempting, and moments where the player only repeats one key.
+- Tension that rises and falls: narrow escapes, relief, a plan that works, a surprise that is fair.
+- Defeat: does it make a person want another try, or does it feel pointless?
+- Curiosity: does the game promise something worth going on for?
+- Don't call a model's dull play a dull game: ask what the game offered at that moment."""
