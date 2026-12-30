@@ -292,15 +292,11 @@ def review(role, spec, cfg, runs, pics, basic):
 
 
 def check(f, cfg, runs, pics):
-    """A second model, shown only this finding, its pictures and what the player was told there."""
-    around = []
-    for a, t in f["moments"]:
-        log = runs[a].log
-        i = next(i for i, x in enumerate(log) if x.startswith(f"[{a}{t}]"))
-        around.append("\n".join(log[max(0, i - 6) : i + 3]))
-        around.append(f"The text the test rig gave a text-only player at {a}{t}:\n{runs[a].text[t]}")
-    q = (f"A reviewer made a claim about a game from recorded playtests. Be skeptical: try to disprove it from the evidence.\n\n{situation(cfg, runs)}\n\n"
-         f"Claim ({f['kind']}): {f['title']}. {f['what']}\n\nLog around the moments:\n" + "\n...\n".join(around) + "\n\nThe game's real screen:")
+    """A second model, shown only this finding, its pictures, what the player was told there and the whole log of those runs."""
+    log = story({a: runs[a] for a in sorted({a for a, _ in f["moments"]})})
+    told = [f"The text the test rig gave a text-only player at {a}{t}:\n{runs[a].text[t]}" for a, t in f["moments"]]
+    q = (f"A reviewer made a claim about a game from recorded playtests. Be skeptical: try to disprove it from the evidence. If the claim is about a run you are not shown, say so, but don't count that against it.\n\n{situation(cfg, runs)}\n\n"
+         f"Claim ({f['kind']}): {f['title']}. {f['what']}\n\n{log}\n\n" + "\n\n".join(told) + "\n\nThe game's real screen:")
     got = ask(cfg["checker"], [q] + show(f["moments"], pics) + [
         'Does the evidence show what the claim says, and is the blame right? Reply with only JSON: {"verdict": "shown|partly|not shown", "kind": "game|adapter|player", "reason": "one or two sentences naming what you see"}'])
     if got.get("verdict") not in ("shown", "partly", "not shown"):
@@ -377,7 +373,7 @@ def report(out, cfg, runs, reviews, groups, failed, sound):
         mine = [g for g in groups if g not in refuted and (g[0]["check"].get("kind") if g[0]["check"].get("kind") in KINDS else g[0]["kind"]) == kind]
         h += [f"<h2>Problems with {label} ({len(mine)})</h2>", *map(article, mine)]
     h += [f"<h2>Claims the check rejected ({len(refuted)})</h2>", *map(article, refuted)]
-    h.append("<h2>What works, according to the reviewers (not checked)</h2><ul>" + "".join(f"<li>{e(w['what'])} ({', '.join(a + str(t) for a, t in w['moments'])})</li>" for r in reviews for w in r["works_well"]) + "</ul>")
+    h.append("<h2>What works, according to the reviewers (not checked)</h2><ul>" + "".join(f"<li>{e(r['role'])}: {e(w['what'])} ({', '.join(a + str(t) for a, t in w['moments'])})</li>" for r in reviews for w in r["works_well"]) + "</ul>")
     h.append("<h2>What this can't tell</h2><ul>" + ("" if sound else "<li>Sound: this adapter gives none.</li>") + "<li>How the controls feel, and movement between the pictures.</li>" +
              "".join(f"<li>{e(r['role'])}: {e(x)}</li>" for r in reviews for x in r["cant_tell"]) + "</ul>")
     h.append(f"<p class=q>{sum(len(r['dropped']) for r in reviews)} findings dropped because they named no picture the reviewer saw.{' Reviewers that failed: ' + e('; '.join(failed)) + '.' if failed else ''}</p>")

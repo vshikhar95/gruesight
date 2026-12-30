@@ -1,6 +1,6 @@
 # Playtest review
 
-`judges/playtest.py` reads several recorded runs of one game and writes a list of the game's problems, each with the picture that shows it. Reviewers in different roles (`judges/playtest_roles.toml`: game director, game and level designer, interface designer) look at the same runs. It works for any game with an adapter and `[renderer] frames`.
+`judges/playtest.py` reads several recorded runs of one game and writes a list of the game's problems, each with the picture that shows it. Reviewers in different roles (`judges/playtest_roles.toml`: game director, game and level designer, interface designer, and one that looks for signs of fun) look at the same runs. It works for any game with an adapter and `[renderer] frames`.
 
 ```bash
 PLAYTRACE=target/release/playtrace OPENROUTER_API_KEY=... python3 judges/playtest.py brogue.toml out/
@@ -42,6 +42,7 @@ Use runs of the same start, with a person and with models. What happens to every
 ## What it can't tell
 
 - The reviewers are models and nobody has measured how often they are right. Treat the list as places to look.
+- The fun reviewer looks for signs of fun (real choices, tension, relief). A model feels none of it, so it gives no score.
 - They see still pictures: not movement, not how the controls feel, and no sound.
 - A handful of runs shows what can happen, not how often.
 - A finished game may do on purpose what a reviewer calls a problem. Each finding says how it may be deliberate.

@@ -99,7 +99,8 @@ def test_the_check_sees_what_the_player_was_told_between_two_inputs(toy):
     go, _, asked = toy
     go()
     checks = [t for b in asked if "try to disprove" in (t := b["messages"][0]["content"][0]["text"])]
-    assert checks and all("[A9] right x1 | at 9" in t and "text-only player at A9:\nat 9\nour words" in t for t in checks)
+    assert checks and all("[A0] start" in t and "[A12]" in t for t in checks), "the check needs the whole run"
+    assert all("[A9] right x1 | at 9" in t and "text-only player at A9:\nat 9\nour words" in t for t in checks)
 
 
 def test_a_run_that_does_not_replay_stops_the_review(toy):
