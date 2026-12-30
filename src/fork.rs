@@ -109,6 +109,14 @@ pub(crate) fn copy_sidecars(parent: &Path, dir: &Path, header: &Header, at: u64,
                 std::fs::copy(&from, &to)?;
             }
         }
+        // and the plugin scripts they name (`plugins/<sha>-<name>`, always directly in that folder)
+        for name in segs.iter().flat_map(|s| [&s["policy_cmd"], &s["planner"]["cmd"]]).filter_map(Value::as_array).flatten().filter_map(|a| a.as_str()?.strip_prefix("plugins/")) {
+            let from = parent.join("autoplay/plugins").join(name);
+            if !name.contains('/') && name != ".." && from.is_file() {
+                std::fs::create_dir_all(dir.join("autoplay/plugins"))?;
+                std::fs::copy(&from, dir.join("autoplay/plugins").join(name))?;
+            }
+        }
         if !segs.is_empty() {
             std::fs::create_dir_all(dir.join("autoplay"))?;
             std::fs::write(dir.join("autoplay").join(CONFIG), serde_json::to_string_pretty(&v)?)?;

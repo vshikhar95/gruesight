@@ -1,6 +1,6 @@
 """C5: note methods and probes (design D11). No model is called: the launcher is a stub that prints canned CLI JSON, and the binary is conftest's
 fake (it accepts `save-note`, `replace-note`, `recap` and `list-notes`)."""
-import hashlib, json, os, runpy, sqlite3, subprocess, sys
+import hashlib, json, os, runpy, sqlite3, subprocess, sys, time
 from pathlib import Path
 
 import pytest
@@ -270,6 +270,73 @@ def test_run_child_under_run_mode_writer_builds_a_command_line_with_no_tools(tmp
     env["PLAYTRACE_BIN"] = "/nonexistent"
     r = subprocess.run([str(script), "1", "P"], env=env, capture_output=True, text=True)
     assert r.returncode in (0, 2)   # 2: it asks the binary for the timeout, which is not there; the writer branch above never did
+
+
+def test_run_child_keeps_what_it_told_the_player_in_the_run(tmp_path):
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin/claude").write_text("#!/bin/sh\n")
+    (tmp_path / "bin/claude").chmod(0o755)
+    run = tmp_path / "run"
+    run.mkdir()
+    folder = Path(__file__).resolve().parents[2] / "players" / "claude-mcp"
+    env = {**{k: v for k, v in PLAYER_ENV.items() if k != "PLAYTRACE_BIN"}, "PATH": "%s:%s" % (tmp_path / "bin", os.environ["PATH"]), "TMPDIR": str(tmp_path), "PLAYTRACE_RUN": str(run), "MCP_TOOL_TIMEOUT": "5", "PLAYTRACE_MODEL": "m-1"}
+    said = "Goal: \"reach\" level 2.\nUse $HOME & 'keys'."
+    for args in ([said], ["And now?", "--resume", "sid"]):
+        r = subprocess.run([str(folder / "run-child.sh"), "3", *args], env=env, capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+    one, two = run / "cycle/claude/launch-1", run / "cycle/claude/launch-2"
+    assert (one / "prompt.txt").read_text() == said and (two / "prompt.txt").read_text() == "And now?"
+    assert (one / "player.md").read_bytes() == (folder / ".claude/agents/player.md").read_bytes()
+    assert "m-1" in (one / "flags.txt").read_text().split() and (two / "flags.txt").read_text().split()[-2:] == ["--resume", "sid"]
+
+
+FAKE_CLAUDE = """#!/usr/bin/env python3
+import json, os, signal, sys
+raw = os.environ["OTEL_LOG_RAW_API_BODIES"].removeprefix("file:")
+put = lambda name, body: open(os.path.join(raw, name), "w").write(json.dumps(body))
+said = [{"role": "user", "content": "Play."}]
+for n in range(3):
+    request = {"model": "m-1", "system": "You are signed in as who@fake.example.", "messages": said, "metadata": {"user_id": "device-1 account-1"}}
+    put("r%d.request.json" % n, request)
+    if n == 2 and "--die" in sys.argv:   # cut off before the reply, and before the last file is whole
+        open(os.path.join(raw, "r3.request.json"), "w").write('{"mess')
+        os.kill(os.getpid(), signal.SIGKILL)
+    put("a%d.response.json" % n, {"content": "reply %d" % n})
+    print(json.dumps({"timestamp": "t%d" % n, "query_source": "sdk", "request_file": "r%d.request.json" % n, "response_file": "a%d.response.json" % n}), file=open(os.path.join(raw, "index.jsonl"), "a"))
+    said = said + [{"role": "assistant", "content": "reply %d" % n}, {"role": "user", "content": "result %d" % n}]
+if "--hook" in sys.argv:
+    sys.exit(os.system("python3 keep_requests.py now"))
+"""
+
+
+@pytest.mark.parametrize("how", ["--hook", "--no-hook", "--die"])
+def test_run_child_keeps_every_request_without_the_account_even_when_claude_is_killed(tmp_path, how):
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin/claude").write_text(FAKE_CLAUDE)
+    (tmp_path / "bin/claude").chmod(0o755)
+    (tmp_path / ".claude.json").write_text(json.dumps({"oauthAccount": {"emailAddress": "who@fake.example"}}))
+    (tmp_path / "run").mkdir()
+    folder = Path(__file__).resolve().parents[2] / "players" / "claude-mcp"
+    env = {**{k: v for k, v in PLAYER_ENV.items() if k != "PLAYTRACE_BIN"}, "PATH": "%s:%s" % (tmp_path / "bin", os.environ["PATH"]), "TMPDIR": str(tmp_path), "HOME": str(tmp_path),
+           "PLAYTRACE_RUN": str(tmp_path / "run"), "MCP_TOOL_TIMEOUT": "5", "PLAYTRACE_MODEL": "m-1"}
+    subprocess.run([str(folder / "run-child.sh"), "3", "Play.", how], env=env, capture_output=True, timeout=30)
+    said = tmp_path / "run/cycle/claude/launch-1"
+    end = time.time() + 20
+    while (said / "raw").exists() and how != "--hook" and time.time() < end:   # the follower finishes what claude could not
+        time.sleep(0.1)
+    assert not (said / "raw").exists(), "with the hook, the files are gone when the launcher returns"
+    sys.path.insert(0, str(folder))
+    import keep_requests
+    text = (said / "requests.jsonl").read_text()
+    assert "fake.example" not in text and "account-1" not in text and "<account email>" in text
+    whole = keep_requests.rebuild(said / "requests.jsonl")
+    assert [len(b["messages"]) for b in whole[:3]] == [1, 3, 5] and whole[2]["messages"][-1]["content"] == "result 1" and whole[2]["system"] == "You are signed in as <account email>."
+    rows = [json.loads(l) for l in text.splitlines()]
+    assert [len(r["messages"]) for r in rows[:2]] == [1, 2], "a line has only what is new"
+    if how == "--die":
+        assert len(rows) == 4 and rows[2]["response"] is None and whole[3] is None and "unreadable" in rows[3]
+    else:
+        assert len(rows) == 3 and rows[2]["response"] == {"content": "reply 2"}
 
 
 def test_an_undeclared_call_is_refused_logged_and_fails_the_method(tmp_path):

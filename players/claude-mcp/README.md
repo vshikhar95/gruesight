@@ -10,6 +10,12 @@ A static profile: nothing here changes per launch. The caller exports `PLAYTRACE
 The allowed tools are always `step`, `look`, `help`, `save_note`, `replace_note`, `list_notes`; the server lists only the ones the role and notebook allow (`reflect` gets
 only the three note tools). Isolation as in `../claude`: project/local settings only, strict MCP config, advisor tool off.
 
+Every launch keeps what it told the player in the run: `cycle/claude/launch-N/` has `prompt.txt`, `player.md` (the player text of this folder) and `flags.txt`. Tool descriptions and the
+server's instructions are in `cycle/surface.json`.
+`requests.jsonl` in the same folder has every request exactly as the model got it, with the text that Claude Code adds itself (its environment section, the model's name, the date and
+the tokens left), and every reply. Each line keeps only what is new since an earlier one; `keep_requests.rebuild(path)` gives the whole requests back. The account's and the device's
+ids are left out, the account's email is replaced, and login tokens are never in it. It needs `python3`; without it the requests are not kept.
+
 A Stop hook in `.claude/settings.json` (the only hook) asks `playtrace resume-prompt` when the player wants to end, so it goes on in the same session until the run is over.
 `scripts/check_player_cli.py claude` tests that with the installed Claude Code and a scripted model. Do not add `--bare`: it turns hooks off.
 
