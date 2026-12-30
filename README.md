@@ -67,7 +67,7 @@ That was one model, one kind of short task, and a game that suits text. Our text
 | Connect your own game | [Write an adapter](#connect-your-own-game), below |
 | Plan an experiment | [docs/experiment-howto.md](docs/experiment-howto.md) |
 | Look up a command | [docs/reference.md](docs/reference.md) |
-| Review a game from recorded playtests | [docs/playtest-review.md](docs/playtest-review.md) |
+| Review a game from recorded playtests | [judges/README.md](judges/README.md) |
 | Understand the codebase architecture | [docs/architecture.md](docs/architecture.md) |
 | Work on playtrace itself | [docs/development.md](docs/development.md) |
 

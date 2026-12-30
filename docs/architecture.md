@@ -32,6 +32,11 @@ The game advances only when `playtrace` sends `step(buttons, frames)`. Time is f
 5. **Hermetic commit pinning (`src/pin.rs`, `src/overlay.rs`).** Runs record the game's git commit and adapter overlay hash, refusing dirty working trees by default. `playtrace adapter fetch` pins upstream commits and tree hashes from `adapters/<game>/adapter.toml`.
 6. **Mechanism vs. policy.** Per-run knobs (`goal`, `lose`, `tick_budget`, `step_budget`, `memory.*`, `facts`, `history_steps`) are passed via CLI flags or `config.toml`, enforced by `playtrace`, and recorded immutably in the run header and database.
 
+## Boundaries
+
+- **Tool vs. Lab (single run vs. many runs):** `playtrace` owns single-run mechanism and enforcement (protocol, stepping, replay, fork, lint, optional per-run `--notebook` scratchpad, and future pluggable controllers). Multi-run study designs, preregistrations, training scripts, and published results belong in a separate experiments repo (see #22).
+- **Storage & artifacts:** One `playtrace.db` per workspace, always outside git (`PLAYTRACE_WORKSPACE`). Trained weights and large datasets live on Hugging Face or GitHub Releases pinned by hash, never in git.
+
 ## Codebase layout
 
 ### Rust binary (`src/`)
@@ -49,7 +54,7 @@ The game advances only when `playtrace` sends `step(buttons, frames)`. Time is f
 - **`sdk/`** — Adapter kits for JavaScript (`sdk/js/`, `playtrace init-js --example`), Lua/LÖVE (`sdk/lua/`), and C99 (`sdk/c/playtrace.h`).
 - **`adapters/`** — Reference adapters (`sdlpop`, `mari0`, `hawkthorne`, `nxengine`, `brogue`); game source/assets are never committed here.
 - **`players/`** — Isolated player launchers (`claude-mcp`, `codex`, `langchain`) that restrict external coding agents to game tools only.
-- **`judges/`** — Multi-role visual playtest reviewer (`judges/playtest.py`) that replays runs, renders real frames, and verifies findings against full logs.
+- **`judges/`** — Multi-role visual playtest reviewer (`judges/playtest.py`, see [judges/README.md](../judges/README.md)) that replays runs, renders real frames, and verifies findings against full logs.
 - **`scripts/stage_c/`** — Experiment runner (manifest loading, freezing, rehearsal, relay orchestration, sealing, statistical gates).
 - **`schema/`** — Generated JSON Schemas (`playtrace schema`) and `workspace.sql`.
 - **`skills/` & `.claude-plugin/`** — Claude Code / Codex adapter-authoring plugin (`/playtrace:adapter`, `/playtrace:validate`, `/playtrace:refine`).

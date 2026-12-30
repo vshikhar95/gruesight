@@ -139,7 +139,7 @@ One specific, evidence-backed claim a review makes, about the game or the player
 What a review is about: the game (a playtest review) or the player.
 
 **Playtest**:
-Runs played to test a game rather than to compare players. `judges/playtest.py` reviews them (docs/playtest-review.md).
+Runs played to test a game rather than to compare players. `judges/playtest.py` reviews them (`judges/README.md`).
 
 ## Run store and gates
 
