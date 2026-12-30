@@ -53,13 +53,13 @@ if [ "${RUN_MODE:-}" = writer ]; then
     -u PLAYTRACE_WORKSPACE -u PLAYTRACE_MEMORY_WRITE -u PLAYTRACE_NOTES_MODE -u PLAYTRACE_EXPERIENCE_SINCE_FORK CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1 CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 \
     claude -p "$PROMPT" --model "$PLAYTRACE_MODEL" --max-turns "$TURNS" --setting-sources project,local --strict-mcp-config --tools "" "$@"
 fi
-# The tools of this role: a player has step, look and help; list_notes only when the connector gets a notebook, and save_note, replace_note and withdraw_note only when notes may be written;
+# The tools of this role: a player has step, look and help; list_notes only when the connector gets a notebook, and save_note and replace_note only when notes may be written;
 # the reflect role has only the note tools. The connector lists the same set (it decides from the same variables), so a client flag and the server agree.
 P=mcp__playtrace__
-if [ "${PLAYTRACE_ROLE:-player}" = reflect ]; then TOOLS=${P}list_notes; [ "${PLAYTRACE_MEMORY_WRITE:-free}" = off ] || TOOLS=$TOOLS,${P}save_note,${P}replace_note,${P}withdraw_note
+if [ "${PLAYTRACE_ROLE:-player}" = reflect ]; then TOOLS=${P}list_notes; [ "${PLAYTRACE_MEMORY_WRITE:-free}" = off ] || TOOLS=$TOOLS,${P}save_note,${P}replace_note
 else
   TOOLS=${P}step,${P}look,${P}help
-  if [ -n "${PLAYTRACE_NOTEBOOK:-}" ]; then TOOLS=$TOOLS,${P}list_notes; [ "${PLAYTRACE_MEMORY_WRITE:-free}" = off ] || TOOLS=$TOOLS,${P}save_note,${P}replace_note,${P}withdraw_note; fi
+  if [ -n "${PLAYTRACE_NOTEBOOK:-}" ]; then TOOLS=$TOOLS,${P}list_notes; [ "${PLAYTRACE_MEMORY_WRITE:-free}" = off ] || TOOLS=$TOOLS,${P}save_note,${P}replace_note; fi
 fi
 ALLOWED=(); for t in ${TOOLS//,/ }; do ALLOWED+=("$t"); done
 exec env -u CLAUDE_CODE_SESSION_ID CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1 CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 MCP_TOOL_TIMEOUT="$MCP_TOOL_TIMEOUT" \

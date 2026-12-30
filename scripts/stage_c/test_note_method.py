@@ -1,5 +1,5 @@
 """C5: note methods and probes (design D11). No model is called: the launcher is a stub that prints canned CLI JSON, and the binary is conftest's
-fake (it accepts `note`, `recap` and `notes`)."""
+fake (it accepts `save-note`, `replace-note`, `recap` and `list-notes`)."""
 import hashlib, json, os, runpy, sqlite3, subprocess, sys
 from pathlib import Path
 
@@ -15,7 +15,7 @@ n, claimed, inp, out = int(sys.argv[1]), int(sys.argv[2]), json.load(open(sys.ar
 call = inp["tools"][sys.argv[3] if len(sys.argv) > 5 else "ask"]
 ok = subprocess.run(call + ["players/claude/p.txt", "call.json"]).returncode == 0
 for i in range(n):
-    subprocess.run(inp["tools"]["note"] + ["--", "note %d" % i], check=True)
+    subprocess.run(inp["tools"]["save_note"] + ["note %d" % i], check=True)
 json.dump({"ok": ok, "failure": "none" if ok else "no_note", "notes_written": claimed, "note_cost": 0, "note_model": "x", "models": ["x"]}, open(out, "w"))
 '''
 ENVDUMP = '''import json, os, sys
@@ -135,7 +135,7 @@ def test_notes_go_through_the_binary_never_the_file(nm, tmp_path):
     failing.write_text("#!/bin/sh\nexit 1\n")
     failing.chmod(0o755)
     out = nm.run(nm.method("nofile"), bin=failing)
-    assert out["notes_written"] == 0 and not nm.nb.exists(), "a failed `note` leaves no entry: the harness writes nothing itself"
+    assert out["notes_written"] == 0 and not nm.nb.exists(), "a failed `save-note` leaves no entry: the harness writes nothing itself"
     assert out["note_ok"] is False and out["note_failure"] == "command_failed"
 
 
@@ -335,7 +335,7 @@ def test_a_probe_returns_probe_fields_and_has_no_note_tool(nm):
     out = nm.run(p, cli(0.06))
     assert out.pop("probe_out_sha256") and out == {"probe": "recog", "probe_ok": True, "probe_cost": pytest.approx(0.01)}
     nm.rid = run_id(8)
-    p = nm.method("recog2", 'import json,subprocess,sys\ninp=json.load(open(sys.argv[1]))\njson.dump({"ok": "note" not in inp["tools"] and "notes" not in inp["tools"], "failure": "none"}, open(sys.argv[2],"w"))\n', args=(), kind="probes")
+    p = nm.method("recog2", 'import json,subprocess,sys\ninp=json.load(open(sys.argv[1]))\njson.dump({"ok": not {"save_note", "replace_note", "list_notes"} & set(inp["tools"]), "failure": "none"}, open(sys.argv[2],"w"))\n', args=(), kind="probes")
     assert nm.run(p)["probe_ok"] is True
 
 
@@ -472,7 +472,7 @@ BOTH = '''import json, subprocess, sys
 inp, out = json.load(open(sys.argv[-2])), sys.argv[-1]
 for t in ("ask", "resume"):
     subprocess.run(inp["tools"][t] + ["players/claude/p.txt", t + ".json"])
-subprocess.run(inp["tools"]["note"] + ["--", "a note"], check=True)
+subprocess.run(inp["tools"]["save_note"] + ["a note"], check=True)
 json.dump({"ok": True, "failure": "none"}, open(out, "w"))
 '''
 
@@ -497,7 +497,7 @@ def test_the_command_cannot_edit_its_cost_evidence(nm):
 def test_notes_with_another_source_fail_closed(nm, tmp_path):
     real = nm.bin
     wrap = tmp_path / "oldbin.py"
-    wrap.write_text("#!%s\nimport os, sys\na = sys.argv[1:]\nif a[0] == 'note':\n    a[a.index('--source') + 1] = 'reflect-self'\nos.execv(%r, [%r] + a)\n" % (sys.executable, str(real), str(real)))
+    wrap.write_text("#!%s\nimport os, sys\na = sys.argv[1:]\nif a[0] == 'save-note':\n    a[a.index('--source') + 1] = 'reflect-self'\nos.execv(%r, [%r] + a)\n" % (sys.executable, str(real), str(real)))
     wrap.chmod(0o755)
     out = nm.run(nm.method("stamped"), bin=wrap)
     assert (out["note_ok"], out["note_failure"], out["notes_written"]) == (False, "notes_unstamped", 0)

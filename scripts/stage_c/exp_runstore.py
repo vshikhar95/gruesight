@@ -83,17 +83,16 @@ def workspace_init(bin, workspace, timeout=60):
         raise ExperimentError("workspace init exited %d: %s" % (r.returncode, r.stderr.strip()[:200]))
 
 
-def note(bin, run_dir, game, notebook, text, source, env=None, replaces=None, retract=False, claim=None, at=None, timeout=60):
-    """`<bin> note RUN --game G --notebook NB --source S [--replaces ID] [--retract] [--claim K=V] [--at TICK] -- TEXT`: the one way the harness writes a note (a note
-    method's tool). The binary stamps the note with the run and the `source`; the harness never appends to a notebook file itself. Returns the binary's one line."""
-    args = [str(bin), "note", str(run_dir), "--game", str(game), "--notebook", str(notebook), "--source", source]
-    args += (["--replaces", str(replaces)] if replaces else []) + (["--retract"] if retract else []) + (["--claim", str(claim)] if claim else []) + (["--at", str(at)] if at is not None else [])
+def write_note(bin, run_dir, game, notebook, text, source, env=None, replaces=None, timeout=60):
+    """`<bin> save-note --run RUN --game G --notebook NB --source S -- TEXT`, or `replace-note` with the id before the text: the one way the harness writes a note (a note
+    method's tools). The binary stamps the note with the run and the `source`; the harness never appends to a notebook file itself. Returns the binary's one line."""
+    args = [str(bin), "replace-note" if replaces else "save-note", "--run", str(run_dir), "--game", str(game), "--notebook", str(notebook), "--source", source]
     try:
-        r = subprocess.run(args + ["--", text], capture_output=True, text=True, timeout=timeout, env=env)
+        r = subprocess.run(args + ["--"] + ([replaces] if replaces else []) + [text], capture_output=True, text=True, timeout=timeout, env=env)
     except (OSError, subprocess.TimeoutExpired) as e:
-        raise ExperimentError("note did not run: %s" % e) from e
+        raise ExperimentError(args[1] + " did not run: %s" % e) from e
     if r.returncode != 0:
-        raise ExperimentError("note exited %d: %s" % (r.returncode, r.stderr.strip()[:200]))
+        raise ExperimentError(args[1] + " exited %d: %s" % (r.returncode, r.stderr.strip()[:200]))
     return r.stdout.strip()
 
 
@@ -103,9 +102,9 @@ def recap(bin, run_dir, game, env=None, role="reflect", last_turns=10, timeout=1
     return r.returncode, r.stdout, r.stderr
 
 
-def notes(bin, game, run_dir, notebook, env=None, timeout=120):
-    """`<bin> notes GAME --run RUN --notebook NB`: the notebook as the run reads it. Returns (exit status, stdout)."""
-    r = _tool(bin, ["notes", str(game), "--run", str(run_dir), "--notebook", str(notebook)], env, timeout)
+def list_notes(bin, game, run_dir, notebook, env=None, timeout=120):
+    """`<bin> list-notes --game G --run RUN --notebook NB`: the notebook as the run reads it. Returns (exit status, stdout)."""
+    r = _tool(bin, ["list-notes", "--game", str(game), "--run", str(run_dir), "--notebook", str(notebook)], env, timeout)
     return r.returncode, r.stdout
 
 

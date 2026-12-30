@@ -170,7 +170,7 @@ fn the_regenerated_observation_is_the_one_act_showed_and_the_note_and_the_config
     ]));
     ok(&["act", &r, "hold right 15"]);
     std::thread::sleep(std::time::Duration::from_millis(1100)); // a note's `created` has second resolution
-    ok(&["note", &r, "the wall at 40 needs a jump"]);
+    ok(&["save-note", "--run", &r, "the wall at 40 needs a jump"]);
     ok(&["act", &r, "hold right jump 4"]);
     ok(&["act", &r, "wait 30"]);
     let j: Value = serde_json::from_str(&ok(&["recap", &r, "--last-turns", "--json"])).unwrap();
@@ -219,7 +219,7 @@ fn the_current_reflect_writer_note_is_shown() {
     ]));
     ok(&["act", &r, "hold right 15"]);
     ok(&["act", &r, "quit"]);
-    ok(&["note", &r, "jump before x=40"]);
+    ok(&["save-note", "--run", &r, "jump before x=40"]);
     let out = ok(&["recap", &r, "--last-turns", "1"]);
     assert!(out.contains("current note: jump before x=40"), "{out}");
 }

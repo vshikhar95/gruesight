@@ -1,4 +1,4 @@
-//! The player tools (`step`, `look`, `help`, and with a notebook `save_note`, `replace_note`, `withdraw_note`, `list_notes`) bound to one run: the one implementation behind
+//! The player tools (`step`, `look`, `help`, and with a notebook `save_note`, `replace_note`, `list_notes`) bound to one run: the one implementation behind
 //! `playtrace mcp` (and the built-in tool loop). `step`, `look` and `help` go through the run's daemon (`connector.rs`);
 //! The note tools spawn this binary. The run, game and notebook are pinned here and never taken from the caller.
 
@@ -24,7 +24,7 @@ pub struct BindArgs {
     /// Who is playing; passed to the binary as PLAYTRACE_ROLE. `reflect` has only the note tools and needs --notebook.
     #[arg(long, env = "PLAYTRACE_ROLE", hide_env_values = true, default_value = "player", value_parser = ["player", "reflect"])]
     pub role: String,
-    /// `free`: the note tool is offered (with --notebook); `off`: notes can only be read.
+    /// `free`: the writing note tools are offered (with --notebook); `off`: notes can only be read.
     #[arg(long, env = "PLAYTRACE_MEMORY_WRITE", hide_env_values = true, default_value = "free", value_parser = ["off", "free"])]
     pub memory_write: String,
     /// The run directory every tool call acts on.
@@ -33,7 +33,7 @@ pub struct BindArgs {
     /// Game directory (default: nearest ancestor of the run with playtrace.toml).
     #[arg(long, env = "PLAYTRACE_GAME", hide_env_values = true)]
     pub game: Option<PathBuf>,
-    /// Notebook file: enables the note and notes tools (needs --game).
+    /// Notebook file: enables the note tools (needs --game).
     #[arg(long, env = "PLAYTRACE_NOTEBOOK", hide_env_values = true, requires = "game")]
     pub notebook: Option<PathBuf>,
     /// Which notes a call shows (--notes=<mode>) when a notebook is set.
@@ -116,26 +116,17 @@ struct ReplaceNoteArgs {
     text: String,
 }
 
-/// Arguments of `withdraw_note`.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct WithdrawNoteArgs {
-    id: String,
-}
-
-/// A note to write: what the three note tools are turned into.
-#[derive(Default)]
+/// A note to write: what the two writing tools are turned into.
 struct NoteArgs {
     text: String,
     replaces: Option<String>,
-    retract: bool,
 }
 
 // Design D13's drafts, pinned per experiment by surface.json. Buttons are `<button>` here; real names are in `help` (section 11).
 const STEP_DESC: &str = "Send one action to the game and get what you see next. The game is frozen between steps. `action` is one input, or several separated by ';' (up to 2000 characters), for example `hold <button> 10` or `hold <button> 10; hold <button> <button> 5`. All inputs are checked before any runs, and you see the game after the last one. Call `help` once for the inputs and this game's buttons. Returns plain text: the tick, the events, and what you see now. Send one step at a time and wait for its result. If a call fails, its text says whether anything ran.";
 const LOOK_DESC: &str = "See the game as it is now. Changes nothing, so it is always safe to repeat.";
 const HELP_DESC: &str = "List the inputs and this game's buttons. Changes nothing.";
-// draft player text: the `{limit}` slot (the run's note limit) and the claims sentence, which a plan may add (`claims_told`).
+// draft player text: the `{limit}` slot (the run's note limit) .
 // Design D13's draft: the retry rule in the server's own words (the connector makes it true: a resent step is looked up, never applied twice).
 // `budget_shown = start` adds a sentence (`player_text::INSTRUCTIONS_BUDGET`), so the instructions differ per arm.
 const INSTRUCTIONS: &str = "You play one game run with `step`. The run is fixed for this session. If a result does not arrive, send the same step again: it will not run twice.";
@@ -143,9 +134,7 @@ const INSTRUCTIONS: &str = "You play one game run with `step`. The run is fixed 
 // (strict mode) then has nothing to invent.
 const NOTE_DESC: &str = "Keep one fact for later runs of this game: what you learned, where, and what to do, in {limit} characters or fewer. Notes are hypotheses; later players see them below the observation, and they never override it.";
 const REPLACE_NOTE_DESC: &str = "Replace an earlier note with a corrected one, in {limit} characters or fewer. `id` is the 8-character id shown with that note.";
-const WITHDRAW_NOTE_DESC: &str = "Withdraw a note that turned out to be wrong. `id` is the 8-character id shown with that note.";
 const NOTES_DESC: &str = "List the notes you may read for this game, newest first, each with its id.";
-const NOTES_CLAIMS_DESC: &str = " A note that makes a claim is checked against the run, and the list says whether it held.";
 
 fn step_schema() -> Value {
     json!({"type": "object", "properties": {"action": {"type": "string", "description": text::STEP_ACTION_PROP.as_str()}}, "required": ["action"], "additionalProperties": false})
@@ -293,10 +282,9 @@ impl Pinned {
         if self.can_write() {
             v.push(ToolDef { name: "save_note", description: limit(NOTE_DESC), schema: strings_schema(&["text"]) });
             v.push(ToolDef { name: "replace_note", description: limit(REPLACE_NOTE_DESC), schema: strings_schema(&["id", "text"]) });
-            v.push(ToolDef { name: "withdraw_note", description: WITHDRAW_NOTE_DESC.into(), schema: strings_schema(&["id"]) });
         }
         if self.can_read() {
-            v.push(ToolDef { name: "list_notes", description: format!("{NOTES_DESC}{}", if self.knobs.claims_told { NOTES_CLAIMS_DESC } else { "" }), schema: no_args_schema() });
+            v.push(ToolDef { name: "list_notes", description: NOTES_DESC.into(), schema: no_args_schema() });
         }
         v
     }
@@ -333,7 +321,6 @@ impl Pinned {
             },
             "save_note" if self.can_write() => self.note_tool("save_note", &args),
             "replace_note" if self.can_write() => self.note_tool("replace_note", &args),
-            "withdraw_note" if self.can_write() => self.note_tool("withdraw_note", &args),
             "list_notes" if self.can_read() => {
                 let _g = self.note_lock.lock().unwrap_or_else(|e| e.into_inner());
                 self.notes(&args)
@@ -360,12 +347,11 @@ impl Pinned {
         self.conn.as_ref().expect("checked in call_with")
     }
 
-    /// The three tools that write notes: check the arguments, then write through `playtrace note`.
+    /// The two tools that write notes: check the arguments, then write through the shell command of the same name.
     fn note_tool(&self, tool: &'static str, args: &Value) -> ToolOut {
         let (hint, a) = match tool {
-            "replace_note" => (text::REPLACE_NOTE_HINT, parse::<ReplaceNoteArgs>(args, tool, &["id", "text"], &["id", "text"], text::REPLACE_NOTE_HINT).map(|a| NoteArgs { text: a.text, replaces: Some(a.id), ..Default::default() })),
-            "withdraw_note" => (text::WITHDRAW_NOTE_HINT, parse::<WithdrawNoteArgs>(args, tool, &["id"], &["id"], text::WITHDRAW_NOTE_HINT).map(|a| NoteArgs { replaces: Some(a.id), retract: true, ..Default::default() })),
-            _ => (text::NOTE_HINT, parse::<NewNoteArgs>(args, tool, &["text"], &["text"], text::NOTE_HINT).map(|a| NoteArgs { text: a.text, ..Default::default() })),
+            "replace_note" => (text::REPLACE_NOTE_HINT, parse::<ReplaceNoteArgs>(args, tool, &["id", "text"], &["id", "text"], text::REPLACE_NOTE_HINT).map(|a| NoteArgs { text: a.text, replaces: Some(a.id) })),
+            _ => (text::NOTE_HINT, parse::<NewNoteArgs>(args, tool, &["text"], &["text"], text::NOTE_HINT).map(|a| NoteArgs { text: a.text, replaces: None })),
         };
         let _g = self.note_lock.lock().unwrap_or_else(|e| e.into_inner());
         match a {
@@ -381,25 +367,19 @@ impl Pinned {
             return self.fail(tool, "usage", &text::fill(text::NOTE_BAD_ID, &[("tool", tool)]), hint);
         }
         let mut c = Command::new(&self.bin);
-        c.arg("note").arg(&self.run);
+        c.arg(if a.replaces.is_some() { "replace-note" } else { "save-note" }).arg("--run").arg(&self.run);
         if let Some(g) = &self.game {
             c.arg("--game").arg(g);
         }
         if self.fresh.is_none() {
             c.arg("--notebook").arg(self.notebook.as_ref().expect("checked in call"));
         }
-        if let Some(r) = &a.replaces {
-            c.arg(format!("--replaces={r}"));
-        }
-        if a.retract {
-            c.arg("--retract");
-        }
         if let Some(s) = &self.note_source {
             c.arg("--mcp-source").arg(s);
         }
         let env_path = self.env_path();
         c.arg("--envelope").arg(&env_path);
-        c.arg("--").arg(&a.text);
+        c.arg("--").args(&a.replaces).arg(&a.text);
         let out = self.simple(tool, c);
         let env = match self.take_env(&env_path) {
             Ok(e) => e,
@@ -407,8 +387,7 @@ impl Pinned {
         };
         match env {
             // the binary's own error (code in the envelope, three lines under the role): pass both through
-            Some(mut e) if out.is_error && out.text.contains(ERROR_MARK) => {
-                e["tool"] = json!(tool);   // the binary knows its command, not which tool was called
+            Some(e) if out.is_error && out.text.contains(ERROR_MARK) => {
                 ToolOut { text: PlayerText::cli_output(out.text[out.text.find(ERROR_MARK).unwrap_or(0)..].trim_end()), is_error: true, envelope: e }
             }
             _ => out,
@@ -420,7 +399,7 @@ impl Pinned {
             return self.fail("list_notes", "usage", &m, f);
         }
         let mut c = Command::new(&self.bin);
-        c.arg("notes").arg(self.game.as_ref().expect("notebook requires game"));
+        c.arg("list-notes").arg("--game").arg(self.game.as_ref().expect("notebook requires game"));
         if self.fresh.is_none() {
             c.arg("--notebook").arg(self.notebook.as_ref().expect("checked in call"));
         }
@@ -567,20 +546,20 @@ mod tests {
         bad(&p, "step", json!({"action": "x".repeat(2001)}), "2000");
         bad(&p, "look", json!({"action": "look"}), "unknown field `action`");
         bad(&p, "help", json!({"x": 1}), "unknown field `x`");
-        bad(&p, "save_note", json!({"text": "x", "retract": true}), "unknown field `retract`");
-        bad(&p, "withdraw_note", json!({}), "missing field `id`");
+        bad(&p, "save_note", json!({"text": "x", "claim": "tap_rise=1"}), "unknown field `claim`");
+        bad(&p, "replace_note", json!({"text": "x"}), "missing field `id`");
         bad(&p, "replace_note", json!({"id": "0a1b2c3d"}), "missing field `text`");
         bad(&p, "save_note", json!({"text": 1}), "text");
         bad(&p, "replace_note", json!({"id": "nothex", "text": "x"}), "`id` must be an 8-character");
-        bad(&p, "withdraw_note", json!({"id": "None"}), "`id` must be an 8-character");
+        bad(&p, "replace_note", json!({"id": "None", "text": "x"}), "`id` must be an 8-character");
         let mut r = pinned(true);
         r.role = "reflect".into();
         r.conn = None;   // as `Pinned::new` leaves it for this role
-        bad(&r, "step", json!({"action": "x"}), "the tools are: save_note, replace_note, withdraw_note, list_notes");
+        bad(&r, "step", json!({"action": "x"}), "the tools are: save_note, replace_note, list_notes");
         bad(&r, "save_note", json!({"text": "x", "replaces": "0a1b2c3d"}), "unknown field `replaces`");
         bad(&r, "note", json!({"text": "x"}), "unknown tool");
         bad(&p, "list_notes", json!({"a": 1}), "unknown field");
-        bad(&p, "nope", json!({}), "the tools are: step, look, help, save_note, replace_note, withdraw_note, list_notes");
+        bad(&p, "nope", json!({}), "the tools are: step, look, help, save_note, replace_note, list_notes");
     }
 
     /// What a player can get wrong in arguments has a table entry each; serde's own wording (which changes with a dependency
@@ -604,7 +583,7 @@ mod tests {
     fn notebook_and_memory_write_gate_tools() {
         let names = |p: &Pinned| p.tools().iter().map(|t| t.name).collect::<Vec<_>>();
         assert_eq!(names(&pinned(false)), ["step", "look", "help"]);
-        assert_eq!(names(&pinned(true)), ["step", "look", "help", "save_note", "replace_note", "withdraw_note", "list_notes"]);
+        assert_eq!(names(&pinned(true)), ["step", "look", "help", "save_note", "replace_note", "list_notes"]);
         let mut ro = pinned(true);
         ro.memory_write = "off".into();
         assert_eq!(names(&ro), ["step", "look", "help", "list_notes"]);

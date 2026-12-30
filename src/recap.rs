@@ -123,8 +123,7 @@ pub fn scene_data(e: &TraceEvent, v: &facts::View) -> Value {
     }
 }
 
-/// The deaths after the fork, in trace order: recap numbers them 1..N and `note --death N` resolves N here,
-/// so the numbering cannot drift.
+/// The deaths after the fork, in trace order: recap numbers them 1..N.
 pub fn deaths_of<'a>(header: &Header, events: &[&'a TraceEvent]) -> Vec<&'a TraceEvent> {
     let fork = header.parent.as_ref().map_or(0, |p| p.tick);
     let fail = kinds(header, StandardKind::Fail, "fail");
@@ -135,7 +134,7 @@ pub fn deaths_of<'a>(header: &Header, events: &[&'a TraceEvent]) -> Vec<&'a Trac
         .collect()
 }
 
-/// The tick of each death, in order: recap numbers them 1..N and `note --death N` resolves N here. A stored run
+/// The tick of each death, in order: recap numbers them 1..N. A stored run
 /// counts them by the run store's rule (`store::counts`, the one the ledger's `deaths` uses); a directory with
 /// no `run.id` is a legacy run and keeps today's rule (`deaths_of`). So does a run whose row is not in the
 /// resolved database (ruling W1: a read-only tool keeps working on any directory), with one warning line on stderr.

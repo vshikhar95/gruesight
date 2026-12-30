@@ -185,7 +185,6 @@ player_text! {
     NO_ARGS_HINT = "look and help take no arguments. The run is fixed for this session.";
     NOTE_HINT = r#"save_note takes only {"text": "..."}. The run is fixed for this session."#;
     REPLACE_NOTE_HINT = r#"replace_note takes only {"id": "<8-hex note id>", "text": "..."}. Call list_notes to see the ids."#;
-    WITHDRAW_NOTE_HINT = r#"withdraw_note takes only {"id": "<8-hex note id>"}. Call list_notes to see the ids."#;
     NOTES_HINT = "list_notes takes no arguments";
     // draft player text: serde's own wording is never shown (it changes with a dependency version); these are ours
     BAD_ARGS_UNKNOWN_FIELD = "bad arguments for {tool}: unknown field `{field}`";
@@ -278,7 +277,6 @@ player_text! {
     NOTE_ECHO_UNTAGGED = "{verb} {id} {fact}";
     NOTED = "noted";
     ALREADY_NOTED = "already noted";
-    TAG_RETRACTED = "retracted";
     /// The word a step's result ends with when that step ended the run (rendered from the receipt's flag, never stored).
     CLOSED_WORD = "closed";
     /// `budget_shown = every_step`: the line after each result; `start`: the sentence after the server instructions.
@@ -308,7 +306,7 @@ player_text! {
     FIX_NOTE_EMPTY = "say what you learned in one or two sentences";
     FIX_NOTE_BAD_TEXT = "write one line of plain text about the game, with no email address";
     FIX_NOTE_TOO_LONG = "shorten the note to its one key fact";
-    FIX_BAD_CLAIM = "give the claim as key=value in tiles, with one of the keys listed";
+    FIX_NOTES_OFF = "play on without notes; a run takes notes only when it is started with them (`--preset learn-free`)";
     FIX_NO_SUCH_NOTE = "list the notes to see the ids that exist";
     FIX_OTHER = "send `look` to see the current state before retrying";
 
@@ -347,23 +345,12 @@ player_text! {
     NOTE_CONTROL_CHAR = "a note is one line of plain text: no newline, tab or other control character";
     NOTE_EMAIL = "a note may not contain an email address; say what you learned about the game";
     NOTE_EMPTY = "an empty note: say what you learned";
-    CLAIM_WANTS_PAIR = "--claim wants key=value, got {got}";
-    CLAIM_UNKNOWN_KEY = "unknown claim key {key}; keys: {keys}";
-    CLAIM_BAD_VALUE = "claim value {value}: say tiles, like 3.0";
     NO_SUCH_NOTE = "{id}: no such note in {where}";
-    /// The `--death` line of the note help, shown on reflect runs only.
-    AT_HELP = "To cite a death from the recap, add `--death <N>` (optional); the harness records the place.";
-    NOTE_AT_ONLY_CLOSED = "--at is only for notes on a closed reflect run (memory.write=reflect-self or reflect-writer)";
-    NOTE_DEATH_ONLY_CLOSED = "--death is only for notes on a closed reflect run (memory.write=reflect-self or reflect-writer)";
+    NOTES_NOT_ON = "notes are off in this run";
     NOTE_WRITE_OFF = "this run fixes memory.write=off: notes are refused";
     NOTE_AFTER_CLOSE = "this run fixes memory.write={mode}: notes are accepted only after the run is closed (`quit`)";
     // draft player text: `--source` is the harness's stamp (the environment's PLAYTRACE_NOTE_SOURCE is honoured, the flag is not)
     NOTE_SOURCE_BY_HARNESS = "the source of a note is set by the harness; leave out --source";
-    NOTE_DEATH_AND_AT = "--death and --at cannot be combined";
-    NOTE_AT_RETRACT = "--at cannot be combined with --retract";
-    NOTE_AT_OUTSIDE = "--at {at} is outside this run's own play: use a tick from {from} to {to}";
-    NOTE_DEATH_RETRACT = "--death cannot be combined with --retract";
-    NO_SUCH_DEATH = "--death {n}: this run has {have} death(s); use 1 to {have}";
 }
 
 /// A sentence about a path: the operator's (`operator`, with `{path}`), or, under any player role, the entry that has no path slot (`player`; `slots` fill its other
@@ -412,7 +399,7 @@ pub fn fix_of(code: &str) -> Tpl {
         "note_empty" => FIX_NOTE_EMPTY,
         "note_bad_text" => FIX_NOTE_BAD_TEXT,
         "note_too_long" => FIX_NOTE_TOO_LONG,
-        "bad_claim" => FIX_BAD_CLAIM,
+        "notes_off" => FIX_NOTES_OFF,
         "no_such_note" => FIX_NO_SUCH_NOTE,
         _ => FIX_OTHER,
     }

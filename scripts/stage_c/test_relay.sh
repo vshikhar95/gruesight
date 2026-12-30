@@ -348,8 +348,8 @@ tools_of() { launch "$@" | sed 's/.*--tools \([^ ]*\) .*/\1/'; }
 P=mcp__playtrace__
 [ "$(tools_of PLAYTRACE_ROLE=player)" = "${P}step,${P}look,${P}help" ] || fail "player without a notebook: $(tools_of PLAYTRACE_ROLE=player)"
 [ "$(tools_of PLAYTRACE_ROLE=player PLAYTRACE_NOTEBOOK=/x PLAYTRACE_MEMORY_WRITE=off)" = "${P}step,${P}look,${P}help,${P}list_notes" ] || fail "player, notes read only"
-[ "$(tools_of PLAYTRACE_ROLE=player PLAYTRACE_NOTEBOOK=/x PLAYTRACE_MEMORY_WRITE=free)" = "${P}step,${P}look,${P}help,${P}list_notes,${P}save_note,${P}replace_note,${P}withdraw_note" ] || fail "player with notes"
-[ "$(tools_of PLAYTRACE_ROLE=reflect PLAYTRACE_NOTEBOOK=/x)" = "${P}list_notes,${P}save_note,${P}replace_note,${P}withdraw_note" ] || fail "reflect role"
+[ "$(tools_of PLAYTRACE_ROLE=player PLAYTRACE_NOTEBOOK=/x PLAYTRACE_MEMORY_WRITE=free)" = "${P}step,${P}look,${P}help,${P}list_notes,${P}save_note,${P}replace_note" ] || fail "player with notes"
+[ "$(tools_of PLAYTRACE_ROLE=reflect PLAYTRACE_NOTEBOOK=/x)" = "${P}list_notes,${P}save_note,${P}replace_note" ] || fail "reflect role"
 launch PLAYTRACE_ROLE=player | grep -q -e '--max-turns 18 ' || fail "max turns"
 launch PLAYTRACE_ROLE=player | grep -q -e '--model haiku ' || fail "the player's argv carries --model <guards.model>"
 [ "$(cat "$T/claude.timeout")" = "$("$RB" mcp-timeouts "$R")" ] || fail "the tool timeout is the binary's"

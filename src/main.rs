@@ -107,7 +107,7 @@ struct NewArgs {
 }
 
 /// The notebook (docs/facts-channels-0.md 12): `--notes` only decides whether NOTES are shown and whether
-/// the `note` command is offered; writing is never prompted.
+/// the note commands are offered; writing is never prompted.
 #[derive(clap::Args, Clone)]
 struct NotesArgs {
     /// Show the notebook: `--notes=planner`, `--notes=both`, or bare `--notes` (= both). Default off.
@@ -228,6 +228,38 @@ enum WorkspaceCmd {
         #[arg(long)]
         allow_unsealed: bool,
     },
+}
+
+/// The options `save-note` and `replace-note` share.
+#[derive(clap::Args)]
+struct NoteOpts {
+    /// The run directory (default: env PLAYTRACE_RUN).
+    #[arg(long)]
+    run: Option<PathBuf>,
+    /// Who is writing: `agent` (default), `planner` or `human`.
+    #[arg(long, default_value = "agent", value_parser = ["agent", "planner", "human"])]
+    by: String,
+    #[arg(long)]
+    game: Option<PathBuf>,
+    /// Another notebook file (an arm namespace).
+    #[arg(long)]
+    notebook: Option<PathBuf>,
+    /// Write the call's outcome as one JSON object to this file; for connectors.
+    #[arg(long, hide = true)]
+    envelope: Option<PathBuf>,
+    /// Stamp the entry with this source id (a slug of at most 64 letters, digits, `-`, `_`) instead of the one
+    /// derived from `memory.write`. The source is the harness's to set, never the player's: an operator or a harness
+    /// that runs a note method passes it here, or sets env PLAYTRACE_NOTE_SOURCE (no role only; the flag wins over it).
+    /// A player role may not pass the flag, and under a player role the environment is NOT read: a player at a shell
+    /// gets the source derived from `memory.write`. The MCP connector reads the variable once at start-up and hands
+    /// it to this command on an internal option. THE LIMIT: on the shell transport a player controls its own process
+    /// environment (it can set PLAYTRACE_TRANSPORT or unset PLAYTRACE_ROLE), so the note source is protected there
+    /// against accident only; experiments use the MCP transport, where the connector pins it.
+    #[arg(long)]
+    source: Option<String>,
+    /// Internal: the connector's pinned note source (accepted only under a player role on a tool transport).
+    #[arg(long, hide = true)]
+    mcp_source: Option<String>,
 }
 
 #[derive(Subcommand)]
@@ -356,59 +388,29 @@ enum Cmd {
         #[command(flatten)]
         settings: settings::Flags,
     },
-    /// Write a plain-text note to the game's notebook (docs/facts-channels-0.md 12). The tool adds the run,
-    /// tick, build, writer, evidence and id; the text is yours.
-    Note {
-        /// The run directory (default: env PLAYTRACE_RUN, then the first word is the text).
-        run: Option<PathBuf>,
-        /// What you learned, in plain text (empty is fine with --retract).
-        #[arg(default_value = "")]
+    /// Write a plain-text note for later runs. You write only the text; playtrace records the run, the moment, the place and the last events.
+    /// Refused unless the run was started with notes on (`--preset learn-free`, or `memory.write` in its config).
+    SaveNote {
+        /// What you learned, in plain text.
         text: String,
-        /// Supersede an earlier note (its id); the latest entry wins.
-        #[arg(long)]
-        replaces: Option<String>,
-        /// With --replaces: withdraw that note.
-        #[arg(long, requires = "replaces")]
-        retract: bool,
-        /// On a closed reflect run: the tick the note is about (default: the end of the run).
-        #[arg(long)]
-        at: Option<u64>,
-        /// On a closed reflect run: cite the Nth death of the recap (not with --at).
-        #[arg(long, value_name = "N")]
-        death: Option<usize>,
-        /// Optional check against the run, `key=value` in tiles: tap_rise, full_jump_rise, full_jump_across.
-        #[arg(long)]
-        claim: Option<String>,
-        /// Who is writing: `agent` (default), `planner` or `human`.
-        #[arg(long, default_value = "agent", value_parser = ["agent", "planner", "human"])]
-        by: String,
-        #[arg(long)]
-        game: Option<PathBuf>,
-        /// Another notebook file (an arm namespace).
-        #[arg(long)]
-        notebook: Option<PathBuf>,
-        /// Write the call's outcome as one JSON object to this file; for connectors.
-        #[arg(long, hide = true)]
-        envelope: Option<PathBuf>,
-        /// Stamp the entry with this source id (a slug of at most 64 letters, digits, `-`, `_`) instead of the one
-        /// derived from `memory.write`. The source is the harness's to set, never the player's: an operator or a harness
-        /// that runs a note method passes it here, or sets env PLAYTRACE_NOTE_SOURCE (no role only; the flag wins over it).
-        /// A player role may not pass the flag, and under a player role the environment is NOT read: a player at a shell
-        /// gets the source derived from `memory.write`. The MCP connector reads the variable once at start-up and hands
-        /// it to this command on an internal option. THE LIMIT: on the shell transport a player controls its own process
-        /// environment (it can set PLAYTRACE_TRANSPORT or unset PLAYTRACE_ROLE), so the note source is protected there
-        /// against accident only; experiments use the MCP transport, where the connector pins it.
-        #[arg(long)]
-        source: Option<String>,
-        /// Internal: the connector's pinned note source (accepted only under a player role on a tool transport).
-        #[arg(long, hide = true)]
-        mcp_source: Option<String>,
+        #[command(flatten)]
+        opts: NoteOpts,
+    },
+    /// Replace an earlier note with a corrected one.
+    ReplaceNote {
+        /// The id shown with the note.
+        id: String,
+        /// What it should say, in plain text.
+        text: String,
+        #[command(flatten)]
+        opts: NoteOpts,
     },
     /// List the game's notebook (latest entry wins), with each note's status tag.
-    Notes {
-        /// Game directory.
-        game: PathBuf,
-        /// Read as this run would (its provenance filter and build; blind and strict hide told and human notes).
+    ListNotes {
+        /// Game directory (default: the run's game).
+        #[arg(long)]
+        game: Option<PathBuf>,
+        /// Read as this run would (default: env PLAYTRACE_RUN; its provenance filter and build; blind and strict hide told and human notes).
         #[arg(long)]
         run: Option<PathBuf>,
         #[arg(long)]
@@ -418,7 +420,7 @@ enum Cmd {
         all: bool,
         #[arg(long)]
         notebook: Option<PathBuf>,
-        /// Check each claim against its evidence run and warn on contradictions and unreadable lines.
+        /// Check the claims of notes made before 2026-12-30 against its evidence run and warn on contradictions and unreadable lines.
         #[arg(long)]
         check: bool,
     },
@@ -677,7 +679,7 @@ fn run(mut cli: Cli) -> Result<()> {
     };
     match &mut cli.cmd {
         Cmd::Act { notes, .. } => abs(&mut notes.notebook)?,
-        Cmd::Note { notebook, .. } | Cmd::Notes { notebook, .. } | Cmd::Fork { notebook, .. } => abs(notebook)?,
+        Cmd::SaveNote { opts: NoteOpts { notebook, .. }, .. } | Cmd::ReplaceNote { opts: NoteOpts { notebook, .. }, .. } | Cmd::ListNotes { notebook, .. } | Cmd::Fork { notebook, .. } => abs(notebook)?,
         _ => {}
     }
     match cli.cmd {
@@ -735,22 +737,9 @@ fn run(mut cli: Cli) -> Result<()> {
             println!("forked {} at tick {at}; continue with: playtrace act {} <command>", run.display(), dir.display());
             Ok(())
         }
-        Cmd::Note { run, text, replaces, retract, at, death, claim, by, game, notebook, envelope, source, mcp_source } => {
-            let (run, text) = resolve_note(run, text)?;
-            if (source.is_some() && outcome::role()) || (mcp_source.is_some() && !(outcome::role() && outcome::tool_transport())) {
-                return Err(outcome::coded("usage", player_text::NOTE_SOURCE_BY_HARNESS));
-            }
-            // under a player role the environment is never consulted (a shell player controls its own); the connector's pinned source comes on the internal option
-            let source = if outcome::role() { mcp_source } else { source.or_else(|| std::env::var("PLAYTRACE_NOTE_SOURCE").ok()) };
-            let a = notebook::NoteArgs { run: &run, text: &text, replaces: replaces.as_deref(), retract, claim: claim.as_deref(), by: &by, game: game.as_deref(), notebook: notebook.as_deref(), at, source: source.as_deref().filter(|s| !s.is_empty()), death };
-            let st = outcome::Stats::start(&run, "");
-            let res = notebook::note(&a);
-            if let Some(p) = &envelope {
-                outcome::write_envelope(p, "note", &st, res.as_ref().err().map(|e| outcome::code_of(e).unwrap_or("failed")));
-            }
-            res
-        }
-        Cmd::Notes { game, run, json, all, notebook, check } => notebook::notes(&game, run.or_else(env_run).as_deref(), json, all, notebook.as_deref(), check),
+        Cmd::SaveNote { text, opts } => write_note("save_note", None, &text, opts),
+        Cmd::ReplaceNote { id, text, opts } => write_note("replace_note", Some(&id), &text, opts),
+        Cmd::ListNotes { game, run, json, all, notebook, check } => notebook::notes(game.as_deref(), run.or_else(env_run).as_deref(), json, all, notebook.as_deref(), check),
         Cmd::Autoplay(a) => autoplay_cmd(a),
         Cmd::Recap(a) => recap::run(&a),
         Cmd::View(a) => view::run(&a),
@@ -1013,14 +1002,21 @@ fn resolve_run(run: Option<PathBuf>, mut words: Vec<String>) -> Result<(PathBuf,
     }
 }
 
-/// `note`'s run and text: with `PLAYTRACE_RUN` set and a first word that is no run dir, that word is the text.
-fn resolve_note(run: Option<PathBuf>, text: String) -> Result<(PathBuf, String)> {
-    match (run, env_run()) {
-        (Some(r), Some(e)) if !is_run_dir(&r) && text.is_empty() => Ok((e, r.to_string_lossy().into_owned())),
-        (Some(r), _) => Ok((r, text)),
-        (None, Some(e)) => Ok((e, text)),
-        (None, None) => bail!("no run: give a run directory, or set PLAYTRACE_RUN"),
+/// `save-note` and `replace-note`. `tool`: the name of the call in the envelope, the same as the tool's.
+fn write_note(tool: &str, replaces: Option<&str>, text: &str, o: NoteOpts) -> Result<()> {
+    let Some(run) = o.run.or_else(env_run) else { bail!("no run: give --run, or set PLAYTRACE_RUN") };
+    if (o.source.is_some() && outcome::role()) || (o.mcp_source.is_some() && !(outcome::role() && outcome::tool_transport())) {
+        return Err(outcome::coded("usage", player_text::NOTE_SOURCE_BY_HARNESS));
     }
+    // under a player role the environment is never consulted (a shell player controls its own); the connector's pinned source comes on the internal option
+    let source = if outcome::role() { o.mcp_source } else { o.source.or_else(|| std::env::var("PLAYTRACE_NOTE_SOURCE").ok()) };
+    let a = notebook::NoteArgs { run: &run, text, replaces, by: &o.by, game: o.game.as_deref(), notebook: o.notebook.as_deref(), source: source.as_deref().filter(|s| !s.is_empty()) };
+    let st = outcome::Stats::start(&run, "");
+    let res = notebook::note(&a);
+    if let Some(p) = &o.envelope {
+        outcome::write_envelope(p, tool, &st, res.as_ref().err().map(|e| outcome::code_of(e).unwrap_or("failed")));
+    }
+    res
 }
 
 /// `--notes planner` (a space instead of `=`) would parse as bare `--notes` plus a stray word: say so.
@@ -1063,7 +1059,7 @@ fn autoplay_cmd(a: AutoplayArgs) -> Result<()> {
     };
     autoplay::plugins(&game, &o)?; // fail before creating a run
     if a.settings.lexicon.is_some() {
-        eprintln!("note: --lexicon is recorded and applies to `act`/`note`/`recap` output; the policy's and planner's own prompts are not mapped (v0)");
+        eprintln!("note: --lexicon is recorded and applies to `act`/`save-note`/`recap` output; the policy's and planner's own prompts are not mapped (v0)");
     }
     let mut run = if is_game {
         let n = NewArgs { game: a.target, seed: a.seed, start: a.start, mode: a.mode, allow_dirty: a.allow_dirty, strict: a.strict, facts: a.facts, told_file: None, notes: a.notes, settings: a.settings };

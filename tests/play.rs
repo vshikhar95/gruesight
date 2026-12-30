@@ -583,7 +583,7 @@ fn after_the_run_the_session_goes_on_or_a_fresh_question_is_asked() {
     assert!(!sent.contains("SECRET WHY") && !sent.contains("Aside?") && content(&m[5]) == "nothing ran: the session is over" && content(&m[6]) == "What did you learn?", "{sent}");
     let mut tools: Vec<&str> = seen[0]["tools"].as_array().unwrap().iter().map(|t| t["function"]["name"].as_str().unwrap()).collect();
     tools.sort_unstable();
-    assert_eq!(tools, ["list_notes", "replace_note", "save_note", "withdraw_note"]);
+    assert_eq!(tools, ["list_notes", "replace_note", "save_note"]);
     assert!(fs::read_to_string(&nb).is_ok_and(|t| t.contains("jump before the edge")), "the note is in the notebook");
     assert_eq!((read("play/transcript.jsonl"), segs("play/config.json").len()), (play_log, 1), "the play's own record stays as it was");
     assert_eq!(segs("cycle/note/config.json").iter().map(|s| (s["fresh"] == true, s["session_id"] == *sid)).collect::<Vec<_>>(), [(true, false), (false, true)]);

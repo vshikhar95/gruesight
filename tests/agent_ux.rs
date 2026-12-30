@@ -111,10 +111,11 @@ fn adapter_failure_in_a_batch_shows_nothing_uncommitted_and_a_fixed_message() {
     assert_eq!((a.env["ran"].as_u64(), a.env["of"].as_u64(), a.env["closed"].as_bool()), (Some(0), Some(2), Some(true)), "a call that did not commit ran nothing");
 }
 
-fn note_env(run: &str, args: &[&str]) -> (Output, Value) {
+fn note_env(run: &str, cmd: &str, args: &[&str]) -> (Output, Value) {
     let f = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("note-env-{}.json", run.replace('/', "_")));
     let _ = fs::remove_file(&f);
-    let mut a = vec!["note", run, "--envelope", f.to_str().unwrap()];
+    let nb = Path::new(run).parent().unwrap().join("notebook.jsonl").to_str().unwrap().to_string();
+    let mut a = vec![cmd, "--run", run, "--notebook", nb.as_str(), "--envelope", f.to_str().unwrap()];
     a.extend(args);
     let o = pt(&a, true);
     (o, serde_json::from_str(&fs::read_to_string(&f).unwrap()).unwrap())
@@ -124,24 +125,22 @@ fn note_env(run: &str, args: &[&str]) -> (Output, Value) {
 fn note_error_codes() {
     let g = game("ux_notes", &[]);
     let run = new_run(&g, &[]);
-    for (args, code) in [
-        (vec![""], "note_empty"),
-        (vec!["--claim", "bogus=1", "x"], "bad_claim"),
-        (vec!["--claim", "tap_rise=abc", "x"], "bad_claim"),
-        (vec!["--replaces", "deadbeef", "x"], "no_such_note"),
+    for (cmd, args, code) in [
+        ("save-note", vec![""], "note_empty"),
+        ("replace-note", vec!["deadbeef", "x"], "no_such_note"),
     ] {
-        let (o, env) = note_env(&run, &args);
+        let (o, env) = note_env(&run, cmd, &args);
         let err = String::from_utf8_lossy(&o.stderr);
         let lines: Vec<&str> = err.trim_end().lines().filter(|l| !l.starts_with("note:")).collect();
         assert_eq!(lines.len(), 3, "{err}");
         assert!(lines[0].starts_with(&format!("error[{code}]: ")) && lines[1] == "nothing written" && lines[2].starts_with("fix: "), "{err}");
-        assert_eq!((env["error"]["code"].as_str(), env["tool"].as_str()), (Some(code), Some("note")));
+        assert_eq!((env["error"]["code"].as_str(), env["tool"].as_str()), (Some(code), Some(cmd.replace('-', "_").as_str())));
     }
     let long = "x".repeat(3000);
-    let (o, env) = note_env(&run, &[&long]);
+    let (o, env) = note_env(&run, "save-note", &[&long]);
     assert!(String::from_utf8_lossy(&o.stderr).contains("error[note_too_long]"), "{}", String::from_utf8_lossy(&o.stderr));
     assert_eq!(env["error"]["code"], "note_too_long");
-    let (o, env) = note_env(&run, &["pit at 12"]);
+    let (o, env) = note_env(&run, "save-note", &["pit at 12"]);
     assert!(o.status.success() && env["error"].is_null() && env["ok"] == true);
 }
 
@@ -158,11 +157,11 @@ fn no_path_reaches_the_agent() {
     push(&["act", &run, "--game", gs, "--notes", "--notebook", nbs, "--", "hold", "right", "3"]);
     push(&["act", &run, "--game", gs, "--notes", "--notebook", nbs, "--", "help"]);
     push(&["act", &run, "--game", gs, "--notes", "--notebook", nbs, "--", "jmup"]);
-    push(&["note", &run, "--game", gs, "--notebook", nbs, "pit at 12"]);
-    push(&["note", &run, "--game", gs, "--notebook", nbs, "--replaces", "deadbeef", "x"]);
-    push(&["notes", gs, "--notebook", nbs, "--run", &run]);
+    push(&["save-note", "--run", &run, "--game", gs, "--notebook", nbs, "pit at 12"]);
+    push(&["replace-note", "--run", &run, "--game", gs, "--notebook", nbs, "deadbeef", "x"]);
+    push(&["list-notes", "--game", gs, "--notebook", nbs, "--run", &run]);
     fs::write(&nb, "{not json}\n").unwrap();
-    push(&["notes", gs, "--notebook", nbs, "--run", &run]);
+    push(&["list-notes", "--game", gs, "--notebook", nbs, "--run", &run]);
     push(&["act", &run, "--game", gs, "--", "hold", "right", "100"]); // adapter crash
     push(&["act", &run, "--game", gs, "--", "look"]); // closed run
     for (i, o) in outs.iter().enumerate() {
@@ -172,7 +171,7 @@ fn no_path_reaches_the_agent() {
         assert!(!so.contains(MARK) && !se.contains(MARK), "output {i} holds a path:\n{so}\n{se}");
     }
     let help = String::from_utf8_lossy(&outs[1].stdout);
-    assert!(help.contains("`playtrace note \"<what you learned>\"`") && !help.contains("<run-dir>"), "{help}");
+    assert!(help.contains("`playtrace list-notes`") && !help.contains("<run-dir>"), "{help}");
     let notes = String::from_utf8_lossy(&outs[5].stdout);
     assert!(notes.starts_with("1 of 1 notes\n"), "{notes}");
     assert!(String::from_utf8_lossy(&outs[4].stderr).contains("no such note in the notebook\n"), "{}", String::from_utf8_lossy(&outs[4].stderr));
@@ -199,13 +198,13 @@ fn help_is_role_aware_and_filters_told_hints_on_blind_runs() {
     assert!(help(&assisted, true, &[]).contains("hint: told: the hero jumps 15 units high"));
     // notes help
     let plain = help(&blind, false, &["--notes", "--notebook", nbs]);
-    assert!(plain.contains("playtrace note <run-dir> "), "{plain}");
-    let bash = help(&blind, true, &["--notes", "--notebook", nbs]);
-    assert!(bash.contains("To keep a fact for later runs: `playtrace note \"<what you learned>\"`") && !bash.contains("<run-dir>"), "{bash}");
+    assert!(plain.contains("`playtrace list-notes --run <run-dir>`"), "{plain}");
+    let bash = help(&new_run(&g, &["--preset", "learn-free"]), true, &[]);
+    assert!(bash.contains("To keep a fact for later runs: `playtrace save-note \"<what you learned>\"`") && !bash.contains("<run-dir>"), "{bash}");
     let mut c = Command::new(BIN);
     c.args(["act", &blind, "--notes", "--notebook", nbs, "--", "help"]).env("PLAYTRACE_ROLE", "player").env("PLAYTRACE_TRANSPORT", "mcp");
     let mcp = String::from_utf8(c.output().unwrap().stdout).unwrap();
-    assert!(mcp.contains("use the `save_note` tool") && mcp.contains("the `list_notes` tool lists them") && !mcp.contains("playtrace note"), "{mcp}");
+    assert!(mcp.contains("use the `save_note` tool") && mcp.contains("`list_notes` lists them") && !mcp.contains("playtrace save-note"), "{mcp}");
     c.env("PLAYTRACE_MEMORY_WRITE", "off");
     let ro = String::from_utf8(c.output().unwrap().stdout).unwrap();
     assert!(!ro.contains("use the `save_note` tool") && ro.contains("The `list_notes` tool lists"), "{ro}");
