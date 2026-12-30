@@ -19,6 +19,8 @@ The text shows what the page shows. A monster's next attack includes its damage 
 
 `playtrace/render.sh` shows a run's moments in the game's own web page: it replays the run, loads the state into the page in a headless browser and takes a 1280x900 picture. It needs Node 22.12 or later and Google Chrome (or `PLAYTRACE_CHROMIUM`). On first use it builds the page from a copy of the game into the playtrace cache, which downloads the game's npm packages and `playwright-core`. Upstream has no npm lock file, so those packages are the newest ones its `package.json` allows. In that copy only, `playtrace/patch.mjs` changes one line, so the victory screen shows the reward cards the run was offered, and drops the pages other than the game. The build may send Astro's usual telemetry.
 
+The game's background pictures include film art (one carries a Studio Ghibli watermark), which the code's licence does not cover: keep screenshots out of this repository and anything public.
+
 A card chosen but not yet played on an enemy does not show in the picture. A tall map is shown from the top.
 
 Events: `floor`, `combat_won`, `death`, `won`.
@@ -38,4 +40,4 @@ Killing the boss with a card shows no victory screen: the page shows it after on
 
 ## Checked (2026-12-30, Linux x86-64)
 
-`lint`, `lint --stress` and `lint --probes` pass. 12 whole games with random choices (2 won, 10 died) replayed in a second process with the same events and final hash. Not yet checked on macOS.
+`lint`, `lint --stress` and `lint --probes` pass. 12 whole games with random choices (2 won, 10 died) replayed in a second process with the same events and final hash. On macOS (node 26.12.1), build, fetch, `lint` with the move checks recorded on Linux, a short run, replay and three pictures pass. Node 26 warns that `module.register`, which the adapter uses, is deprecated.
