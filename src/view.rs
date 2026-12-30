@@ -117,7 +117,7 @@ fn check_out(out: &Path, target: &Path) -> Result<()> {
     if out.starts_with(target) {
         bail!("--out must not be inside the target");
     }
-    if out.ancestors().any(|d| d.join(".git").exists()) {
+    if out.ancestors().any(crate::store::export::has_git_marker) {
         bail!("--out must not be inside a git work tree");
     }
     Ok(())
@@ -863,6 +863,9 @@ mod tests {
             "this repo is a git tree"
         );
         assert!(check_out(&std::env::temp_dir().join("pt-view-ok"), t).is_ok());
+        let sandbox = tempfile::tempdir().unwrap();
+        std::fs::create_dir(sandbox.path().join(".git")).unwrap();
+        assert!(check_out(&sandbox.path().join("out"), t).is_ok());
     }
 
     /// A scratch study `<tmp>/runs/studies/<tag>`: reader rows whose `nb_src` is an absolute path elsewhere, notebooks of `(arm, notes)`.

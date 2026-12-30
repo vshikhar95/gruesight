@@ -126,13 +126,24 @@ pub fn export_run(c: &Connection, run: &str, out: &Path) -> Result<String> {
     Ok(export.run_sha256)
 }
 
-/// The nearest ancestor of `dir` (itself included) holding a `.git` entry, file or directory.
+/// Whether `dir` holds a `.git` entry that may mark a repository or a linked work tree. Only a real directory that is listed and found
+/// empty does not (some cloud sandboxes mount one at `/tmp`); a marker that cannot be inspected counts.
+pub(crate) fn has_git_marker(dir: &Path) -> bool {
+    use std::io::ErrorKind::{NotADirectory, NotFound};
+    let git = dir.join(".git");
+    match git.symlink_metadata() {
+        Ok(m) => !(m.is_dir() && std::fs::read_dir(&git).is_ok_and(|mut d| d.next().is_none())),
+        Err(e) => !matches!(e.kind(), NotFound | NotADirectory),
+    }
+}
+
+/// The nearest ancestor of `dir` (itself included) holding a `.git` marker ([`has_git_marker`]).
 /// `dir` need not exist. No `git` subprocess.
 fn git_work_tree_of(dir: &Path) -> Result<Option<std::path::PathBuf>> {
     let real = super::realpath(&std::env::current_dir()?.join(dir))?;
     Ok(real
         .ancestors()
-        .find(|a| a.join(".git").symlink_metadata().is_ok())
+        .find(|a| has_git_marker(a))
         .map(Path::to_path_buf))
 }
 
@@ -616,6 +627,7 @@ mod tests {
         std::fs::create_dir_all(repo.join("sub")).unwrap();
         // A .git directory.
         std::fs::create_dir(repo.join(".git")).unwrap();
+        std::fs::write(repo.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
         for target in [repo.join("sub/out"), repo.clone(), repo.join("sub")] {
             let e = export_run(&c, &run, &target).unwrap_err().to_string();
             assert!(e.contains("git work tree"), "{e}");
@@ -633,6 +645,9 @@ mod tests {
                 .to_string()
                 .contains("git work tree")
         );
+        // An empty .git directory above the target is not a repository.
+        std::fs::create_dir_all(d.path().join("sandbox/.git")).unwrap();
+        export_run(&c, &run, &d.path().join("sandbox/out")).unwrap();
         // Outside any work tree it works once, and never overwrites.
         let out = d.path().join("plain/out");
         export_run(&c, &run, &out).unwrap();

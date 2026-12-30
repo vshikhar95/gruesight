@@ -139,8 +139,9 @@ pyc "$T" "$ED" "$GAME" <<'EOF' || fail "child launch checks"
 import json, os, sys
 T, ed, game = sys.argv[1:]
 env = dict(l.split("=", 1) for l in open(T + "/launch.1.env").read().splitlines())
-ok = {"HOME", "PATH", "USER", "LOGNAME", "TERM", "PWD", "SHLVL", "_", "__CF_USER_TEXT_ENCODING"}
+ok = {"HOME", "PATH", "USER", "LOGNAME", "TERM", "PWD", "SHLVL", "_", "__CF_USER_TEXT_ENCODING", "TMPDIR"}
 assert not [k for k in env if k not in ok and not k.startswith("PLAYTRACE_")], sorted(env)
+assert env.get("TMPDIR") == (os.environ.get("TMPDIR") or None), "the caller's TMPDIR, and only when it has one"
 assert env["PLAYTRACE_MODEL"] == "haiku", "the player's model is pinned from the manifest's guards.model, set by the relay"
 assert env["PLAYTRACE_BIN"] == ed + "/bin/playtrace" and env["PLAYTRACE_ROLE"] == "player" and env["PLAYTRACE_GAME"] == game and env["PLAYTRACE_WORKSPACE"] == os.environ["PLAYTRACE_WORKSPACE"]
 assert os.path.basename(env["PLAYTRACE_RUN"]).endswith("-st1-ref-001") and env["PLAYTRACE_NOTEBOOK"] == ed + "/notebooks/ref-c1.jsonl" and env["PLAYTRACE_MEMORY_WRITE"] == "free"
@@ -647,9 +648,10 @@ LOCALP=$'[player]\nconnector = "tool-loop"\nprovider = "local"\nmodel = "llama3.
 CODEXP=$'[player]\nconnector = "codex-cli"\nmodel = "gpt-5"\nwall_secs = 90\n'
 # a fake env first on PATH logs every argv it is given (the relay's `env -i ... launcher` included) before running the real one
 mkdir -p "$T/fakebin"; printf '#!/bin/sh\necho "$0 $*" >> "%s/env.argv"\nexec /usr/bin/env "$@"\n' "$T" > "$T/fakebin/env"; chmod +x "$T/fakebin/env"
-ctl MODEL=qwen/qwen3-coder; mkone tl; withplayer "$LOOPOR"; PATH="$T/fakebin:$PATH" OPENROUTER_API_KEY=not-a-real-key-for-test relay; RC=$?; snap
+ctl MODEL=qwen/qwen3-coder; mkone tl; withplayer "$LOOPOR"; mkdir -p "$T/own tmp"; TMPDIR="$T/own tmp" PATH="$T/fakebin:$PATH" OPENROUTER_API_KEY=not-a-real-key-for-test relay; RC=$?; snap
 [ -s "$T/env.argv" ] && [ -s "$T/child.argv" ] && ! grep -q not-a-real-key-for-test "$T/env.argv" "$T/child.argv" || fail "the key is in an argv (or the argv logs are empty)"
 [ "$RC" = 0 ] && [ "$(rf 0 status)" = ok ] || fail "tool-loop openrouter: rc=$RC $(rf 0)"
+[ "$(senv 1 TMPDIR)" = "$T/own tmp" ] || fail "the caller's TMPDIR does not reach the launcher: $(senv 1 TMPDIR)"
 pyc "$T/rows.jsonl" "$T/launch.1.env" <<'EOF' || fail "tool-loop row checks"
 import json, sys
 r = json.loads(open(sys.argv[1]).readline())

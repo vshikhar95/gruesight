@@ -1201,10 +1201,6 @@ fn lossy_proxy(real: PathBuf, listen: PathBuf) -> std::sync::Arc<std::sync::atom
 fn lost_reply_applies_once() {
     let (g, run) = new_run("mcp_lost_reply");
     // The daemon's socket is moved aside (a bound socket stays reachable under its new name) and the proxy listens where the connector looks.
-    let aside = tempfile::Builder::new()
-        .prefix("pt")
-        .tempdir_in("/tmp")
-        .unwrap();
     let o = Std::new(BIN)
         .args(["daemon", "start", &run])
         .output()
@@ -1222,7 +1218,8 @@ fn lost_reply_applies_once() {
         .output()
         .unwrap();
     let listen = PathBuf::from(String::from_utf8(o.stdout).unwrap().trim());
-    let real = aside.path().join("d.sock");
+    // Beside the original, so the rename never crosses a mount, and short enough for a socket path.
+    let real = listen.with_file_name(format!("pt{}", std::process::id()));
     fs::rename(&listen, &real).unwrap();
     let step_requests = lossy_proxy(real, listen);
     let mut s = Raw::start(&run, &g, &[]);

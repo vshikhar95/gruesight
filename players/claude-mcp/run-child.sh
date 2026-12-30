@@ -23,13 +23,20 @@ if [ "${RUN_MODE:-}" != writer ]; then
   fi
 fi
 # The model is launched from a temp COPY of this folder, outside any repo, so no CLAUDE.md of the operator's repo or its parent folders can reach it (design doc 12).
-# The base is ${TMPDIR:-/tmp} (the relay's env -i has no TMPDIR); it and all its parents must hold no CLAUDE.md and no .git, or the launch is refused.
+# The base is ${TMPDIR:-/tmp} (the relay's env -i has no TMPDIR); it and all its parents must hold no CLAUDE.md and no .git (an empty .git directory, as some cloud sandboxes mount, does not count), or the launch is refused.
 # A player and its later `--resume` must run from the SAME path (Claude stores a session per working directory), so the player's folder is named from a hash of
 # PLAYTRACE_RUN, which both calls carry; it is removed and copied fresh (dotfiles included) on every launch. A writer call never resumes: a fresh mktemp folder, left behind (small).
 BASE=$(cd "${TMPDIR:-/tmp}" && pwd -P) || exit 2
+# Only a real .git directory that is listed and found empty is not a repository; one that cannot be listed counts.
+git_marker() {
+  [ -e "$1/.git" ] || [ -L "$1/.git" ] || return 1
+  [ -d "$1/.git" ] && [ ! -L "$1/.git" ] || return 0
+  local inside; inside=$(ls -A "$1/.git" 2> /dev/null) && [ -z "$inside" ] && return 1
+  return 0
+}
 d=$BASE
 while :; do
-  if [ -e "$d/CLAUDE.md" ] || [ -e "$d/CLAUDE.local.md" ] || [ -e "$d/.claude/CLAUDE.md" ] || [ -e "$d/.git" ]; then
+  if [ -e "$d/CLAUDE.md" ] || [ -e "$d/CLAUDE.local.md" ] || [ -e "$d/.claude/CLAUDE.md" ] || git_marker "$d"; then
     echo "run-child.sh: $d holds a CLAUDE.md or is inside a git work tree: set TMPDIR to a folder outside any repo" >&2; exit 2
   fi
   [ "$d" = / ] && break; d=${d%/*}; d=${d:-/}   # parameter expansion, not dirname: the loop must end even with no usable PATH
