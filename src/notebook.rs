@@ -1,4 +1,4 @@
-//! The per-game notebook (docs/facts-channels-0.md 12): short plain-text facts a player keeps for later
+//! The per-game notebook: short plain-text facts a player keeps for later
 //! runs. The model writes plain text only; the tool adds the run, tick, build, writer, evidence and id.
 //! Entries are hypotheses: they never override observations.
 //!

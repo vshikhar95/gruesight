@@ -108,7 +108,7 @@ struct NewArgs {
     settings: settings::Flags,
 }
 
-/// The notebook (docs/facts-channels-0.md 12): `--notes` only decides whether NOTES are shown and whether
+/// The notebook: `--notes` only decides whether NOTES are shown and whether
 /// the note commands are offered; writing is never prompted.
 #[derive(clap::Args, Clone)]
 struct NotesArgs {

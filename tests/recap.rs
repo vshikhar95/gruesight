@@ -1,4 +1,4 @@
-//! Spec 0 step 7b (docs/run-settings-and-memory-0.md 4.3, 4.5): `recap` leaks nothing the run's view hides and
+//! `recap` leaks nothing the run's view hides and
 //! its regenerated observations match what `act` showed.
 
 use serde_json::Value;

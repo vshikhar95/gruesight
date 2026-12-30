@@ -59,7 +59,7 @@ pub struct Extra {
     pub auto_advance: Option<String>,
     /// `--told-file` contents: replaces the adapter's `told:` hints in the header.
     pub told_file: Option<Vec<u8>>,
-    /// The run-settings header fields (docs/run-settings-and-memory-0.md 1.2); default = none (a v1 run).
+    /// The run-settings header fields; default = none (a v1 run).
     pub fields: crate::settings::NewFields,
     /// The loaded lexicon of a new run: checked against the adapter's buttons and event kinds once `hello` is known.
     pub lexicon: Option<crate::lexicon::Lexicon>,

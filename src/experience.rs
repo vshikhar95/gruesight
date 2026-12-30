@@ -1,4 +1,4 @@
-//! EXPERIENCE lines (docs/facts-channels-0.md 11.3): what the player's own trace shows about the
+//! EXPERIENCE lines: what the player's own trace shows about the
 //! physics. The core joins the experimental flight events (`takeoff`, `apex`, `land`) with
 //! `inputs.jsonl` and the autoplay decisions and renders short integer-math lines, `experience-text/0`.
 //!
@@ -340,7 +340,7 @@ fn collect(src: &Source, obs_tick: u64, held: &Held) -> Collected {
 }
 
 /// The value a claim key is checked against, in tenths of a tile, from the experience window of `src`
-/// at `obs_tick` (docs/facts-channels-0.md 12.1). `None` when no flight qualifies.
+/// at `obs_tick`. `None` when no flight qualifies.
 ///
 /// `full_*` use the best jump in the window: the largest rise (or distance across) of any jump that reached an apex.
 /// (Until 2026-11-28 only flights held until their own apex counted. On Mari0 a 20-frame hold that rose 4.3 tiles peaks after

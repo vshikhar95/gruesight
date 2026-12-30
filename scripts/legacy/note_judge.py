@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Note-kind judge for the SDLPoP memory study (docs/run-settings-and-memory-0.md 6.4). Stdlib only, no network, no keys.
+"""Note-kind judge for the SDLPoP memory study. Stdlib only, no network, no keys.
 The script never calls a model: it writes a batch file (one fixed-text prompt per note, temperature 0 requested), the harness runs it, and the
 script reads the results file back.
 

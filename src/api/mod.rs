@@ -1,4 +1,4 @@
-//! The backend (docs/playtrace-ui/backend.md): one function per resource, shared by `view`, the later
+//! The viewer backend: one function per resource, shared by `view`, the later
 //! `serve`, the operator MCP role and the `api` debug CLI. Functions take `&Ctx` and a typed request, return a
 //! typed response or an `ApiError`, and never print; the callers render.
 mod envelope;

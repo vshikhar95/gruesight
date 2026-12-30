@@ -1,4 +1,4 @@
-//! Spec 0 step 8 (docs/run-settings-and-memory-0.md 3): the lexicon is applied at every formatting point, the
+//! The lexicon is applied at every formatting point, the
 //! player reads no path under a role or a lexicon, notes are tied to their lexicon, and `leak-check` counts what
 //! got through. Against the mock adapter, whose story start has a "Guard" (events, say lines, perception, layout).
 

@@ -1,6 +1,6 @@
 """The Python opener for the workspace database (the counterpart of `store::open` in src/store/mod.rs; stdlib only).
 Python never creates the database: `connect` opens an existing `playtrace.db` and refuses anything it does not know.
-Every opener sets the same per-connection settings, and every write goes through `with_write` (docs/base-layer-design.md D5, D6, C4)."""
+Every opener sets the same per-connection settings, and every write goes through `with_write`."""
 import contextlib, ctypes, os, sqlite3, sys
 from pathlib import Path
 

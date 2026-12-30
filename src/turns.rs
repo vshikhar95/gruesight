@@ -1,5 +1,5 @@
-//! `playtrace turns ingest|import RUN`: read what a run's players left on disk and store it as model turns
-//! (docs/player-data-design.md sections 3, 4 and 8). One reader per format, all of a run's formats together, one write:
+//! `playtrace turns ingest|import RUN`: read what a run's players left on disk and store it as model turns.
+//! One reader per format, all of a run's formats together, one write:
 //!
 //! | file in the run directory | player | step link |
 //! |---|---|---|

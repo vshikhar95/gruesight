@@ -32,7 +32,7 @@ python3 experiments/controller-practice/practice.py \
 
 ## The base layer
 
-The base layer is what lets AI players play a game and lets you compare them in a pre-registered experiment. It has four parts: a **run store** (a SQLite database that is the record of every run, owned by a per-run daemon), the **MCP player tools** (`step`, `look`, `help`), an **experiment layer** (manifest, ledger, freeze, seal, gates) and a **relay** script that plays a whole experiment. To run one, read `docs/experiment-howto.md`. What was built, what was decided and what is not done yet is `docs/base-layer-design.md` section 12. The numbered decisions, each with its reason, are `docs/base-layer-rulings.md`.
+The base layer is what lets AI players play a game and lets you compare them in a pre-registered experiment. It has four parts: a **run store** (a SQLite database that is the record of every run, owned by a per-run daemon), the **MCP player tools** (`step`, `look`, `help`), an **experiment layer** (manifest, ledger, freeze, seal, gates) and a **relay** script that plays a whole experiment. To run one, read `docs/experiment-howto.md`; for how the parts fit together in code, see `docs/architecture.md`.
 
 ## Hook up a game
 
@@ -327,15 +327,16 @@ A fixed-cadence decision loop in game time. Every `--interval` a **policy** plug
 
 ## Fact channels
 
-`docs/facts-channels-0.md` is the contract (experimental). What reaches the player:
+Experimental contract for what facts reach the player (wire details in `PROTOCOL.md`):
 
+- **Interface vs. told:** "Would this still be true if the game's physics were retuned?" Yes = **interface** (what a button does, units, tick rate — never gated). No = **told** (speeds, jump heights, tactics — tagged with `told: ` and gated by `--facts told`).
 - **Genre primer.** One fixed sentence for the `platformer/0` profile, shown at `new`/`session` as `primer [profile]: ...` and in the autoplay policy input (`primer: {src: "profile", text}`), in every mode, strict included. A game has the profile when `playtrace.toml` says `profile = "platformer/0"`, or, without that key, when its adapter declares the `takeoff` and `land` kinds (`profile = "none"` turns it off). Recorded in `header.profile`.
 - **Told.** Adapter text tagged with the exact prefix `told: ` (hints, and a perception line's `rule`) shows only with `--facts told`. Default: on in assisted without `--strict`, off in blind and strict. `--facts told|experience|none` (a comma list) on `new`, `session`, `act` and `autoplay` overrides: `told` shows it, `experience` alone hides it, `none` hides it and turns EXPERIENCE off. Recorded in `header.facts` (a new run) and each autoplay segment's `facts`; a run without it shows what it always did. `lint` warns (never fails) on near-miss prefixes (`Told:`, ` told:`, `tolld:`) and on untagged hints with a digit next to a unit or physics word.
 - **Experience.** For adapters that emit the experimental flight events (`takeoff`, `apex`, `land`; integer tenths of a tile), the core joins them with `inputs.jsonl` and, for autoplay, the decisions, and appends `EXPERIENCE jumps/falls/run` lines to the observation (`act`, `look`, the autoplay policy and planner input), as derived lines tagged `experience-text/0`, the same text live and in `export-imitation`. A hold is shown in frames, plus the decisions inside it for autoplay (`held 13 frames (1 yes at 0.25 s)`); integer math only; up to 3 flights per hold bucket of 4 frames and the best so far, at most 4 buckets; `EXPERIENCE jumps: none yet` before the first flight. Flights closed by neither `land` nor a following `takeoff` (still in the air) are not shown. The lines are a pure function of the run's files at the observation tick, so forks and resumes agree. The flight events are not printed as `event` lines, and are left out of the stuck trigger, checks, the gameplay and timeline projections, deltas and the export `outcome`. `replay --against-head` reports flight events that the recorded header does not declare as `added (not a regression)`.
 
 ## Notebook
 
-An optional extra: a player can keep notes that outlast the run (`docs/facts-channels-0.md` 12). Notes are off unless the run is started with them (`--preset learn-free`, or `memory.write` in its config); a run without memory settings takes a note only into a notebook named with `--notebook`. The player's tools have the same names: `save_note`, `replace_note`, `list_notes`. The model writes plain text; the tool adds the run, tick, build, writer (mode, strict, facts), `by`, a content id and the last few events as evidence.
+An optional extra: a player can keep notes that outlast the run. Notes are off unless the run is started with them (`--preset learn-free`, or `memory.write` in its config); a run without memory settings takes a note only into a notebook named with `--notebook`. The player's tools have the same names: `save_note`, `replace_note`, `list_notes`. The model writes plain text; the tool adds the run, tick, build, writer (mode, strict, facts), `by`, a content id and the last few events as evidence.
 
 ```bash
 playtrace save-note --run <run> "a full jump rises 3 tiles; hold at least 38 frames"

@@ -1,4 +1,4 @@
-//! Fact channels (docs/facts-channels-0.md 11): which facts reach the player. This module holds the
+//! Fact channels: which facts reach the player. This module holds the
 //! `told` filter, `--facts`, the genre primer and the lint helpers for `told:` tags. The EXPERIENCE
 //! lines are `experience.rs`; the notebook is `notebook.rs`.
 
@@ -58,7 +58,7 @@ impl Facts {
                 "told" => told = true,
                 "experience" => {}
                 "none" => none = true,
-                "oracle" => bail!("--facts oracle is not built yet (facts-channels-0.md 11.4)"),
+                "oracle" => bail!("--facts oracle is not built yet"),
                 _ => bail!("unknown fact channel {t:?}; use told, experience or none"),
             }
         }
@@ -98,7 +98,7 @@ pub enum Hints {
     All,
 }
 
-/// What a (mode, strict, facts) triple lets through (docs/run-settings-and-memory-0.md 1.6).
+/// What a (mode, strict, facts) triple lets through.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Channels {
     pub hints: Hints,

@@ -599,7 +599,7 @@ pub struct Header {
     /// Set on a run made by `playtrace fork`: the run and tick it was cut from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<ParentRef>,
-    /// The fact channels shown to the agent (`told`, `experience`; facts-channels-0.md 11). Absent on
+    /// The fact channels shown to the agent (`told`, `experience`). Absent on
     /// runs recorded before channels existed: those show everything and no EXPERIENCE lines.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub facts: Option<Vec<String>>,
@@ -613,7 +613,7 @@ pub struct Header {
     /// a deliberately wrong hint). Absent = the adapter's own hints.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub told_override: Option<ToldOverride>,
-    // Run settings (docs/run-settings-and-memory-0.md 1.2). Experimental; all absent on runs recorded without
+    // Run settings. Experimental; all absent on runs recorded without
     // a new flag, preset or config. `settings` above is the adapter's reset settings, so these are flat.
     /// Which flights EXPERIENCE shows: the whole run, or only this fork's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -633,7 +633,7 @@ pub struct Header {
     /// Settings where a flag differed from the config file.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub overrides: Vec<SettingOverride>,
-    /// The disguise (docs/run-settings-and-memory-0.md 3): the lexicon copied into the run as `private/lexicon.toml`.
+    /// The disguise: the lexicon copied into the run as `private/lexicon.toml`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lexicon: Option<LexiconRef>,
 }

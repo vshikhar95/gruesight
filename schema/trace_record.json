@@ -311,7 +311,7 @@
           ]
         },
         "facts": {
-          "description": "The fact channels shown to the agent (`told`, `experience`; facts-channels-0.md 11). Absent on\nruns recorded before channels existed: those show everything and no EXPERIENCE lines.",
+          "description": "The fact channels shown to the agent (`told`, `experience`). Absent on\nruns recorded before channels existed: those show everything and no EXPERIENCE lines.",
           "type": [
             "array",
             "null"
@@ -347,7 +347,7 @@
           }
         },
         "lexicon": {
-          "description": "The disguise (docs/run-settings-and-memory-0.md 3): the lexicon copied into the run as `private/lexicon.toml`.",
+          "description": "The disguise: the lexicon copied into the run as `private/lexicon.toml`.",
           "anyOf": [
             {
               "$ref": "#/$defs/LexiconRef"

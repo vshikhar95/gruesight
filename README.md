@@ -55,7 +55,7 @@ That was one model, one kind of short task, and a game that suits text. Our text
 ## Good to know
 
 - **It is early.** This is version 0.1. Five games have adapters: SDLPoP, Mari0, Journey to the Center of Hawkthorne, Cave Story and Brogue ([list](adapters/README.md)). The games themselves are not in this repository.
-- **The text isn't perfect.** Three of the five adapters still tell the player a few things that aren't on the screen, such as the distance to Mari0's flagpole. [The list is here](adapters/README.md#facts-that-are-not-on-screen).
+- **The text isn't perfect.** Three of the five adapters still tell the player a few things in text (and four in JSON) that aren't on the screen, such as the distance to Mari0's flagpole. [The list is here](adapters/README.md#facts-that-are-not-on-screen).
 - **The code is written by AI agents**, directed by one person who does not read every line. [CONTRIBUTING.md](CONTRIBUTING.md) says what that means for you.
 
 ## Read more
@@ -67,6 +67,8 @@ That was one model, one kind of short task, and a game that suits text. Our text
 | Connect your own game | [Write an adapter](#connect-your-own-game), below |
 | Plan an experiment | [docs/experiment-howto.md](docs/experiment-howto.md) |
 | Look up a command | [docs/reference.md](docs/reference.md) |
+| Review a game from recorded playtests | [judges/README.md](judges/README.md) |
+| Understand the codebase architecture | [docs/architecture.md](docs/architecture.md) |
 | Work on playtrace itself | [docs/development.md](docs/development.md) |
 
 ## Connect your own game

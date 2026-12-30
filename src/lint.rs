@@ -25,7 +25,7 @@ struct Check {
 #[derive(Default)]
 struct Lint {
     checks: Vec<Check>,
-    /// Advice that never fails the lint (docs/facts-channels-0.md 11.1: told tags; notebook health).
+    /// Advice that never fails the lint (told tags; notebook health).
     warnings: Vec<String>,
 }
 

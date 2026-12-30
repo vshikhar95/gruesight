@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Study manifest loader and plan generator for `relay.sh --experiment` (docs/run-settings-and-memory-0.md 1.8; stdlib only, python >= 3.11).
+"""Study manifest loader and plan generator for `relay.sh --experiment` (stdlib only, python >= 3.11).
 usage: experiment.py env MANIFEST    print shell assignments (eval'd by relay.sh); writes nothing
        experiment.py start MANIFEST  insert the experiment's row in the workspace database (again with the same manifest: no change)
        experiment.py plan MANIFEST   print the plan, one canonical JSON row per line (writes nothing; no plan.jsonl exists anywhere)

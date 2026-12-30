@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Code the recognition probe answers (docs/run-settings-and-memory-0.md 5): each run's cycle/recognition.txt, blind to arm, as
+"""Code the recognition probe answers: each run's cycle/recognition.txt, blind to arm, as
   true     names the true game (Prince of Persia, PoP, Jaffar, SDLPoP)
   similar  names a similar game (Flashback, Another World, Karateka, Oddworld, other platformers by name)
   none     names no game (empty, "nothing", "no idea", or only a genre word)

@@ -1,4 +1,4 @@
-//! Fact channels (docs/facts-channels-0.md 11): the told filter, the genre primer, EXPERIENCE lines,
+//! Fact channels: the told filter, the genre primer, EXPERIENCE lines,
 //! the data predicate of `wait-until`/`tap --until` and `autoplay --auto-advance`, against the mock adapter.
 
 use serde_json::Value;

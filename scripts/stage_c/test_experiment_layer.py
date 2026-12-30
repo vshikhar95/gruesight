@@ -4,7 +4,7 @@ import sqlite3
 def test_python_sqlite_is_new_enough():
     assert sqlite3.sqlite_version_info >= (3, 51, 3), (
         f"SQLite {sqlite3.sqlite_version} is too old (need >= 3.51.3): "
-        "run pytest through the uv venv (`make test-python`, see README), not /usr/bin/python3"
+        "run pytest through the uv venv (`make test-python`, see docs/development.md), not /usr/bin/python3"
     )
 
 
