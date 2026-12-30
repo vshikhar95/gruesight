@@ -41,6 +41,12 @@ def test_export_refuses_git_work_tree(started, tmp_path):
     assert not (exp.dir / "records.jsonl").exists()
 
 
+def test_export_allows_an_empty_git_directory_above(started, tmp_path):
+    exp, _ = sealed(started)
+    (tmp_path / ".git").mkdir()
+    exp_export.write_records(exp)
+
+
 def test_export_after_unseal_and_reseal_writes_new_sha(started):
     exp, sha1 = sealed(started)
     exp_ledger.unseal(exp, "why")

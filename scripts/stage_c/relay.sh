@@ -295,7 +295,7 @@ session() {
   [ "$WINDOW" = fork ] && cenv+=(PLAYTRACE_EXPERIENCE_SINCE_FORK=1)
   # the player's key (only an openrouter row has one): its NAME goes in the env, its VALUE on fd 7 from a builtin, so it is never in an argv, a file or a log
   local kv=""; [ -z "$P_KEYENV" ] || { cenv+=(PLAYTRACE_KEY_ENV="$P_KEYENV" PLAYTRACE_KEY_FD=7); kv=${!P_KEYENV:-}; }
-  env -i HOME="$HOME" PATH="$PATH" USER="${USER:-}" LOGNAME="${LOGNAME:-${USER:-}}" TERM="${TERM:-xterm}" PLAYTRACE_ADAPTER_STDERR="$SCR/adapter-stderr.log" PLAYTRACE_MODEL="$PLAYER_MODEL" \
+  env -i HOME="$HOME" PATH="$PATH" USER="${USER:-}" LOGNAME="${LOGNAME:-${USER:-}}" TERM="${TERM:-xterm}" ${TMPDIR:+"TMPDIR=$TMPDIR"} PLAYTRACE_ADAPTER_STDERR="$SCR/adapter-stderr.log" PLAYTRACE_MODEL="$PLAYER_MODEL" \
     PLAYTRACE_PROVIDER="$P_PROVIDER" PLAYTRACE_BASE_URL="$P_BASEURL" PLAYTRACE_MAX_COST_USD="$CEIL" PLAYTRACE_ALLOW_PAID="$P_ALLOWPAID" PLAYTRACE_WALL_SECS="$P_WALL" \
     PLAYTRACE_WORKSPACE="$PLAYTRACE_WORKSPACE" PLAYTRACE_BIN="$BIN" PLAYTRACE_ROLE=player PLAYTRACE_RUN="$RUN" PLAYTRACE_GAME="$GAME" \
     ${cenv[@]+"${cenv[@]}"} ${ev[@]+"${ev[@]}"} "$LAUNCH" "$tcap" "$P" --output-format json \

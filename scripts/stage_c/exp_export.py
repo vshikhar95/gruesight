@@ -1,15 +1,30 @@
 """The canonical export of a sealed experiment: <exp.dir>/records.jsonl (design D5, D14, C7)."""
-import json, os
+import json, os, stat
 
 import exp_ledger
 from exp_db import ExperimentError
 
 
+def _git_marker(d):
+    """Whether directory `d` holds a `.git` entry that may mark a repository or a linked work tree. Only a real directory that is listed and
+    found empty does not (some cloud sandboxes mount one at /tmp); a marker that cannot be inspected counts."""
+    git = os.path.join(d, ".git")
+    try:
+        if not stat.S_ISDIR(os.lstat(git).st_mode):
+            return True
+        with os.scandir(git) as entries:
+            return next(entries, None) is not None
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:
+        return True
+
+
 def _git_root(directory):
-    """The nearest ancestor of realpath(directory) holding a `.git` entry (directory or file), or None. No git subprocess."""
+    """The nearest ancestor of realpath(directory) holding a `.git` marker (_git_marker), or None. No git subprocess."""
     d = os.path.realpath(directory)
     while True:
-        if os.path.lexists(os.path.join(d, ".git")):
+        if _git_marker(d):
             return d
         parent = os.path.dirname(d)
         if parent == d:

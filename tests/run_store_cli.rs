@@ -150,6 +150,7 @@ fn run_counts_and_export_refuse_what_they_must() {
 
     let repo = tempfile::tempdir().unwrap();
     std::fs::create_dir(repo.path().join(".git")).unwrap();
+    std::fs::write(repo.path().join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
     let out = cli(
         ws.path(),
         &["export", CLOSED, repo.path().join("out").to_str().unwrap()],

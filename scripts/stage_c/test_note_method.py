@@ -290,6 +290,34 @@ def test_run_child_keeps_what_it_told_the_player_in_the_run(tmp_path):
     assert "m-1" in (one / "flags.txt").read_text().split() and (two / "flags.txt").read_text().split()[-2:] == ["--resume", "sid"]
 
 
+def test_run_child_tells_an_empty_git_directory_from_a_work_tree(tmp_path):
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin/claude").write_text("#!/bin/sh\n")
+    (tmp_path / "bin/claude").chmod(0o755)
+    script = Path(__file__).resolve().parents[2] / "players" / "claude-mcp" / "run-child.sh"
+    sandbox = tmp_path / "sandbox"   # as a cloud sandbox has it: an empty .git above the caller's TMPDIR
+    (sandbox / ".git").mkdir(parents=True)
+
+    def launch(name):
+        (sandbox / name / "tmp").mkdir(parents=True, exist_ok=True)
+        env = {"PATH": "%s:%s" % (tmp_path / "bin", os.environ["PATH"]), "RUN_MODE": "writer", "PLAYTRACE_MODEL": "m-1", "TMPDIR": str(sandbox / name / "tmp")}
+        return subprocess.run([str(script), "1", "P"], env=env, capture_output=True, text=True)
+
+    r = launch("plain")
+    assert r.returncode == 0, r.stderr
+    (sandbox / "repo/.git").mkdir(parents=True)
+    (sandbox / "repo/.git/HEAD").write_text("ref: refs/heads/main\n")
+    (sandbox / "linked").mkdir()
+    (sandbox / "linked/.git").write_text("gitdir: elsewhere\n")
+    (sandbox / "symlinked").mkdir()
+    (sandbox / "symlinked/.git").symlink_to(sandbox / ".git")
+    (sandbox / "claude-md").mkdir()
+    (sandbox / "claude-md/CLAUDE.md").write_text("x")
+    for name in ("repo", "linked", "symlinked", "claude-md"):
+        r = launch(name)
+        assert r.returncode == 2 and "set TMPDIR" in r.stderr, (name, r.stderr)
+
+
 FAKE_CLAUDE = """#!/usr/bin/env python3
 import json, os, signal, sys
 raw = os.environ["OTEL_LOG_RAW_API_BODIES"].removeprefix("file:")
