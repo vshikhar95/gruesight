@@ -549,7 +549,7 @@ pub(crate) fn policy_input<'a>(
             v["actions"] = json!(actions);
             v["last_action"] = json!(last_action);
         }
-        // ponytail: no analog axes. If an adapter ever declares axes, ask for them with the systemone `score` type then.
+        // Only discrete buttons are supported; analog axes are not implemented.
         PolicyActions::Buttons { buttons, held } => {
             v["buttons"] = json!(buttons);
             v["held"] = json!(held);

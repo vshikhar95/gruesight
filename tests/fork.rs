@@ -1,51 +1,18 @@
 //! `playtrace fork` against the mock adapter.
 
+mod common;
+use common::{BIN, game_with_toml, ok, pt, run_of};
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-
-const BIN: &str = env!("CARGO_BIN_EXE_playtrace");
+use std::process::Command;
 
 fn setup(name: &str) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    let mock = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/mock_adapter.py");
-    fs::write(
-        dir.join("playtrace.toml"),
-        format!(
-            "adapter = [\"python3\", {:?}]\nhash_interval = 30\n",
-            mock.to_str().unwrap()
-        ),
-    )
-    .unwrap();
-    dir
-}
-
-fn pt(args: &[&str]) -> Output {
-    Command::new(BIN).args(args).output().unwrap()
-}
-
-fn ok(args: &[&str]) -> String {
-    let o = pt(args);
-    assert!(
-        o.status.success(),
-        "{args:?}: {}",
-        String::from_utf8_lossy(&o.stderr)
-    );
-    String::from_utf8(o.stdout).unwrap()
-}
-
-fn run_of(out: &str) -> String {
-    out.lines()
-        .find_map(|l| l.strip_prefix("run "))
-        .unwrap()
-        .to_string()
+    game_with_toml(name, &[], "")
 }
 
 /// A 90-tick parent: inputs of 50 and 40 frames (hashes at 0, 30, 60, 90). On `level1`: the story start's wall
-/// kills the first input at tick 20, and a death ends a step (design section 11).
+/// kills the first input at tick 20, and a death ends a step.
 fn parent(g: &Path) -> String {
     let run = run_of(&ok(&[
         "new",

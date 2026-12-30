@@ -1,4 +1,4 @@
-//! `schema/api/<name>.{request,response}.json`, generated from the Rust types (§5.5). The test below keeps the
+//! `schema/api/<name>.{request,response}.json`, generated from the Rust types. The test below keeps the
 //! committed files current; `PLAYTRACE_WRITE_API_SCHEMA=1 cargo test api::schema` rewrites them.
 
 #[cfg(test)]

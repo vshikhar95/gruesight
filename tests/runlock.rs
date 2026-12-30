@@ -1,27 +1,15 @@
-//! The run lock (design D9): whoever holds a run's engine holds `<workspace>/locks/<run id>.lock` and is the only
+//! The run lock: whoever holds a run's engine holds `<workspace>/locks/<run id>.lock` and is the only
 //! committer. One-shot calls wait for it (up to 60 s, then `run_busy`); the daemon holds it for its life; `note`
 //! and `fork` take none. Concurrent `act`s must all land and replay.
 
+mod common;
+use common::BIN;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const BIN: &str = env!("CARGO_BIN_EXE_playtrace");
-
 fn game(name: &str) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    let mock = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/mock_adapter.py");
-    fs::write(
-        dir.join("playtrace.toml"),
-        format!(
-            "adapter = [\"python3\", {:?}]\nhash_interval = 30\n\n[settings]\nspeed = 2\n",
-            mock.to_str().unwrap()
-        ),
-    )
-    .unwrap();
-    dir
+    common::game(name, &[])
 }
 
 #[test]

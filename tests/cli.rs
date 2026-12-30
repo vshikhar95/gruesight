@@ -1,61 +1,9 @@
 //! End-to-end tests: the playtrace binary against tests/mock_adapter.py.
 
+mod common;
+use common::{game, ok, pt_stdin as pt};
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
-
-const BIN: &str = env!("CARGO_BIN_EXE_playtrace");
-
-/// A fresh game dir whose playtrace.toml runs the mock adapter with `flags`.
-fn game(name: &str, flags: &[&str]) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    set_flags(&dir, flags);
-    dir
-}
-
-fn set_flags(dir: &Path, flags: &[&str]) {
-    let mock = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/mock_adapter.py");
-    let mut argv = vec![
-        format!("{:?}", "python3"),
-        format!("{:?}", mock.to_str().unwrap()),
-    ];
-    argv.extend(flags.iter().map(|f| format!("{f:?}")));
-    let toml = format!(
-        "adapter = [{}]\nhash_interval = 30\n\n[settings]\nspeed = 2\n",
-        argv.join(", ")
-    );
-    fs::write(dir.join("playtrace.toml"), toml).unwrap();
-}
-
-fn pt(args: &[&str], stdin: &str) -> Output {
-    let mut child = Command::new(BIN)
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(stdin.as_bytes())
-        .unwrap();
-    child.wait_with_output().unwrap()
-}
-
-fn ok(args: &[&str]) -> String {
-    let out = pt(args, "");
-    assert!(
-        out.status.success(),
-        "{args:?} failed: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    String::from_utf8(out.stdout).unwrap()
-}
 
 fn fails(args: &[&str]) -> (i32, String) {
     let out = pt(args, "");
@@ -161,7 +109,7 @@ fn session_round_trip() {
         .iter()
         .map(|h| h["tick"].as_u64().unwrap())
         .collect();
-    // every committed step carries the hash at its last tick (W3 rulings): both `hold` calls end hashed
+    // Every committed step carries the hash at its last tick: both `hold` calls end hashed.
     assert_eq!(ticks, [0, 30, 40, 41]);
 
     assert_eq!(
@@ -348,7 +296,7 @@ fn assert_closed_by_failure(run: &str, attempted_frames: u64) {
     let last = lines(run, "trace.jsonl").last().unwrap().clone();
     assert_eq!(last["kind"], "run_end");
     assert_eq!(last["data"]["reason"], "adapter_error");
-    // Rebuilt from the run store (W4): the closing row stores neither the message nor the attempted step.
+    // Rebuilt from the run store: the closing row stores neither the message nor the attempted step.
     assert!(
         last["data"]["attempted"].is_null() && last["data"]["message"].is_null(),
         "{last}"

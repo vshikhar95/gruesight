@@ -1,5 +1,5 @@
-//! What the daemon does for each request once it holds the run: `step`, `look`, `close` and `head`, in the fixed order of design
-//! D3. May depend on the server's `Holder`, `Ctx` and `Next`, the protocol types in `super`, the command language and the store.
+//! What the daemon does for each request once it holds the run: `step`, `look`, `close` and `head`, in fixed order.
+//! May depend on the server's `Holder`, `Ctx` and `Next`, the protocol types in `super`, the command language and the store.
 
 use super::client::segments;
 use super::server::{Ctx, Holder, Next};
@@ -264,7 +264,7 @@ pub(super) fn row_of(run: &Run) -> (u64, bool, Option<EndReason>) {
         .map_or((0, false, None), |r| (r.head_seq, r.closed, r.end_reason))
 }
 
-/// The `step` op, in the fixed order of design D3: lookup, closed, head, parse, run and commit.
+/// The `step` op, in fixed order: lookup, closed, head, parse, run and commit.
 pub(super) fn step_op(
     h: &mut Holder,
     ctx: &Ctx,

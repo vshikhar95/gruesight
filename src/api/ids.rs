@@ -1,4 +1,4 @@
-//! Ids, the registry of roots, roles and path building (backend.md §1, §2). Every path is root + validated
+//! Ids, the registry of roots, roles and path building. Every path is root + validated
 //! components, canonicalized and confined under its root with the core's `settings::confine`. Nothing is ever
 //! built from a path in a request.
 
@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-/// The roles that may call the api (§1). Player and writer roles have no entry here, so they can't be named.
+/// The roles that may call the api. Player and writer roles have no entry here, so they can't be named.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Role {
@@ -19,9 +19,9 @@ pub enum Role {
 }
 
 impl Role {
-    /// Fail closed (§7.2): an explicit `--role owner|operator` or nothing; and when `PLAYTRACE_ROLE` is set
+    /// Fail closed: an explicit `--role owner|operator` or nothing; and when `PLAYTRACE_ROLE` is set
     /// (the relay sets `player`), it must name the same role, so a player can't pass `--role owner`.
-    #[allow(dead_code)] // ponytail: `--role` parsing arrives with the `api` CLI (B5); tested
+    #[allow(dead_code)] // tested directly; CLI role parsing is not wired yet
     pub fn resolve(flag: Option<&str>, env: Option<&str>) -> Result<Role, ApiError> {
         let refuse = |m: String| {
             Err(ApiError::new(
@@ -46,8 +46,7 @@ impl Role {
 }
 
 /// One id component: what `notebook::valid_run_id` accepts (exactly one normal path component), restricted to
-/// `[A-Za-z0-9._-]`, not starting with `.`, at most 128 bytes. The spec's run-id regex
-/// (`\d{8}T\d{6}Z-s\d+…`) is not used: ledgers point at runs such as `probe-ckB-p01` (a spec gap, reported).
+/// `[A-Za-z0-9._-]`, not starting with `.`, at most 128 bytes. Accepts non-timestamp run ids such as `probe-ckB-p01`.
 pub fn component<'a>(s: &'a str, what: &str) -> Result<&'a str, ApiError> {
     let ok = !s.is_empty()
         && s.len() <= 128
@@ -82,7 +81,7 @@ pub fn confined(root: &Path, rel: &[&str]) -> Result<Option<PathBuf>, ApiError> 
     }
 }
 
-/// Path relative to `root`, for responses (never absolute, §2).
+/// Path relative to `root`, for responses (never absolute).
 pub fn rel(root: &Path, p: &Path) -> String {
     p.strip_prefix(root)
         .map(|r| r.display().to_string())
@@ -116,7 +115,7 @@ impl RunRef {
     pub fn file(&self, rel: &str) -> Result<Option<PathBuf>, ApiError> {
         confined(&self.dir, &rel.split('/').collect::<Vec<_>>())
     }
-    /// The file's text, `None` when absent. Read once, up to the length at open (§8.1).
+    /// The file's text, `None` when absent. Read once, up to the length at open.
     pub fn read(&self, rel: &str) -> Result<Option<String>, ApiError> {
         match self.file(rel)? {
             None => Ok(None),
@@ -126,7 +125,7 @@ impl RunRef {
 }
 
 /// One fd, read up to its fstat length; a trailing partial line of a JSONL file being appended is dropped by
-/// the line readers (§8.1).
+/// the line readers.
 pub fn read_text(p: &Path) -> Result<String, ApiError> {
     use std::io::Read;
     let f = std::fs::File::open(p).map_err(ApiError::internal)?;
@@ -139,7 +138,7 @@ pub fn read_text(p: &Path) -> Result<String, ApiError> {
 }
 
 /// `(physical line number, line)` of the non-blank lines. A last line without `\n` is kept only when it is
-/// complete JSON: a half-written append is dropped, the last record of a finished file is not (§8.1).
+/// complete JSON: a half-written append is dropped, the last record of a finished file is not.
 pub fn numbered(text: &str) -> impl Iterator<Item = (usize, &str)> {
     let partial = !text.is_empty() && !text.ends_with('\n');
     let n = text.lines().count();
@@ -166,9 +165,8 @@ pub struct StudyRef {
     pub dir: PathBuf,
 }
 
-/// The registry (§2): games and studies by id. Duplicate basenames are kept as `ambiguous_id`.
-/// ponytail: only the in-process constructor (`view`, tests). The `roots.toml` loader for `serve` and MCP
-/// comes with its first caller (B5/B7), with owner-uid, parent-dir-mode and unresolved-entry checks.
+/// Registry of games and studies by id. Duplicate basenames are kept as `ambiguous_id`.
+/// Currently constructed in-process (`view`, tests).
 #[derive(Debug, Clone, Default)]
 pub struct Roots {
     games: BTreeMap<String, Vec<PathBuf>>,
@@ -194,11 +192,11 @@ impl Roots {
         r
     }
 
-    #[allow(dead_code)] // ponytail: games.list (later)
+    #[allow(dead_code)]
     pub fn game_ids(&self) -> Vec<String> {
         self.games.keys().cloned().collect()
     }
-    #[allow(dead_code)] // ponytail: studies.list (later)
+    #[allow(dead_code)]
     pub fn study_ids(&self) -> Vec<String> {
         self.studies.keys().cloned().collect()
     }
@@ -282,7 +280,7 @@ impl Roots {
         })
     }
 
-    /// A run named by a ledger's absolute path (§3.5). The registered game named like the path's `<game>/runs/<run>`
+    /// A run named by a ledger's absolute path. The registered game named like the path's `<game>/runs/<run>`
     /// grandparent wins if it has the run; else the run is accepted only when exactly one registered game has a
     /// dir of that name, so a name two games share is never guessed.
     pub fn run_by_basename(&self, path: &str) -> Option<RunRef> {

@@ -2,12 +2,12 @@
 //! `serve`, the operator MCP role and the `api` debug CLI. Functions take `&Ctx` and a typed request, return a
 //! typed response or an `ApiError`, and never print; the callers render.
 mod envelope;
-// ponytail: not called until `playtrace api` / serve / the operator MCP role land (B5/B7); the role matrix and schemas are tested.
+// Retained for the planned API server / operator MCP surface; role matrix and schemas are tested.
+mod author;
 #[allow(dead_code)]
 mod feedback;
 pub(crate) mod ids;
-// ponytail: not called until `playtrace api` / serve / the operator MCP role land (B5/B7); the role matrix and schemas are tested.
-mod author;
+// Retained for the planned API server / operator MCP surface; role matrix and schemas are tested.
 #[allow(dead_code)]
 mod notebook;
 mod rules;
@@ -31,7 +31,7 @@ pub struct Ctx {
     pub roots: Roots,
 }
 
-// ponytail: not called until `playtrace api` / serve / the operator MCP role land (B5/B7); the role matrix and schemas are tested.
+// Retained for the planned API server / operator MCP surface; role matrix and schemas are tested.
 #[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -42,8 +42,8 @@ pub enum Kind {
     PaidAction,
 }
 
-/// One registry entry (§1). The role matrix is tested against this table, not the dispatch.
-#[allow(dead_code)] // ponytail: see Kind
+/// One registry entry. The role matrix is tested against this table, not the dispatch.
+#[allow(dead_code)]
 pub struct Entry {
     pub name: &'static str,
     pub kind: Kind,
@@ -51,7 +51,7 @@ pub struct Entry {
     pub tier: u8,
 }
 
-#[allow(dead_code)] // ponytail: see Kind
+#[allow(dead_code)]
 fn typed<Q: DeserializeOwned, R: Serialize>(
     ctx: &Ctx,
     req: Value,
@@ -97,7 +97,7 @@ registry! {
     "feedback.list" Read [Owner, Operator] 1 feedback::list, feedback::ListReq, feedback::List;
 }
 
-#[allow(dead_code)] // ponytail: see Kind
+#[allow(dead_code)]
 /// Call a resource by name. The role is checked against the registry before the request is parsed.
 pub fn call(ctx: &Ctx, name: &str, req: Value) -> Envelope {
     let r = match REGISTRY.iter().find(|e| e.name == name) {

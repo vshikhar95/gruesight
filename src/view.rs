@@ -1,10 +1,10 @@
-//! `playtrace view` (hux §2, §4): a static, self-contained HTML page for a run, a study (legacy ledger or sealed
+//! `playtrace view`: a static, self-contained HTML page for a run, a study (legacy ledger or sealed
 //! experiment) or a game, written into a cache folder outside every repo. The data is the backend's own JSON
 //! (`api::*`), embedded in the page; `ui/view.js` draws it with `textContent` only.
 //!
-//! `--label STUDY_DIR` writes the owner's note-labeling page instead (prereg §8: the hand-labels that calibrate the note judge).
+//! `--label STUDY_DIR` writes the owner's note-labeling page instead (hand-labels that calibrate the note judge).
 //!
-//! # Spec gaps
+//! # Current limitations
 //! - Frames are copied only for groups whose backend row lists one; nothing is rendered.
 //! - A sealed experiment's game dir comes from `--game`, else the workspace's sibling `<game id>` dir.
 
@@ -112,7 +112,7 @@ fn cache_root() -> Result<PathBuf> {
     .join("playtrace/view"))
 }
 
-/// The output folder must not be inside the target or any git work tree (hux §2.1: nothing is ever written there).
+/// The output folder must not be inside the target or any git work tree (nothing is ever written there).
 fn check_out(out: &Path, target: &Path) -> Result<()> {
     if out.starts_with(target) {
         bail!("--out must not be inside the target");

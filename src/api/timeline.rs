@@ -1,24 +1,19 @@
-//! `run.timeline`, `run.observations` and `run.group` (backend.md §3.3, §3.4; hux §2.3-§2.5, §3.4a). Everything
+//! `run.timeline`, `run.observations` and `run.group`. Everything
 //! here is derived from files: `trace.jsonl`, `wall.jsonl`, `agent.jsonl`, `feedback.jsonl`, `checks.json`, the
-//! notebook and `frames/`. Nothing replays.
+//! notebook and `frames/`.
 //!
-//! # What B2 must add
+//! # Replay reconstruction notes
 //!
-//! B1 reports `not_replayed` for every reconstructible group and `text: None`. B2 fills the same shapes:
-//! - one `Run::replay_with` pass over all observation ticks (`Group::observation_tick`), not one replay per group;
-//! - the observation text through `View::of_run`, with `strict` and `facts` parsed from the group's argv
-//!   (`--strict`, `--facts`), so the text is the one the agent saw;
-//! - the observation cache, keyed by (inode, size, mtime_ns) of `inputs.jsonl` and `trace.jsonl` plus the core sha;
-//! - the replay semaphore (one replay at a time, `busy` otherwise);
-//! - `obs_sha256` of the observation, to tell `identical` from `differs` against the recorded `look`
-//!   (hux §6), which replaces `not_replayed` by `reconstructed|identical|differs|replay_failed`.
+//! Without replay, reconstructible groups report `not_replayed` with `text: None`. Future caching/verification work:
+//! - observation cache keyed by `(inode, size, mtime_ns)` of `inputs.jsonl` and `trace.jsonl` plus core sha;
+//! - replay concurrency limit (one replay at a time, `busy` otherwise);
+//! - `obs_sha256` comparison against recorded observations (`identical` vs `differs`).
 //!
-//! # Spec gaps
+//! # Current limitations
 //!
-//! - `not_replayed` is not in backend.md §3.4's status list; it is the B1 status of a reconstructible group.
 //! - `kind` of a note (the judge label) is always `None`: no `.kinds.jsonl` exists yet.
 //! - A feedback tick belongs to the first group whose `tick_to` is at or past it (the last group takes the rest),
-//!   so a boundary tick is in one group only; the spec does not say.
+//!   so a boundary tick is in one group only.
 //! - Model requests of tool calls with no `acts` (`look`, `help`) are in no group: the timeline's `unattributed`
 //!   holds them, so the group costs plus `unattributed` are `rules::cost`. Two tool calls of one request share it:
 //!   only the first group lists it.
@@ -46,7 +41,7 @@ use std::path::PathBuf;
 
 const PAGE: usize = 500;
 const MAX_PAGE: usize = 1000;
-/// Rule 2's merge window (hux §2.3): the next line starts at least 0 and less than this many ms after the previous one ended.
+/// Batch merge window: the next line starts at least 0 and less than this many ms after the previous one ended.
 const MERGE_GAP_MS: i64 = 50;
 
 // ---------------------------------------------------------------- grouping
@@ -126,7 +121,7 @@ fn gap_ms(prev: &WallStamp, next: &WallStamp) -> Option<i64> {
     )
 }
 
-/// hux §2.3: with agent.jsonl one group per `tool_call` that has `acts` (joined by wall tick, never by time);
+/// With agent.jsonl, one group per `tool_call` that has `acts` (joined by wall tick, never by time);
 /// lines no call claims, and runs without agent.jsonl, get one group per line, where a `;` or `--until` line
 /// takes the following lines of the same `(command, agent_session)` that start within 50 ms.
 fn group_lines(wall: &[WallStamp], agent: &[AgentEvent]) -> Vec<G> {
@@ -455,7 +450,7 @@ impl Built {
     }
 
     fn look(&self, g: Option<&G>, o: &stored::Obs) -> Look {
-        // strip_paths: a game's text could carry a path; a lone `/` in it reads as one (ponytail: accepted).
+        // strip_paths: a game's text could carry a path; a lone `/` in it reads as one (known limitation).
         let text = self.written(g, strip_paths(&o.text));
         Look {
             n: o.n,
@@ -592,7 +587,7 @@ impl Built {
     }
 
     /// Every group's observation. File-only `act` groups are rebuilt by ONE replay of the run that perceives at
-    /// every group's end tick (hux §2.4); a replay error marks them all `replay_failed`, with no partial text.
+    /// every group's end tick; a replay error marks them all `replay_failed`, with no partial text.
     fn replayed(&self) -> (Vec<Observation>, Option<String>) {
         let mut obs: Vec<Observation> = (0..self.groups.len())
             .map(|i| self.observation(i))
@@ -630,7 +625,7 @@ impl Built {
 
     /// The text `act` printed after each group in `todo`, through the run's own view (`--strict`, `--facts` of
     /// the group's argv). Not the NOTES block (`notes_shown` has it). Builds or pins the game like `replay`.
-    /// ponytail: no observation cache and no replay semaphore (hux §6); the experience lines re-read the trace per group.
+    /// Note: no observation cache or replay concurrency limit yet; the experience lines re-read the trace per group.
     fn replay_texts(&self, todo: &[usize]) -> Result<Vec<String>, String> {
         let e = |e: anyhow::Error| format!("{e:#}");
         let (h, dir) = (&self.trace.header, &self.run.dir);
@@ -743,9 +738,9 @@ pub struct GroupSummary {
 #[serde(rename_all = "snake_case")]
 pub enum ObsStatus {
     Reconstructed,
-    #[allow(dead_code)] // ponytail: set once the core records obs_sha256 (core §6)
+    #[allow(dead_code)] // reserved for when core records obs_sha256
     Identical,
-    #[allow(dead_code)] // ponytail: as Identical
+    #[allow(dead_code)] // reserved alongside Identical
     Differs,
     NotReconstructible,
     ReplayFailed,

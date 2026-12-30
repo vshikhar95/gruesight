@@ -100,14 +100,14 @@ fn untrusted_without_author() -> std::collections::BTreeSet<String> {
 const NOT_MODEL_WRITTEN: &[(&str, &str)] = &[
     (
         "Cell.notes_by_kind",
-        "judge counts (advisory; core 6.4); B1 has none",
+        "judge counts (advisory; unpopulated until note judge exists)",
     ),
     ("CheckFinding.evidence", "playtrace check"),
     ("CheckFinding.reason", "playtrace check"),
     ("EventOut.data", "game"),
     (
         "NoteShown.kind",
-        "judge label (advisory; core 6.4); B1 has none",
+        "judge label (advisory; unpopulated until note judge exists)",
     ),
     ("ResultFile.text", "a study script or the owner's report"),
     ("Row.player_tag", "human"),
@@ -121,9 +121,12 @@ const NOT_MODEL_WRITTEN: &[(&str, &str)] = &[
     ("Human.player_tag", "human"),
     (
         "Kind.correctness",
-        "judge label (advisory; core 6.4); B1 has none",
+        "judge label (advisory; unpopulated until note judge exists)",
     ),
-    ("Kind.kind", "judge label (advisory; core 6.4); B1 has none"),
+    (
+        "Kind.kind",
+        "judge label (advisory; unpopulated until note judge exists)",
+    ),
     ("Mark.label", "game (place names) or a feedback id"),
     ("PerRun.values", "a study script (probe-rows.json)"),
     ("Replay.error", "playtrace replay"),

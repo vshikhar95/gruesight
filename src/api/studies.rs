@@ -1,4 +1,4 @@
-//! `study.show` (backend.md §3.5, hux §2.6): a study's strata, cells, per-run values, verbatim results, spend and
+//! `study.show`: a study's strata, cells, per-run values, verbatim results, spend and
 //! state, read from `plan.tsv`, the ledger, `probe-rows.json` and the report beside the study dir. The backend
 //! never computes a statistic a study script defines: it counts, sums costs and passes the script's rows through.
 

@@ -1,6 +1,6 @@
 //! Pin a run to the game commit it was created on: a read-only snapshot of the commit in a
 //! cache, or (for `--allow-dirty`) a copy of the working tree inside the run directory.
-//! ponytail: gitignored, LFS and generated files are not in a snapshot; a game that needs them
+//! Note: gitignored, LFS, and generated files are omitted from snapshots; a game that needs them
 //! must commit them, use `--allow-dirty`, or generate them with a `prepare` command.
 
 use crate::config::Game;
@@ -289,7 +289,7 @@ fn extract(
         bail!("extracting commit {commit} of {} failed", root.display());
     }
     if let Some(p) = prepare {
-        run_prepare(p, &tmp.join(prefix))?; // ponytail: runs at the temp path, so outputs must not embed absolute paths
+        run_prepare(p, &tmp.join(prefix))?; // runs at the temp path, so prepared outputs must not embed absolute paths
         std::fs::write(tmp.join(PREPARED), "")?;
     }
     std::fs::write(tmp.join(LAST_USED), "")?;

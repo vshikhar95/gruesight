@@ -1,5 +1,5 @@
 //! Episodes and run counts, derived from a run's rows. Nothing here is stored: experiment analysis
-//! takes every number it uses (steps, ticks, deaths, episodes) from `run_counts` (design D3, D4).
+//! takes every number it uses (steps, ticks, deaths, episodes) from `run_counts`.
 //!
 //! Rules:
 //! - Counts cover played steps (`seq > fork_seq`) and played ticks (from `parent_tick`, or 0) only.

@@ -1,4 +1,4 @@
-//! `notebook.show` (backend.md §3.6, hux §2.5, §3.3): a notebook's notes, their replace chains and, for a study
+//! `notebook.show`: a notebook's notes, their replace chains and, for a study
 //! notebook, the per-session pre/post snapshots. Every note's `fact` is model-written and goes out with its author.
 
 use super::Ctx;

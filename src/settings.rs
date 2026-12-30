@@ -70,7 +70,7 @@ impl RunSettings {
             return Ok(None);
         };
         let ws = notebook_workspace();
-        // an absolute path is only ever written for a notebook under the workspace (an experiment's notebooks, design D14)
+        // An absolute path is only ever written for a notebook under the workspace (an experiment's notebooks).
         if (p.is_absolute() && ws.is_none())
             || p.components()
                 .any(|c| matches!(c, std::path::Component::ParentDir))
@@ -338,7 +338,7 @@ fn notebook_workspace() -> Option<PathBuf> {
 }
 
 /// `confine` for a notebook: under the runs dir, or, in a workspace, a `.jsonl` file in an experiment's notebook folder
-/// (`experiments/<game>/<name>/notebooks/`, design D14). The rest of the workspace is refused: the database and every other file of an experiment live there.
+/// (`experiments/<game>/<name>/notebooks/`). The rest of the workspace is refused: the database and every other file of an experiment live there.
 fn confine_notebook(
     path: &Path,
     runs_dir: &Path,
@@ -610,7 +610,7 @@ pub struct StoreCfg {
 /// Default for `[store] max_resumes`.
 pub const DEFAULT_MAX_RESUMES: u64 = 5;
 
-/// Default step deadline: below the 600 s a connector or `play` waits for one `act` today (design D7: the deadline
+/// Default step deadline: below the 600 s a connector or `play` waits for one `act` (the deadline
 /// nests inside the connector's wait), and above any input of an adapter that steps faster than 120 ticks per
 /// second (the grammar's longest ACTION, all its inputs together, is 600 s of game time). The deadline must exceed
 /// the wall time the slowest adapter needs for that cap; a plan for a slow game raises `step_deadline_secs`

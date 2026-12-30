@@ -1,58 +1,19 @@
 //! Run settings: header fields, presets, the run config file,
 //! fork tightening, per-call overrides, PLAYTRACE_RUN and the data policy, against the mock adapter.
 
+mod common;
+use common::{BIN, err, game_with_toml, ok, pt, run_of, test_script};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-
-const BIN: &str = env!("CARGO_BIN_EXE_playtrace");
+use std::process::Command;
 
 fn setup(name: &str) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
-    let toml = format!(
-        "adapter = [\"python3\", {:?}, \"--flights\"]\nhash_interval = 30\n\n[policies.mock]\ncmd = [\"python3\", {:?}, \"--record\"]\n",
-        tests.join("mock_adapter.py").to_str().unwrap(),
-        tests.join("mock_policy.py").to_str().unwrap()
+    let extra = format!(
+        "[policies.mock]\ncmd = [\"python3\", {:?}, \"--record\"]\n",
+        test_script("mock_policy.py").to_str().unwrap()
     );
-    fs::write(dir.join("playtrace.toml"), toml).unwrap();
-    dir
-}
-
-fn pt(args: &[&str]) -> Output {
-    Command::new(BIN).args(args).output().unwrap()
-}
-
-fn ok(args: &[&str]) -> String {
-    let o = pt(args);
-    assert!(
-        o.status.success(),
-        "{args:?}: {}",
-        String::from_utf8_lossy(&o.stderr)
-    );
-    String::from_utf8_lossy(&o.stdout).into_owned()
-}
-
-/// The error text of a command that must fail.
-fn err(args: &[&str]) -> String {
-    let o = pt(args);
-    assert!(
-        !o.status.success(),
-        "{args:?} should fail: {}",
-        String::from_utf8_lossy(&o.stdout)
-    );
-    String::from_utf8_lossy(&o.stderr).into_owned()
-}
-
-fn run_of(stdout: &str) -> String {
-    stdout
-        .lines()
-        .find_map(|l| l.strip_prefix("run "))
-        .unwrap()
-        .to_string()
+    game_with_toml(name, &["--flights"], &extra)
 }
 
 fn header(run: &str) -> Value {
@@ -820,7 +781,7 @@ fn notebook_paths_must_stay_under_the_runs_dir() {
     ]);
 }
 
-/// An experiment keeps its notebooks in its directory under the workspace (design D14), which need not be the runs dir: with PLAYTRACE_WORKSPACE naming it, a
+/// An experiment keeps its notebooks in its directory under the workspace, which need not be the runs dir: with PLAYTRACE_WORKSPACE naming it, a
 /// notebook there is accepted and read back; without it, or anywhere else, it is refused as before.
 #[test]
 fn a_notebook_in_the_workspace_is_accepted_when_the_workspace_is_named() {

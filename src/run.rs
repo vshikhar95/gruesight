@@ -773,8 +773,8 @@ impl Run {
     /// Run the step in chunks that stop at every multiple of hash_interval.
     /// With `until`, steps one frame at a time and stops after the first tick with a matching event.
     /// A chunk that holds a death (an event of the standard kind `fail`, by the header's mapping, never by the
-    /// raw kind name) is the last one: the input stops there and the last flag is true. This is the one rule
-    /// for what a step is (design section 11), so it applies to every step: a player's, autoplay's and `--auto-advance`'s.
+    /// raw kind name) is the last one: the input stops there and the last flag is true. This is the single rule
+    /// for what a step is, so it applies to every step: a player's, autoplay's and `--auto-advance`'s.
     /// The same holds for what ends the run: with a goal or a losing event the step also goes one frame at a time and stops on the tick
     /// of that event, and no step passes the run's last tick (`over`; the commit then closes the run).
     fn drive(

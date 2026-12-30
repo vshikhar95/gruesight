@@ -1,58 +1,23 @@
 //! Provenance: sources on perception lines, entities, ui and events; --strict; the checks;
 //! projection marks; judge instructions. Against tests/mock_adapter.py.
 
+mod common;
+use common::{game_with_toml, ok, pt_stdin as pt, test_script};
 use serde_json::Value;
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
 
-const BIN: &str = env!("CARGO_BIN_EXE_playtrace");
 const STORY: &str = "hold right 25\nhold jump right 1\nhold right 40\nwait 60\nquit\n";
 
 /// A game dir running the mock adapter with `flags`, the mock renderer and a mock judge.
 fn game(name: &str, flags: &[&str]) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
-    let q = |f: &str| format!("{:?}", tests.join(f).to_str().unwrap());
-    let list: String = flags.iter().map(|f| format!(", {f:?}")).collect();
-    let toml = format!(
-        "adapter = [\"python3\", {}{list}]\nhash_interval = 30\n\n[settings]\nspeed = 2\n\n[renderer]\nframes = [\"python3\", {r}, \"--frames\"]\n\n[judges.mock]\ncmd = [\"python3\", {}]\n",
-        q("mock_adapter.py"),
+    let q = |f: &str| format!("{:?}", test_script(f).to_str().unwrap());
+    let extra = format!(
+        "[settings]\nspeed = 2\n\n[renderer]\nframes = [\"python3\", {r}, \"--frames\"]\n\n[judges.mock]\ncmd = [\"python3\", {}]\n",
         q("mock_judge.py"),
         r = q("mock_renderer.py"),
     );
-    fs::write(dir.join("playtrace.toml"), toml).unwrap();
-    dir
-}
-
-fn pt(args: &[&str], stdin: &str) -> Output {
-    let mut child = Command::new(BIN)
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(stdin.as_bytes())
-        .unwrap();
-    child.wait_with_output().unwrap()
-}
-
-fn ok(args: &[&str]) -> String {
-    let out = pt(args, "");
-    assert!(
-        out.status.success(),
-        "{args:?} failed: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    String::from_utf8(out.stdout).unwrap()
+    game_with_toml(name, flags, &extra)
 }
 
 /// Record the story script (assisted) and return the run dir.

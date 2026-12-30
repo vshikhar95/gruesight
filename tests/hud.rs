@@ -1,71 +1,34 @@
 //! hud_words and hud_panels against the mock adapter's HUD faults.
 
+mod common;
+use common::{BIN, game, pt_stdin, run_of};
 use std::fs;
-use std::io::Write;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::path::Path;
+use std::process::Command;
 
-const BIN: &str = env!("CARGO_BIN_EXE_playtrace");
 const STORY: &str = "hold right 25\nhold jump right 1\nhold right 40\nwait 60\nquit\n";
-
-fn game(name: &str, flags: &[&str]) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    let mock = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/mock_adapter.py");
-    let mut argv = vec![
-        format!("{:?}", "python3"),
-        format!("{:?}", mock.to_str().unwrap()),
-    ];
-    argv.extend(flags.iter().map(|f| format!("{f:?}")));
-    fs::write(
-        dir.join("playtrace.toml"),
-        format!(
-            "adapter = [{}]\nhash_interval = 30\n\n[settings]\nspeed = 2\n",
-            argv.join(", ")
-        ),
-    )
-    .unwrap();
-    dir
-}
 
 /// Play the story with `flags`, check it; returns (exit code, checks.json).
 fn checked(name: &str, flags: &[&str]) -> (i32, serde_json::Value) {
     let g = game(name, flags);
-    let mut child = Command::new(BIN)
-        .args([
+    let out = pt_stdin(
+        &[
             "session",
             g.to_str().unwrap(),
             "--start",
             "story",
             "--mode",
             "assisted",
-        ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(STORY.as_bytes())
-        .unwrap();
-    let out = child.wait_with_output().unwrap();
+        ],
+        STORY,
+    );
     assert!(
         out.status.success(),
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
     let stdout = String::from_utf8(out.stdout).unwrap();
-    let run = stdout
-        .lines()
-        .next()
-        .unwrap()
-        .strip_prefix("run ")
-        .unwrap()
-        .to_string();
+    let run = run_of(&stdout);
     let code = Command::new(BIN)
         .args(["check", &run])
         .output()

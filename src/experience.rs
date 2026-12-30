@@ -254,7 +254,7 @@ fn flights(src: &Source, obs_tick: u64) -> Vec<Flight> {
             .filter(|l| l.tick >= *tick && next.is_none_or(|n| l.tick <= n));
         // A flight an adapter dropped (death, pipe, level change) emits nothing; a much later takeoff must
         // not close it, or it would read as one absurdly long flight.
-        // ponytail: 10 s cap; a dropped flight followed by a jump within 10 s still reads as one flight.
+        // 10 s cap: a dropped flight followed by a jump within 10 s still merges into one flight.
         let by_takeoff = next.filter(|n| n - tick <= 10 * src.hz.max(1));
         let (end, land) = match (landed, by_takeoff) {
             (Some(l), _) => (

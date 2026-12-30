@@ -96,9 +96,7 @@ fn text_of(id: &str) -> (&'static str, &'static str) {
         .expect("a template id from TEMPLATES")
 }
 
-/// The closing line of the `player-2` user prompt. Under `hidden` it names no count and no end (design D13: "You have N steps"
-/// only if the plan says so).
-// draft player text: the wording of both lines
+/// The closing line of the `player-2` user prompt. Under `hidden` it names no count and no end.
 const PLAY_HIDDEN: &str = "Play as far as you can.";
 const PLAY_SHOWN: &str = "Play about {acts} steps; the session ends after the last one.";
 /// The same, for the Bash template (`player-1`), whose unit is the act command.
@@ -245,7 +243,7 @@ mod tests {
         }
     }
 
-    /// The `player-2` user prompt names a step count only when the run shows its budget (design D13); under `hidden`, and with no
+    /// The `player-2` user prompt names a step count only when the run shows its budget; under `hidden`, and with no
     /// setting given, it names no number and no end.
     #[test]
     fn the_step_count_is_named_only_when_the_budget_is_shown() {

@@ -89,7 +89,7 @@ fn strict_entity(e: &Entity) -> Option<Entity> {
         auth("story_active"),
     );
     let mut e = e.clone();
-    // ponytail: only optional fields can be nulled; an authored id/kind/world/drawn/scale stays.
+    // Only optional fields can be cleared; authored id/kind/world/drawn/scale stay.
     if name {
         e.name = None;
     }

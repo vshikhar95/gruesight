@@ -30,7 +30,7 @@ static LIVE_OWN: AtomicUsize = AtomicUsize::new(0);
 static OWN_PGID: AtomicI32 = AtomicI32::new(0);
 
 /// Kill the own-group adapter's group, if one is live. Last resort for a process that is about to exit.
-// ponytail: racy against a reap by design (the caller exits right after); a pid reused in that window is the ceiling
+// Caveat: racy against a reap by design (the caller exits right after); a pid reused in that window is the risk ceiling.
 pub fn kill_own_group() {
     let pg = OWN_PGID.load(Ordering::SeqCst);
     if pg > 0 {

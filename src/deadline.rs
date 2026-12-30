@@ -1,5 +1,5 @@
 //! The step deadline: a watcher thread that kills the adapter's process group when one call has kept it busy for
-//! too long (design D9 item 5), without being able to hit the daemon, a later run's adapter, or a commit.
+//! too long, without being able to hit the daemon, a later run's adapter, or a commit.
 //!
 //! The adapter runs in its own process group (`adapter::set_own_process_group`), so `killpg(pgid)` takes the
 //! adapter and anything it spawned and nothing else. All the state sits behind ONE mutex, and the watcher

@@ -1,5 +1,5 @@
-//! The output contract (backend.md §5): the envelope, the error codes and their three-line text form
-//! (agent-ux.md §4.3), untrusted strings, and opaque cursors.
+//! The API output contract: response envelope, error codes and their three-line text form,
+//! untrusted strings, and opaque pagination cursors.
 
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
@@ -60,7 +60,7 @@ impl ApiError {
     pub fn not_found(message: impl Into<String>, fix: impl Into<String>) -> ApiError {
         ApiError::new(Code::NotFound, message, fix)
     }
-    /// A bug or an unreadable file. Paths are stripped from the chain (§5.2: "the message carries no paths").
+    /// A bug or an unreadable file. Paths are stripped from the chain so messages carry no paths.
     pub fn internal(e: impl std::fmt::Display) -> ApiError {
         ApiError::new(
             Code::Internal,
@@ -68,7 +68,7 @@ impl ApiError {
             "report this as a playtrace bug",
         )
     }
-    /// The three-line text form (agent-ux.md §4.3). Reads and refused actions change nothing.
+    /// The three-line text form. Reads and refused actions change nothing.
     pub fn text(&self) -> String {
         format!(
             "error[{}]: {}\nnothing changed\nfix: {}",
@@ -125,8 +125,8 @@ impl Envelope {
         }
         e
     }
-    #[allow(dead_code)] // ponytail: the `api` CLI (B5) prints these
-    /// 0 ok; 2 for an error the caller can fix; 1 for internal errors (§5.1).
+    #[allow(dead_code)]
+    /// 0 ok; 2 for an error the caller can fix; 1 for internal errors.
     pub fn exit_code(&self) -> i32 {
         match &self.error {
             None => 0,
@@ -134,7 +134,7 @@ impl Envelope {
             Some(_) => 2,
         }
     }
-    #[allow(dead_code)] // ponytail: the `api` CLI (B5) prints these
+    #[allow(dead_code)]
     /// The JSON form for success, three lines for errors.
     pub fn text(&self) -> String {
         match &self.error {
@@ -144,8 +144,8 @@ impl Envelope {
     }
 }
 
-/// Agent-, LLM-, game- or human-written text (§5.4). Serializes as a plain string; the schema says untrusted,
-/// which drives the operator's wrapping (§7.5).
+/// Agent-, LLM-, game- or human-written text. Serializes as a plain string; the schema marks it untrusted,
+/// which drives operator wrapping.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Untrusted(pub String);
@@ -184,7 +184,7 @@ impl JsonSchema for UntrustedJson {
     }
 }
 
-/// Opaque cursor: hex of a JSON key (§5.5). Hex, not base64, because no base64 crate is a dependency.
+/// Opaque cursor: hex of a JSON key. Hex, not base64, because no base64 crate is a dependency.
 pub fn encode_cursor(key: &Value) -> String {
     key.to_string()
         .bytes()
@@ -193,12 +193,7 @@ pub fn encode_cursor(key: &Value) -> String {
 }
 
 pub fn decode_cursor(c: &str) -> Result<Value, ApiError> {
-    let stale = || {
-        ApiError::usage(
-            "the cursor is not one this listing gave",
-            "restart the listing without a cursor",
-        )
-    };
+    let stale = || ApiError::usage("invalid cursor", "restart the listing without a cursor");
     if !c.len().is_multiple_of(2) || c.len() > 8192 {
         return Err(stale());
     }
@@ -212,7 +207,7 @@ pub fn decode_cursor(c: &str) -> Result<Value, ApiError> {
 }
 
 /// One page of `items`, which are already in listing order. The cursor holds the key of the last item returned;
-/// keys must be unique (ties broken by id, §5.5). A key that is no longer in the listing is a stale cursor.
+/// keys must be unique (ties broken by id). A key that is no longer in the listing is a stale cursor.
 pub fn page<T>(
     items: Vec<T>,
     cursor: Option<&str>,
@@ -239,7 +234,7 @@ pub fn page<T>(
     Ok((rows, next))
 }
 
-/// `limit` checked against a default and a maximum (the numbers are guesses, §3.1).
+/// `limit` checked against a default and a maximum.
 pub fn limit(asked: Option<usize>, default: usize, max: usize) -> Result<usize, ApiError> {
     match asked {
         None => Ok(default),
@@ -256,7 +251,7 @@ pub fn limit(asked: Option<usize>, default: usize, max: usize) -> Result<usize, 
 }
 
 /// Replace every absolute or home path in free text (an error chain, an argv string) by `…/<basename>`.
-/// Responses carry no absolute or home paths (§2, §7.3).
+/// Responses carry no absolute or home paths.
 pub fn strip_paths(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut rest = s;

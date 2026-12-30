@@ -22,7 +22,6 @@ ticks make a second). Big inputs are a normal frameskip: `hold right 600` or `wa
 /// After this many consecutive buttonless steps of 1–2 frames, `act` shows the batching tip.
 const IDLE_TIP_AFTER: usize = 10;
 
-// The last help line (non-inputs) and the action cap line are draft player text: reviewed with the surface in Phase 2.
 /// `help` text. `{hz}` is filled with the run's ticks per second (`help_text`).
 const HELP: &str = "\
 The game is frozen between commands; only hold/wait advance time, instantly. Big inputs are a normal frameskip.
@@ -67,7 +66,7 @@ fn help_text(tick_rate: u32, kinds: &[protocol::EventKindDecl]) -> String {
         .replace("{wait_until_max}", &(hz * 60).to_string())
 }
 
-// draft player text: the two `help` lines that differ for a player on a tool transport (no `hash`, `layout` or `quit` there: there is no tool for them)
+// Tool-transport `help` replacements (no `hash`, `layout`, or `quit` tool).
 const HELP_TOOLS_LOOK: &str =
     "look                         perceive: the `look` tool shows the game as it is now";
 const HELP_TOOLS_LAST: &str =

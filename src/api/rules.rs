@@ -1,6 +1,6 @@
-//! The derivation rules (backend.md §0.3, hux §2.2-§2.6), in one place so the viewer, the server and the
-//! operator get the same numbers: deaths after the fork tick, the cost source, the replay badge, the end tick,
-//! human runs and feedback lines. Command grouping lives in `timeline.rs`.
+//! Derivation rules in one place so the viewer, server, and operator get the same numbers:
+//! deaths after the fork tick, cost source, replay badge, end tick, human runs, and feedback lines.
+//! Command grouping lives in `timeline.rs`.
 
 use super::author::{Author, Authored, authored};
 use super::envelope::{ApiError, Untrusted, UntrustedJson};
@@ -19,7 +19,7 @@ use std::collections::BTreeSet;
 pub struct Trace {
     pub header: Header,
     pub events: Vec<TraceEvent>,
-    #[allow(dead_code)] // ponytail: no resource reports skipped trace lines yet
+    #[allow(dead_code)] // not yet exposed in API responses
     pub bad_lines: usize,
 }
 
@@ -331,8 +331,7 @@ pub fn human(run: &RunRef) -> Result<Option<Human>, ApiError> {
     Ok(None)
 }
 
-/// Live: a run file changed in the last 10 s (hux §2.1). ponytail: the daemon `ping` check of §3.1 is not
-/// done; a daemon idle for over 10 s reads as not live. Add it when `serve` shows live runs.
+/// Live if a run file changed in the last 10 s (does not yet ping the daemon, so an idle daemon reads as not live).
 pub fn live(run: &RunRef) -> bool {
     let now = std::time::SystemTime::now();
     ["trace.jsonl", "inputs.jsonl", "wall.jsonl", "agent.jsonl"]

@@ -1,50 +1,10 @@
 //! `entrances` (spawn features, `actor_enter.from`) and the standard `sfx` kind in `coverage`.
 
+mod common;
+use common::{game, pt_stdin as pt};
 use std::fs;
-use std::io::Write;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
 
-const BIN: &str = env!("CARGO_BIN_EXE_playtrace");
 const STORY: &str = "hold right 25\nhold jump right 1\nhold right 40\nwait 60\nquit\n";
-
-fn game(name: &str, flags: &[&str]) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    let mock = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/mock_adapter.py");
-    let mut argv = vec![
-        format!("{:?}", "python3"),
-        format!("{:?}", mock.to_str().unwrap()),
-    ];
-    argv.extend(flags.iter().map(|f| format!("{f:?}")));
-    fs::write(
-        dir.join("playtrace.toml"),
-        format!(
-            "adapter = [{}]\nhash_interval = 30\n\n[settings]\nspeed = 2\n",
-            argv.join(", ")
-        ),
-    )
-    .unwrap();
-    dir
-}
-
-fn pt(args: &[&str], stdin: &str) -> Output {
-    let mut child = Command::new(BIN)
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(stdin.as_bytes())
-        .unwrap();
-    child.wait_with_output().unwrap()
-}
 
 /// Record the story with `flags`, run `check`, return (exit code, stdout).
 fn checked(name: &str, flags: &[&str]) -> (i32, String) {
