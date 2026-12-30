@@ -16,7 +16,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "text-vs-screenshot"))
 import compare as c
 
-KEYS, KEEP = 600, 8  # the limit for everyone; steps the built-in player looks back on
+KEYS = 600  # the limit for everyone
 GOAL = "find the stairs down on this level and walk onto them. You start on level 1 and win by arriving on level 2 alive"
 CONFIG = f"""[store]
 goal = "depth[place=Depth 2]"
@@ -27,7 +27,8 @@ tick_budget = {KEYS}
 RULES = f"""You are playing Brogue, a turn-based dungeon crawler seen from above on a grid of squares. The game is frozen between your steps.
 Your goal: {GOAL}. The dungeon exit you start beside is sealed and is not the way. You have {KEYS} key presses in all, however many you put in one step.
 
-- Use the `step` tool for every action. One tick is one key press: `hold right 5` walks five squares right. Every move needs the word `hold` and a number: `hold down 3`, never `down 3`. Join moves with `;`, as in `hold right 5; hold upright 2; hold up 3`. Short moves are safer when a creature is near.
+- Use the `step` tool for every action. One tick is one key press: `hold right 5` walks five squares right. Every move needs the word `hold` and a number: `hold down 3`, never `down 3`. Join moves with `;`, as in `hold right 5; hold upright 2; hold up 3`.
+- A step runs to its end even if a creature appears on the way, unless you begin it with `stop-if creature_seen;`, as in `stop-if creature_seen; hold right 10; hold up 5`. Then the rest of the step is dropped and you decide again.
 - Buttons: up, down, left, right, upleft, upright, downleft, downright; search (`hold search 5` looks for hidden doors); rest; yes and no (answer a question the game asks; yes also dismisses --MORE--).
 - You can't step diagonally past the corner of a wall. Walk into a closed door to open it, into a creature to attack it, onto an item to pick it up.
 - The level is hidden until you explore it. Unexplored places lie behind doors and at the ends of corridors.
@@ -80,7 +81,7 @@ def holds(keys):
 def play(a, seed):
     """One game: its row, or None if the player failed before the game was decided (it is then played again on the next call)."""
     cfg = a.out / f"{a.player}.toml"
-    cfg.write_text(CONFIG + (f"history_steps = {KEEP}\n" if a.player == "builtin" else ""))
+    cfg.write_text(CONFIG)
     new = subprocess.run([a.playtrace, "new", a.game, "--seed", str(seed), "--config", cfg], capture_output=True, text=True, check=True)
     run, began = pathlib.Path(re.match(r"run (.+)", new.stdout)[1]).resolve(), time.time()
     if a.player == "script":
