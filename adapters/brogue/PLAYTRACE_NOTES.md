@@ -16,6 +16,7 @@ Drives Brogue CE through the playtrace protocol without editing or copying any o
 
 - The text comes from what the player knows: seen squares from the live map, the rest from the game's own memory of them (`rememberedTerrain` and so on). Messages, the sidebar and question boxes are read off the plotted screen.
 - `yes` and `no` do something only while the game asks, and moves do nothing then, so a stray key can't answer a question.
+- Events: `depth`, `health`, `death` and `creature_seen`. The last one comes when more creatures of a kind are in view than one key before (or than on arrival at a level); objects such as totems don't count. Creatures are counted by kind because the game gives them no lasting name.
 - Auto-explore, travel and auto-rest are left out on purpose: they would play the game for the player.
 
 ## Playing it yourself
@@ -23,7 +24,8 @@ Drives Brogue CE through the playtrace protocol without editing or copying any o
 `python3 playtrace/record.py --seed 500`, run in the fetched game folder, opens the game in a window. When you close it, your keys become an ordinary run that `replay`, `view` and the other commands read like a model's.
 
 - You get the same keys as a model, so auto-explore, travel and items do nothing. One key is one tick; a model's step can hold many keys, so compare keys, not steps. `Z` is a shortcut for many single rests (at most 100) and is recorded as those.
-- The window mode (`run.sh --live`) sends keys to the game through the same function as a model's run. `record.py` then plays them again with `playtrace session` and `playtrace replay` and compares the state hashes with the live game.
+- `--config FILE` gives you the goal and limits a model's run has (`[store] goal`, `lose`, `tick_budget`; not `step_budget`, a person has no steps). The window closes when the run is over, and `run_end` in the run's `trace.jsonl` says why, as for a model.
+- The window mode (`run.sh --live`) sends keys to the game through the same function as a model's run. `record.py` hands each key to a `playtrace session` as you press it, runs `playtrace replay` at the end, and compares the state hashes with the live game.
 - The run folder also gets `human.json` (who played) and `live.jsonl` (keys and hashes as they happened).
 - `--keys LETTERS` plays without a window, for tests.
 

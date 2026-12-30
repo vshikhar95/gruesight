@@ -207,7 +207,7 @@ static int at_edge(int x, int y) { /* you could walk here, and something beside 
 }
 
 /* ---- protocol ---- */
-typedef struct { int64_t tick; int depth, hp, dead; } Game; /* depth, hp, dead: as last reported in events */
+typedef struct { int64_t tick; int depth, hp, dead; unsigned char seen[NUMBER_MONSTER_KINDS]; } Game; /* all but tick: as last reported in events; seen: how many of each kind of creature were in view */
 
 static int on_hello(void *gp, pt_w *w) {
     static const char *caps[] = {"blind", "assisted", "state_dump"}, *starts[] = {"new"};
@@ -219,7 +219,8 @@ static int on_hello(void *gp, pt_w *w) {
     static const struct { const char *kind, *desc, *std, *field, *fdesc; } EV[] = {
         {"depth", "you arrived on a dungeon level", "scene", "place", "the level, as the screen names it"},
         {"death", "you died", "fail", NULL, NULL},
-        {"health", "your health changed", NULL, "percent", "how full the health bar is now"}};
+        {"health", "your health changed", NULL, "percent", "how full the health bar is now"},
+        {"creature_seen", "a creature came into view: more of its kind are in view than one key press ago, or than when you arrived", NULL, "creature", "its name, as the text gives it"}};
     int i;
     (void)gp;
     pt_w_begin_object(w);
@@ -232,7 +233,7 @@ static int on_hello(void *gp, pt_w *w) {
     pt_w_key(w, "continuous_starts"); pt_w_str_array(w, starts, 1);
     pt_w_key(w, "hints"); pt_w_str_array(w, hints, 4);
     pt_w_key(w, "event_kinds"); pt_w_begin_array(w);
-    for (i = 0; i < 3; i++) {
+    for (i = 0; i < 4; i++) {
         pt_w_begin_object(w); pt_w_kstr(w, "kind", EV[i].kind); pt_w_kstr(w, "description", EV[i].desc);
         if (EV[i].std) pt_w_kstr(w, "standard", EV[i].std);
         pt_w_key(w, "fields"); pt_w_begin_object(w); if (EV[i].field) pt_w_kstr(w, EV[i].field, EV[i].fdesc); pt_w_end_object(w);
@@ -245,12 +246,21 @@ static int on_hello(void *gp, pt_w *w) {
 
 static int percent(int a, int b) { return b > 0 ? (a > 0 ? (100 * a + b - 1) / b : 0) : 0; }
 static void events(Game *g, pt_w *w) {
+    unsigned char seen[NUMBER_MONSTER_KINDS] = {0};
     int hp = percent(player.currentHP, player.info.maxHP), dead = (player.bookkeepingFlags & MB_IS_DYING) != 0;
 #define EVENT(k) pt_w_begin_object(w); pt_w_kint(w, "tick", g->tick); pt_w_kstr(w, "kind", k); pt_w_key(w, "data"); pt_w_begin_object(w)
 #define END_EVENT pt_w_end_object(w); pt_w_end_object(w)
     if (rogue.depthLevel != g->depth) { char b[32]; sprintf(b, "Depth %d", rogue.depthLevel); EVENT("depth"); pt_w_kstr(w, "place", b); END_EVENT; }
     if (hp != g->hp) { EVENT("health"); pt_w_kint(w, "percent", hp); END_EVENT; }
     if (dead && !g->dead) { EVENT("death"); END_EVENT; }
+    /* counted by kind, not by creature: the game gives a creature no lasting name, and its address differs between processes */
+    if (rogue.depthLevel != g->depth) memset(g->seen, 0, sizeof g->seen);
+    for (creatureIterator c = iterateCreatures(monsters); hasNextCreature(c);) {
+        creature *m = nextCreature(&c); int k = m->info.monsterID;
+        if (m->info.flags & MONST_INANIMATE || !canSeeMonster(m) || seen[k] == 255) continue;
+        if (++seen[k] > g->seen[k]) { EVENT("creature_seen"); pt_w_kstr(w, "creature", monster_name(m)); END_EVENT; }
+    }
+    memcpy(g->seen, seen, sizeof seen);
     g->depth = rogue.depthLevel; g->hp = hp; g->dead = dead; over = over || dead;
 }
 
