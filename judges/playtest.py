@@ -81,43 +81,52 @@ def said(p):
 
 
 class Run:
-    def __init__(self, name, spec, game, argv):
-        self.name, self.spec, self.game = name, spec, game
+    def __init__(self, name, spec, workdir, argv):
+        self.name, self.spec, self.workdir = name, spec, workdir
         head, *events = jsonl(os.path.join(spec["dir"], "trace.jsonl"))
         self.inputs = jsonl(os.path.join(spec["dir"], "inputs.jsonl"))
         self.end = sum(s["frames"] for s in self.inputs)
         self.standard = {k["kind"]: k.get("standard") for k in head.get("event_kinds", [])}
         self.events = [e for e in events if e.get("type") == "event" and e["kind"] not in ("act", "check_failed")]
-        self.text, self.log = {}, []
-        self.replay(head, argv)
+        self.head, self.argv, self.lock = head, argv, threading.Lock()
+        self.stops = {e["tick"] for e in self.events} | {0, self.end}
+        self.replay()
 
-    def replay(self, head, argv):
-        """Play the inputs again and note, at every change of input and every event, what is new in the game's own text."""
-        a = Adapter(self.game, argv)
+    def look(self, ticks):
+        """Have the log and the player's text at these ticks too."""
+        with self.lock:
+            if not ticks <= self.text.keys():
+                self.stops |= ticks
+                self.replay()
+
+    def replay(self):
+        """Play the inputs again and note, at every change of input and every stop, what is new in the game's own text."""
+        head, text, log = self.head, {}, []
+        a = Adapter(self.workdir, self.argv)
         self.hello = a.call(op="hello")
         a.call(op="reset", seed=head["seed"], start=head["start"], settings=head.get("settings") or {})
-        stops = {e["tick"] for e in self.events} | {0, self.end}
         at, seen = 0, []
 
         def note(what):
             nonlocal seen
             p = a.call(op="perceive", mode=head.get("mode", "blind"))
-            self.text[at] = p["text"]
+            text[at] = p["text"]
             now = said(p)
             new = [x for x in now if x not in seen]
             seen = now
             evs = [e["kind"] + (" " + json.dumps(e["data"]) if e.get("data") else "") for e in self.events if e["tick"] == at]
-            self.log.append(f"[{self.name}{at}] {what}" + (" | EVENT " + "; ".join(evs) if evs else "") + (" | " + " / ".join(new) if new else ""))
+            log.append(f"[{self.name}{at}] {what}" + (" | EVENT " + "; ".join(evs) if evs else "") + (" | " + " / ".join(new) if new else ""))
 
         note("start")
         for s in self.inputs:
             left = s["frames"]
             while left:
-                n = min([left] + [t - at for t in stops if t > at])
+                n = min([left] + [t - at for t in self.stops if t > at])
                 a.call(op="step", buttons=s["buttons"], frames=n)
                 at, left = at + n, left - n
                 note(f"{'+'.join(s['buttons']) or 'nothing'} x{n}")
         a.call(op="quit")
+        self.text, self.log = text, log
 
     def basic_moments(self):
         """Start, end, every new place, every failure and the two noted moments before it."""
@@ -133,8 +142,8 @@ class Run:
 class Pictures:
     """Draws moments with the game's renderer, in a copy of the run folder so the recording stays as it is."""
 
-    def __init__(self, out, game, argv):
-        self.out, self.game, self.argv, self.done, self.lock = out, game, argv, {}, threading.Lock()
+    def __init__(self, out, workdir, argv):
+        self.out, self.workdir, self.argv, self.done, self.lock = out, workdir, argv, {}, threading.Lock()
         os.makedirs(os.path.join(out, "pictures"), exist_ok=True)
 
     def draw(self, run, ticks):
@@ -148,8 +157,8 @@ class Pictures:
         copy = os.path.join(self.out, "replay", run.name)
         if not os.path.isdir(copy):
             shutil.copytree(run.spec["dir"], copy, ignore=shutil.ignore_patterns("snapshot", "private", "frames", "play", "cycle"))
-        argv = [x.replace("{workdir}", self.game) for x in self.argv]
-        p = subprocess.run(argv + [copy, ",".join(map(str, need))], cwd=self.game, capture_output=True, text=True)
+        argv = [x.replace("{workdir}", self.workdir) for x in self.argv]
+        p = subprocess.run(argv + [copy, ",".join(map(str, need))], cwd=self.workdir, capture_output=True, text=True)
         if p.returncode:
             die(f"renderer failed on run {run.name}: {p.stderr.strip()[-400:]}")
         for t in need:
@@ -267,7 +276,9 @@ def review(role, spec, cfg, runs, pics, basic):
     asked = [m for m in (moment(s, runs) for s in pick.get("moments", [])) if m][:n]
     shown = basic | set(asked)
     for name in {m[0] for m in shown}:
-        pics.draw(runs[name], {t for a, t in shown if a == name})
+        ticks = {t for a, t in shown if a == name}
+        pics.draw(runs[name], ticks)
+        runs[name].look(ticks)
     got = ask(cfg["reviewer"], [intro + "The game's real screen at the chosen moments:"] + show(shown, pics) + [FINDINGS])
     kept, dropped = [], []
     for f in got.get("findings", []):
@@ -285,10 +296,9 @@ def check(f, cfg, runs, pics):
     around = []
     for a, t in f["moments"]:
         log = runs[a].log
-        i = next((i for i, x in enumerate(log) if x.startswith(f"[{a}{t}]")), None)
-        around.append("\n".join(log[max(0, i - 6) : i + 3]) if i is not None else "")
-        if t in runs[a].text:
-            around.append(f"The text the test rig gave a text-only player at {a}{t}:\n{runs[a].text[t]}")
+        i = next(i for i, x in enumerate(log) if x.startswith(f"[{a}{t}]"))
+        around.append("\n".join(log[max(0, i - 6) : i + 3]))
+        around.append(f"The text the test rig gave a text-only player at {a}{t}:\n{runs[a].text[t]}")
     q = (f"A reviewer made a claim about a game from recorded playtests. Be skeptical: try to disprove it from the evidence.\n\n{situation(cfg, runs)}\n\n"
          f"Claim ({f['kind']}): {f['title']}. {f['what']}\n\nLog around the moments:\n" + "\n...\n".join(around) + "\n\nThe game's real screen:")
     got = ask(cfg["checker"], [q] + show(f["moments"], pics) + [
@@ -395,6 +405,7 @@ def main(argv):
     game = os.path.abspath(game)
     with open(os.path.join(game, "playtrace.toml"), "rb") as f:
         gc = tomllib.load(f)
+    workdir = os.path.abspath(os.path.join(game, gc.get("workdir", ".")))
     rend = gc.get("renderer")
     rend = {"frames": rend} if isinstance(rend, list) else rend or {}
     if not rend.get("frames"):
@@ -409,11 +420,11 @@ def main(argv):
         p = subprocess.run([playtrace, "replay", spec["dir"], "--game", game, "--against-head"], capture_output=True, text=True)
         if p.returncode:
             die(f"{spec['dir']} does not replay as recorded, so its pictures would be wrong:\n{(p.stderr or p.stdout).strip()[-500:]}")
-        runs[name] = Run(name, spec, game, gc["adapter"])
+        runs[name] = Run(name, spec, workdir, gc["adapter"])
         print(f"run {name}: replay matches, {runs[name].end} ticks", flush=True)
     with open(os.path.join(out, "runs.md"), "w", encoding="utf-8") as f:
         f.write(situation(cfg, runs) + "\n\n" + story(runs) + "\n")
-    pics = Pictures(out, game, rend["frames"])
+    pics = Pictures(out, workdir, rend["frames"])
     basic = {(r.name, t) for r in runs.values() for t in r.basic_moments()}
     reviews, failed = [], []
     with concurrent.futures.ThreadPoolExecutor(3) as pool:
