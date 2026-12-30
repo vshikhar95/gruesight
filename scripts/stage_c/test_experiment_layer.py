@@ -51,8 +51,8 @@ def test_python_constants_match_rust():
     assert num("BUSY_TIMEOUT_MS") == exp_db.BUSY_TIMEOUT_MS
     n = num("MIN_SQLITE")
     assert (n // 1_000_000, n // 1000 % 1000, n % 1000) == exp_db.MIN_SQLITE
-    assert re.search(r"for d in (\[[^\]]+\])", src).group(1).replace('"', "'") == str(list(exp_db.SYNCED_DIRS))
-    assert re.search(r"!(\[[^\]]+\])\.contains\(&name", src).group(1).replace('"', "'") == str(list(exp_db.NETWORK_FS))
+    assert re.findall(r'"([^"]+)"', re.search(r"for d in \[([^\]]+)\]", src).group(1)) == list(exp_db.SYNCED_DIRS)
+    assert re.findall(r'"([^"]+)"', re.search(r"!\[([^\]]+)\]\.contains\(&name", src).group(1)) == list(exp_db.NETWORK_FS)
 
 
 @pytest.mark.parametrize("readonly", [False, True])

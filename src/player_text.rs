@@ -856,12 +856,14 @@ mod tests {
                     _ => {}
                 }
             }
-            out.push(
-                src[end + 1..j]
-                    .split_whitespace()
-                    .collect::<Vec<_>>()
-                    .join(" "),
-            );
+            let normalized = src[end + 1..j]
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .replace("( ", "(")
+                .replace(", )", ")")
+                .replace(" )", ")");
+            out.push(normalized.trim_end_matches(',').to_owned());
         }
         out
     }

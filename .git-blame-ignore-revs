@@ -1,0 +1,5 @@
+# Formatting-only commits ignored by `git blame --ignore-revs-file .git-blame-ignore-revs`
+# (also picked up automatically by GitHub Blame).
+
+# Apply cargo fmt across Rust sources
+0fad85a5fa76d7ca7ea58239fb3e4d6043c9fbd0
