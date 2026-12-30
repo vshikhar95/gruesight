@@ -33,7 +33,7 @@ def toy(tmp_path):
     (game / "src/render.py").write_text(RENDER)
     (game / "playtrace.toml").write_text(f'workdir = "src"\nadapter = ["{sys.executable}", "adapter.py"]\n[renderer]\nframes = ["{sys.executable}", "{{workdir}}/render.py"]\n')
     kinds = [{"kind": "death", "standard": "fail", "fields": {}}]
-    trace = [{"type": "header", "seed": 1, "start": "new", "event_kinds": kinds}, {"type": "event", "tick": 6, "kind": "death", "data": {}}]
+    trace = [{"type": "header", "seed": 1, "start": "new", "event_kinds": kinds}, {"type": "event", "tick": 6, "kind": "death", "data": {}}, {"type": "event", "tick": 6, "kind": "decision", "data": {"action": "why the player did it"}}]
     (run / "trace.jsonl").write_text("\n".join(map(json.dumps, trace)))
     (run / "inputs.jsonl").write_text("\n".join(json.dumps({"buttons": ["right"], "frames": 2}) for _ in range(6)))
     asked = []
@@ -92,7 +92,7 @@ def test_the_log_holds_the_games_words_not_ours(toy):
     go, tmp, _ = toy
     go()
     log = (tmp / "out/runs.md").read_text()
-    assert "[A6] right x2 | EVENT death | at 6" in log and "our words" not in log
+    assert "[A6] right x2 | EVENT death | at 6" in log and "our words" not in log and "why the player" not in log
 
 
 def test_the_check_sees_what_the_player_was_told_between_two_inputs(toy):
