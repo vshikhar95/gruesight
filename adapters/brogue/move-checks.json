@@ -3,5 +3,6 @@
  {"name": "rest_and_full_search", "seed": 10, "steps": ["hold downleft 1", "hold rest 2", "hold search 5"], "tick": 8, "hash": "d1e390a40d8dc60f"},
  {"name": "chasm_asks_first", "seed": 10, "steps": ["hold up 4", "hold right 1"], "tick": 5, "hash": "c056d0ce434d79df"},
  {"name": "refuse_the_chasm", "seed": 10, "steps": ["hold up 4", "hold right 1", "hold no 1"], "tick": 6, "hash": "7a190184dc94885a"},
- {"name": "jump_to_depth_2", "seed": 10, "steps": ["hold up 4", "hold right 1", "hold yes 2"], "tick": 7, "hash": "e9d9d88b153bf5d3"}
+ {"name": "jump_to_depth_2", "seed": 10, "steps": ["hold up 4", "hold right 1", "hold yes 2"], "tick": 7, "hash": "e9d9d88b153bf5d3"},
+ {"name": "explore_throw_read_travel", "seed": 501, "steps": ["hold explore 9", "hold throw 1", "hold letter_c 1", "hold yes 1", "hold apply 1", "hold letter_g 1", "hold travel_down 9"], "tick": 23, "hash": "bfcef22749663aba"}
 ]}

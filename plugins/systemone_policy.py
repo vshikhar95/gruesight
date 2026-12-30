@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Policy plugin for "System One" decision models:
-systemone_policy.py [--url URL] [--openrouter] [--timeout S] <input.json> <output.json>   |   --self-test
+systemone_policy.py [--url URL] [--openrouter | --nvidia] [--act] [--history] [--timeout S] <input.json> <output.json>   |   --self-test
 
 Combos input (has "actions"): POST {model, state, questions:{action:{type:"choice", instructions, criteria}}}; reads
 answers.action.choice (+ confidence: probabilities[choice], else answer_confidence, else confidence).
@@ -8,11 +8,17 @@ Buttons input (has "buttons"): ONE request with one {type:"noul", instructions} 
 the button name (any non-empty string is accepted); each answer's `noul` is p(yes) = p_hold; writes
 {"hold": {button: p >= 0.5}, "probabilities": {button: p}} and leaves `confidence` to the core. Env: PLAYTRACE_MODEL, SYSTEMONE_URL (default Ollama's /v1/systemone), SYSTEMONE_API_KEY
 (optional bearer). --openrouter: URL is OpenRouter's decisions endpoint, bearer is OPENROUTER_API_KEY, and only
-`:free` models are allowed. An out-of-list choice is written through so autoplay counts it invalid.
+`:free` models are allowed. --nvidia: URL is NVIDIA's hosted decisions endpoint (free), bearer is NVIDIA_API_KEY;
+its request and reply have their own shape, translated in to_nvidia / from_nvidia (choice questions only, so use
+`--action-space combos`). --act leaves out "none" and "keep", for a turn-based game where
+waiting without a key does nothing. --history sends every action so far with what changed after it, not only the last 4
+changes; it keeps them in history.jsonl beside the input file, and drops the oldest past HISTORY_CHARS. An out-of-list choice is written through so autoplay counts it invalid.
 """
 import json
 import os
+import random
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -21,6 +27,9 @@ import common
 
 DEFAULT_URL = "http://127.0.0.1:11434/v1/systemone"
 OPENROUTER_URL = "https://openrouter.ai/api/alpha/decisions"
+NVIDIA_URL = "https://integrate.api.nvidia.com/v1/decisions"
+HISTORY_CHARS = 200_000  # with the observation this stays under the 131,072 tokens NVIDIA's endpoint takes
+BUSY, RETRY_WAITS = (429, 502, 503), (2, 4, 8, 16, 30, 30, 30)  # a refused request would cost the game a key, so wait and send it again
 INSTRUCTIONS = "Which action should the player take next to make progress toward the goal?"
 
 
@@ -69,11 +78,35 @@ def parse_buttons(data, buttons):
     return out
 
 
-def build_body(inp, model):
+def newer(delta):
+    """A change without the lines it replaced: the entry before already shows them."""
+    return {**delta, "lines": {k: v for k, v in delta["lines"].items() if k != "removed"}} if isinstance(delta.get("lines"), dict) else delta
+
+
+def remember(path, inp):
+    """The history file with the last action and the changes since the call before added, as text, oldest first."""
+    past = [json.loads(l) for l in open(path)] if os.path.exists(path) else []
+    seen = past[-1]["tick"] if past else -1
+    if inp.get("last_action") and inp["tick"] > seen:  # a retry of the same decision adds nothing
+        new = [d for d in inp.get("deltas") or [] if d.get("tick", 0) > seen]
+        past.append({"tick": inp["tick"], "text": f"{inp['last_action']} -> " + ("; ".join(t for t in (common.render_delta(newer(d)) for d in new) if " " in t) or "nothing changed")})  # a bare "t62" is a tick on which nothing changed
+        with open(path, "a") as f:
+            f.write(json.dumps(past[-1]) + "\n")
+    lines, size = [], 0
+    for p in reversed(past):
+        size += len(p["text"]) + 1
+        if size > HISTORY_CHARS:
+            lines.append(f"({len(past) - len(lines)} earlier actions left out)")
+            break
+        lines.append(p["text"])
+    return "\n".join(reversed(lines)) or "(none)"
+
+
+def build_body(inp, model, act=False, history=None):
     state = (f"Goal: {inp.get('goal')}\nSummary: {inp.get('summary') or '(none)'}\n\n"
              f"Observation:\n{common.render_observation(inp.get('observation'))}\n\n"
-             f"Recent changes:\n{common.render_deltas(inp.get('deltas'), 4)}\n\nLast action: {inp.get('last_action')}")
-    crit = {a: describe(a) for a in inp["actions"]}
+             + (f"Recent changes:\n{common.render_deltas(inp.get('deltas'), 4)}" if history is None else f"Everything so far, each action and what changed after it:\n{history}") + f"\n\nLast action: {inp.get('last_action')}")
+    crit = {a: f"press {a}" if act else describe(a) for a in inp["actions"] if not act or a not in ("none", "keep")}
     return {"model": model, "state": state,
             "questions": {"action": {"type": "choice", "instructions": INSTRUCTIONS, "criteria": crit}}}
 
@@ -83,15 +116,39 @@ def post(url, body, key, timeout):
     if key:
         h["Authorization"] = "Bearer " + key
     req = urllib.request.Request(url, json.dumps(body).encode(), h)
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            return json.load(r)
-    except urllib.error.HTTPError as e:  # error bodies carry {"error":..} or {"detail":..}; headers are never echoed
+    for wait in (*RETRY_WAITS, None):
         try:
-            data = json.load(e)
-        except Exception:
-            data = {}
-        raise RuntimeError(f"HTTP {e.code}: {error_text(data) or e.reason}") from None
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return json.load(r)
+        except urllib.error.HTTPError as e:  # error bodies carry {"error":..} or {"detail":..}; headers are never echoed
+            if e.code in BUSY and wait is not None:
+                time.sleep(wait * random.uniform(0.5, 1))
+                continue
+            try:
+                data = json.load(e)
+            except Exception:
+                data = {}
+            raise RuntimeError(f"HTTP {e.code}: {error_text(data) or e.reason}") from None
+
+
+def to_nvidia(body):
+    """Our request in the shape NVIDIA's endpoint takes: `input`, and a list of named questions with a list of choices."""
+    qs = [{"type": "choice", "name": n, "instructions": q["instructions"], "choices": [{"value": k, "description": d} for k, d in q["criteria"].items()]}
+          for n, q in body["questions"].items()]
+    return {"model": body["model"], "input": body["state"], "questions": qs}
+
+
+def from_nvidia(data):
+    """Its reply in the shape parse() reads: answers by name, probabilities as a map."""
+    if not isinstance(data, dict) or not isinstance(data.get("answers"), list):
+        return data
+    out = {}
+    for a in data["answers"]:
+        a = dict(a)
+        if isinstance(a.get("probabilities"), list):
+            a["probabilities"] = {p["value"]: p["probability"] for p in a["probabilities"]}
+        out[a.get("name")] = a
+    return {**data, "answers": out}
 
 
 def error_text(data):
@@ -166,16 +223,19 @@ def reported(data):
     return {"usage": used} if used else {}
 
 
-def decide(inp, model, url, key, timeout, openrouter=False):
+def decide(inp, model, url, key, timeout, openrouter=False, nvidia=False, act=False, history=None):
     if openrouter and not (model or "").endswith(":free"):
         raise RuntimeError(f"--openrouter only allows models ending in ':free', got {model!r}")
     if not model:
         raise RuntimeError("PLAYTRACE_MODEL is not set")
+    if nvidia and "buttons" in inp:
+        raise RuntimeError("--nvidia answers one choice at a time: run autoplay with --action-space combos")
     if "buttons" in inp:
         data = post(url, build_buttons_body(inp, model), key, timeout)
         probs = parse_buttons(data, inp["buttons"])
         return {"hold": {b: p >= 0.5 for b, p in probs.items()}, "probabilities": probs, **reported(data)}
-    data = post(url, build_body(inp, model), key, timeout)
+    body = build_body(inp, model, act, history)
+    data = from_nvidia(post(url, to_nvidia(body), key, timeout)) if nvidia else post(url, body, key, timeout)
     choice, conf, probs = parse(data, inp["actions"])
     out = {"action": choice, **reported(data)}
     if conf is not None:
@@ -187,11 +247,17 @@ def decide(inp, model, url, key, timeout, openrouter=False):
 
 def run(argv, env=os.environ):
     url = env.get("SYSTEMONE_URL") or DEFAULT_URL
-    key, timeout, openrouter, rest = env.get("SYSTEMONE_API_KEY"), 30.0, False, []
+    key, timeout, openrouter, nvidia, act, history, rest = env.get("SYSTEMONE_API_KEY"), 30.0, False, False, False, False, []
     it = iter(argv)
     for a in it:
         if a == "--openrouter":
             openrouter = True
+        elif a == "--nvidia":
+            nvidia = True
+        elif a == "--act":
+            act = True
+        elif a == "--history":
+            history = True
         elif a in ("--url", "--timeout"):
             v = next(it, None)
             if v is None:
@@ -203,13 +269,19 @@ def run(argv, env=os.environ):
         else:
             rest.append(a)
     if len(rest) != 2:
-        common.die("usage: systemone_policy.py [--url URL] [--openrouter] [--timeout S] <input.json> <output.json>")
+        common.die("usage: systemone_policy.py [--url URL] [--openrouter | --nvidia] [--act] [--history] [--timeout S] <input.json> <output.json>")
     if openrouter:
         url, key = OPENROUTER_URL, env.get("OPENROUTER_API_KEY")
         if not key:
             common.die("--openrouter needs OPENROUTER_API_KEY in the environment")
+    if nvidia:
+        url, key = url if "--url" in argv else NVIDIA_URL, env.get("NVIDIA_API_KEY")
+        if openrouter or not key:
+            common.die("--nvidia needs NVIDIA_API_KEY in the environment, and not --openrouter")
     try:
-        res = decide(common.load(rest[0]), env.get("PLAYTRACE_MODEL"), url, key, timeout, openrouter)
+        inp = common.load(rest[0])
+        past = remember(os.path.join(os.path.dirname(os.path.abspath(rest[0])), "history.jsonl"), inp) if history else None
+        res = decide(inp, env.get("PLAYTRACE_MODEL"), url, key, timeout, openrouter, nvidia, act, past)
     except Exception as e:  # message only: never the request headers
         common.die(f"{type(e).__name__}: {e}"[:300].replace("\n", " "))
     common.write(rest[1], res)
@@ -223,6 +295,8 @@ def _self_test():
 
     seen = []
     replies = {}
+    busy = [(429, {}), (502, {})]
+    global RETRY_WAITS
 
     class H(http.server.BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -231,7 +305,7 @@ def _self_test():
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             seen.append((self.headers.get("Authorization"), body))
-            code, rep = replies[body["model"]]
+            code, rep = busy.pop() if body["model"] == "busy" and busy else replies[body["model"]]
             b = json.dumps(rep).encode()
             self.send_response(code)
             self.send_header("Content-Length", str(len(b)))
@@ -267,6 +341,15 @@ def _self_test():
     assert r["confidence"] == .3257 and r["probabilities"] == laya["probabilities"], r
     r = decide(dict(inp, actions=["none", "keep", "attack"]), "laya", url, None, 5)  # restricted to the allowed actions
     assert set(r["probabilities"]) == {"none", "attack"} and abs(sum(r["probabilities"].values()) - 1) < 1e-9, r
+    replies["busy"], n, waits, RETRY_WAITS = replies["ok"], len(seen), RETRY_WAITS, (0, 0)
+    assert decide(inp, "busy", url, None, 5) == d and len(seen) == n + 3  # refused twice, then answered
+    busy.extend([(429, {})] * 3)
+    try:
+        decide(inp, "busy", url, None, 5)
+        raise AssertionError("busy")
+    except RuntimeError as e:
+        assert "HTTP 429" in str(e) and not busy, e
+    RETRY_WAITS = waits
     ab = dict(inp, actions=["a", "b"])
     assert decide(ab, "nop", url, None, 5)["confidence"] == .4 and decide(ab, "onlyc", url, None, 5)["confidence"] == .1
     assert decide(ab, "miss", url, None, 5)["confidence"] == .4 and decide(ab, "sum", url, None, 5)["confidence"] == .5
@@ -289,6 +372,14 @@ def _self_test():
             assert "':free'" in str(e) or "PLAYTRACE_MODEL" in str(e)
         assert len(seen) == n
     assert decide(inp, "x:free", url, "k", 5, openrouter=True) == {"action": "keep"}
+    with tempfile.TemporaryDirectory() as td:  # --history: every action with its changes, once each
+        h = os.path.join(td, "history.jsonl")
+        step = lambda tick, last, **kw: dict(inp, tick=tick, last_action=last, deltas=[{"tick": t, "events": [f"e{t}"]} for t in range(max(1, tick - 7), tick + 1)])
+        assert remember(h, dict(inp, tick=0, last_action=None, deltas=[])) == "(none)"
+        remember(h, step(1, "up")); remember(h, step(1, "up"))
+        text = remember(h, step(2, "left"))
+        assert text.count("->") == 2 and text.index("up ->") < text.index("left ->") and text.count("e1") == 1, text
+        assert "e1" in build_body(inp, "ok", history=text)["state"] and "Recent changes" not in build_body(inp, "ok", history=text)["state"]
     # end to end through argv/env, --url flag and output file
     with tempfile.TemporaryDirectory() as td:
         i, o = os.path.join(td, "i.json"), os.path.join(td, "o.json")
@@ -322,6 +413,21 @@ def _self_test():
             assert frag in str(e), (m, e)
     replies["b:free"] = replies["btn"]  # --openrouter sends the same multi-question body
     assert decide(binp, "b:free", url, "k", 5, openrouter=True) == d and seen[-1][1]["questions"] == q and seen[-1][0] == "Bearer k"
+    # NVIDIA's shape: a list of questions with choices in, a list of answers out
+    replies["nv"] = (200, {"answers": [{"type": "choice", "name": "action", "choice": "right", "confidence": .7,
+                                        "probabilities": [{"value": "right", "probability": .7}, {"value": "none", "probability": .3}]}], "usage": {"input_tokens": 9, "output_tokens": 1}})
+    d = decide(inp, "nv", url, "k", 5, nvidia=True)
+    assert d["action"] == "right" and d["confidence"] == .7 and d["probabilities"] == {"right": .7, "none": .3} and d["usage"]["input_tokens"] == 9, d
+    body = seen[-1][1]
+    assert set(body) == {"model", "input", "questions"} and "Goal: g" in body["input"] and seen[-1][0] == "Bearer k"
+    assert [c["value"] for c in body["questions"][0]["choices"]] == inp["actions"] and body["questions"][0]["name"] == "action"
+    decide(inp, "nv", url, "k", 5, nvidia=True, act=True)
+    assert seen[-1][1]["questions"][0]["choices"] == [{"value": a, "description": f"press {a}"} for a in ("right", "right+jump")]
+    try:
+        decide(binp, "nv", url, "k", 5, nvidia=True)
+        raise AssertionError("buttons with --nvidia")
+    except RuntimeError as e:
+        assert "combos" in str(e)
     srv.shutdown()
     print("ok")
 
