@@ -25,7 +25,7 @@ function requireField(condition, message) {
   if (!condition) throw new RequestError(message);
 }
 
-// Each hook is synchronous. Keep the returned state per reset, including game-owned RNG and timers.
+// Each hook is synchronous, except that reset may be async (to import a game's modules). Keep the returned state per reset, including game-owned RNG and timers.
 export async function serve({ hello, reset, frame, observe, snapshot = state => state, layout }) {
   // Reserve the wire for responses. Loggers used by a game hook can still write normal diagnostics.
   const reply = process.stdout.write.bind(process.stdout);
@@ -33,7 +33,7 @@ export async function serve({ hello, reset, frame, observe, snapshot = state => 
   const capabilities = [...new Set(["blind", "state_dump", ...(hello.capabilities ?? []), ...(layout ? ["layout"] : [])])];
   const spec = { starts: ["default"], settings: {}, ...hello, protocol: "playtrace/1", capabilities };
   let tick = 0, state, ready = false, previous = new Set();
-  const dispatch = req => {
+  const dispatch = async req => {
     if (req.op === "hello") return spec;
     if (req.op === "quit") return {};
     if (req.op === "reset") {
@@ -41,7 +41,7 @@ export async function serve({ hello, reset, frame, observe, snapshot = state => 
       requireField(Number.isInteger(req.seed) && req.seed >= 0 && req.seed <= 0xffffffff, "invalid seed");
       requireField(req.settings && typeof req.settings === "object" && !Array.isArray(req.settings), "invalid settings");
       const events = [];
-      state = reset(req, (kind, data = {}) => events.push({ tick: 0, kind, data }));
+      state = await reset(req, (kind, data = {}) => events.push({ tick: 0, kind, data }));
       previous = new Set();
       tick = 0;
       ready = true;
@@ -88,7 +88,7 @@ export async function serve({ hello, reset, frame, observe, snapshot = state => 
       try { req = JSON.parse(line); } catch { throw new RequestError("invalid JSON"); }
       requireField(Number.isSafeInteger(req?.id) && req.id >= 0 && typeof req.op === "string", "invalid request");
       id = req.id;
-      response = { id, ok: dispatch(req) };
+      response = { id, ok: await dispatch(req) };
     } catch (error) {
       response = { id, error: { code: error instanceof RequestError ? error.code : "internal", message: error.message } };
     }

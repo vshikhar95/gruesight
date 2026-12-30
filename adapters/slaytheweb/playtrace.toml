@@ -1,0 +1,3 @@
+# playtrace adapter for Slay the Web (turn-based deck builder). See PLAYTRACE_NOTES.md.
+adapter = ["sh", "playtrace/run.sh"]
+hash_interval = 10
