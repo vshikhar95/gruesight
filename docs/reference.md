@@ -97,6 +97,35 @@ Runs are pinned to the game commit they were created on. `new`/`session` refuse 
 
 `act` replays the whole run each call, which gets slow past ~10k ticks. `playtrace daemon start <run-dir> [--game DIR] [--idle-secs 900]` keeps a live adapter for the run in a background process, reached over a Unix socket named `pt-<first 16 hex of sha256(realpath(workspace) + run id)>.sock` in a private per-user directory (`PROTOCOL.md`, "The daemon's socket"; `playtrace daemon socket <run-dir>` prints the path). While it runs, `act` sends the command there instead of replaying; outputs and the files written (`inputs.jsonl`, `trace.jsonl`, `hashes.jsonl`) are the same as without it. If no daemon answers, `act` silently replays as before. `daemon status <run-dir>` prints `running at tick N` or `not running` (exit 1); `daemon stop <run-dir>` ends it and leaves the run open; `act ... quit` closes the run and ends it too, and so does the idle timeout (the run stays open). Its stderr is appended to `<run-dir>/daemon.log`. A daemon keeps its adapter in its own process group (so the step deadline can kill the adapter and everything it started): a stuck adapter can outlive a killed daemon, and it holds no lock. Two memoryless `act` clients that send the same action at the same head collapse into one step (the second gets the first one's receipt); that is the retry guarantee, not a bug. One daemon serves one command at a time, so concurrent `act`s queue up. Edit the run files by hand only with the daemon stopped (the files are a projection of the workspace database, and are rewritten from it the next time a process takes the run). `playtrace close <run-dir> --reason turn_cap|closed_by_harness|quit` ends a run from outside its engine; it takes the run lock, so stop the daemon first.
 
+### A goal, a loss and limits
+
+A run can be told what ends it. The settings go in the `[store]` table of its config (`new`, `session`, `fork` and `autoplay` take `--config FILE`):
+
+```toml
+[store]
+goal = "depth[place=Depth 2]"        # the game event that reaches the goal: kind, or kind[key=value]
+goal_text = "Reach the second level of the dungeon"   # the words every player reads (default: the event itself)
+lose = "death"                       # the game event that loses the run (default: none, so a run plays on after a death)
+tick_budget = 600                    # ticks the run may play
+step_budget = 200                    # steps (calls) the run may play
+budget_shown = "every_step"          # hidden (default), start or every_step: whether the player is told the limits
+```
+
+The game confirms the goal: a run ends when the adapter reports the event, never because a model says so. It ends on the very tick, even in the middle of a step, and the rest of the step is not run. If one tick brings both the loss and the goal, the run is lost; a goal on the last tick counts as reached. A fork counts its ticks from the cut.
+
+Every player reads the same goal line: in the MCP server's instructions, the prompt, `help`, and what `new` and `session` print. The run's last event, `run_end` in `trace.jsonl`, and `playtrace run-counts` give the reason:
+
+| Reason | Meaning |
+|---|---|
+| `goal_reached` | The game reported the goal event. |
+| `lost` | The game reported the losing event. |
+| `tick_budget`, `step_budget` | The run used up its ticks or its steps. |
+| `player_stuck` | The player kept answering without playing. This says nothing about the game. |
+| `quit`, `closed_by_harness`, `turn_cap` | The player, the harness or the limit on model turns ended it earlier. |
+| `adapter_failed` | The game stopped working (`adapter_error` in `trace.jsonl`). |
+
+`playtrace score RUN` with no `--goal` scores a run by its own goal and ticks, whoever played it.
+
 ### Workspace and run store
 
 A run's record is its rows in one SQLite file, `<workspace>/playtrace.db`. The run directory (`inputs.jsonl`, `trace.jsonl`, `hashes.jsonl`, `wall.jsonl`) is a **projection**: a copy that is rewritten from the database whenever something takes the run's engine. The directory carries a one-line `run.id` file naming its row. Edit the files by hand and they are overwritten.

@@ -16,7 +16,15 @@ use std::path::Path;
 /// reason from being written at all. (Not `protocol::EndReason`, which is the run directory's `run_end` event.)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EndReason {
+    /// The game reported the run's goal event.
+    GoalReached,
+    /// The game reported the run's losing event.
+    Lost,
+    /// The run played all the ticks it had.
+    TickBudget,
     StepBudget,
+    /// The player answered several reminders without playing: the harness gave up on it (never a loss).
+    PlayerStuck,
     Quit,
     ClosedByHarness,
     AdapterFailed,
@@ -26,7 +34,11 @@ pub enum EndReason {
 impl EndReason {
     pub fn as_str(self) -> &'static str {
         match self {
+            EndReason::GoalReached => "goal_reached",
+            EndReason::Lost => "lost",
+            EndReason::TickBudget => "tick_budget",
             EndReason::StepBudget => "step_budget",
+            EndReason::PlayerStuck => "player_stuck",
             EndReason::Quit => "quit",
             EndReason::ClosedByHarness => "closed_by_harness",
             EndReason::AdapterFailed => "adapter_failed",
@@ -40,7 +52,11 @@ impl EndReason {
     /// the file format's existing name, `adapter_error`.
     pub fn for_file(self) -> FileEndReason {
         match self {
+            EndReason::GoalReached => FileEndReason::GoalReached,
+            EndReason::Lost => FileEndReason::Lost,
+            EndReason::TickBudget => FileEndReason::TickBudget,
             EndReason::StepBudget => FileEndReason::StepBudget,
+            EndReason::PlayerStuck => FileEndReason::PlayerStuck,
             EndReason::Quit => FileEndReason::Quit,
             EndReason::ClosedByHarness => FileEndReason::ClosedByHarness,
             EndReason::AdapterFailed => FileEndReason::AdapterError,
@@ -66,7 +82,11 @@ impl FromStr for EndReason {
     type Err = anyhow::Error;
     fn from_str(s: &str) -> Result<Self> {
         Ok(match s {
+            "goal_reached" => EndReason::GoalReached,
+            "lost" => EndReason::Lost,
+            "tick_budget" => EndReason::TickBudget,
             "step_budget" => EndReason::StepBudget,
+            "player_stuck" => EndReason::PlayerStuck,
             "quit" => EndReason::Quit,
             "closed_by_harness" => EndReason::ClosedByHarness,
             "adapter_failed" => EndReason::AdapterFailed,
@@ -88,6 +108,15 @@ impl FromSql for EndReason {
     }
 }
 
+/// What ends a run inside the game, as its row holds it: the settings `goal`, `goal_text`, `lose` and `tick_budget`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Ends {
+    pub goal: Option<String>,
+    pub goal_text: Option<String>,
+    pub lose: Option<String>,
+    pub tick_budget: Option<u64>,
+}
+
 /// What a new run starts from. `step_budget` and `turn_cap` of `None` mean none.
 #[derive(Debug, Clone)]
 pub struct NewRun {
@@ -102,6 +131,7 @@ pub struct NewRun {
     pub parent_run: Option<String>,
     pub parent_tick: Option<u64>,
     pub fork_seq: u64,
+    pub ends: Ends,
     pub step_budget: Option<u64>,
     pub turn_cap: Option<u64>,
     pub note_limit: u64,
@@ -131,6 +161,7 @@ impl Default for NewRun {
             parent_run: None,
             parent_tick: None,
             fork_seq: 0,
+            ends: Ends::default(),
             step_budget: None,
             turn_cap: None,
             note_limit: 500,
@@ -154,6 +185,7 @@ pub struct RunRow {
     pub parent_run: Option<String>,
     pub parent_tick: Option<u64>,
     pub fork_seq: u64,
+    pub ends: Ends,
     pub step_budget: Option<u64>,
     pub turn_cap: Option<u64>,
     pub note_limit: u64,
@@ -193,8 +225,8 @@ fn insert_run(tx: &rusqlite::Transaction, id: &str, r: &NewRun) -> Result<()> {
     ensure!(same, "build {} already exists with a different fingerprint; use a new build id", r.build_id);
     tx.execute(
         "INSERT INTO runs (id, build_id, label, header_json, clock, transport, parent_run, parent_tick, fork_seq,
-                           step_budget, turn_cap, note_limit, budget_shown, claims_told, step_grain)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+                           step_budget, turn_cap, note_limit, budget_shown, claims_told, step_grain, goal, goal_text, lose, tick_budget)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
         params![
             id,
             r.build_id,
@@ -210,7 +242,11 @@ fn insert_run(tx: &rusqlite::Transaction, id: &str, r: &NewRun) -> Result<()> {
             r.note_limit,
             r.budget_shown,
             r.claims_told,
-            r.step_grain
+            r.step_grain,
+            r.ends.goal,
+            r.ends.goal_text,
+            r.ends.lose,
+            r.ends.tick_budget
         ],
     )?;
     Ok(())
@@ -310,7 +346,7 @@ pub fn fork_run(c: &mut Connection, parent: &str, at: u64, new: &NewRun) -> Resu
 /// opening rows): the starting point of a fork's `NewRun`, which the caller then adjusts.
 pub fn new_run_like(c: &Connection, parent: &str) -> Result<NewRun> {
     c.query_row(
-        "SELECT g.id, g.name, b.id, b.fingerprint_json, r.header_json, r.clock, r.transport, r.step_budget, r.turn_cap, r.note_limit, r.budget_shown, r.claims_told
+        "SELECT g.id, g.name, b.id, b.fingerprint_json, r.header_json, r.clock, r.transport, r.step_budget, r.turn_cap, r.note_limit, r.budget_shown, r.claims_told, r.goal, r.goal_text, r.lose, r.tick_budget
          FROM runs r JOIN game_builds b ON b.id = r.build_id JOIN games g ON g.id = b.game_id WHERE r.id = ?1",
         [parent],
         |x| {
@@ -326,6 +362,7 @@ pub fn new_run_like(c: &Connection, parent: &str) -> Result<NewRun> {
                 parent_run: None,
                 parent_tick: None,
                 fork_seq: 0,
+                ends: Ends { goal: x.get(12)?, goal_text: x.get(13)?, lose: x.get(14)?, tick_budget: x.get(15)? },
                 step_budget: x.get(7)?,
                 turn_cap: x.get(8)?,
                 note_limit: x.get(9)?,
@@ -360,7 +397,7 @@ fn cut_act(data: &str, tick: u64, at: u64) -> Result<String> {
 pub fn read_run(c: &Connection, id: &str) -> Result<Option<RunRow>> {
     Ok(c.query_row(
         "SELECT id, build_id, label, clock, transport, parent_run, parent_tick, fork_seq, step_budget, turn_cap,
-                note_limit, budget_shown, claims_told, step_grain, head_seq, tick, closed, end_reason
+                note_limit, budget_shown, claims_told, step_grain, head_seq, tick, closed, end_reason, goal, goal_text, lose, tick_budget
          FROM runs WHERE id = ?1",
         [id],
         |r| {
@@ -373,6 +410,7 @@ pub fn read_run(c: &Connection, id: &str) -> Result<Option<RunRow>> {
                 parent_run: r.get(5)?,
                 parent_tick: r.get(6)?,
                 fork_seq: r.get(7)?,
+                ends: Ends { goal: r.get(18)?, goal_text: r.get(19)?, lose: r.get(20)?, tick_budget: r.get(21)? },
                 step_budget: r.get(8)?,
                 turn_cap: r.get(9)?,
                 note_limit: r.get(10)?,
@@ -486,10 +524,10 @@ mod tests {
         // the match is exhaustive: a new variant does not compile until it is listed here, and the loop then proves the schema takes it
         fn listed(e: EndReason) -> EndReason {
             match e {
-                EndReason::StepBudget | EndReason::Quit | EndReason::ClosedByHarness | EndReason::AdapterFailed | EndReason::TurnCap => e,
+                EndReason::GoalReached | EndReason::Lost | EndReason::TickBudget | EndReason::PlayerStuck | EndReason::StepBudget | EndReason::Quit | EndReason::ClosedByHarness | EndReason::AdapterFailed | EndReason::TurnCap => e,
             }
         }
-        let all = [EndReason::StepBudget, EndReason::Quit, EndReason::ClosedByHarness, EndReason::AdapterFailed, EndReason::TurnCap].map(listed);
+        let all = [EndReason::GoalReached, EndReason::Lost, EndReason::TickBudget, EndReason::PlayerStuck, EndReason::StepBudget, EndReason::Quit, EndReason::ClosedByHarness, EndReason::AdapterFailed, EndReason::TurnCap].map(listed);
         let (_d, mut c) = db();
         for r in all {
             assert_eq!(r.as_str().parse::<EndReason>().unwrap(), r, "as_str and from_str agree");

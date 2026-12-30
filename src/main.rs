@@ -43,6 +43,7 @@ mod project;
 mod provenance;
 mod render;
 mod turns;
+mod until;
 mod view;
 mod protocol;
 mod recap;
@@ -289,13 +290,13 @@ enum Cmd {
     /// Replay a run and score a game event as an objective. Prints one JSON result.
     Score {
         run: PathBuf,
-        /// Game or standard event kind, optionally filtered as kind[key=value].
+        /// Game or standard event kind, optionally filtered as kind[key=value]. Default: the run's own `[store] goal`.
         #[arg(long)]
-        goal: String,
+        goal: Option<String>,
         /// Intermediate milestone to count between planner calls (same grammar as goal).
         #[arg(long)]
         progress: Option<String>,
-        /// Count events within this many game ticks from the start or fork (inclusive).
+        /// Count events within this many game ticks from the start or fork (inclusive). Default, when --goal is the run's own: its `[store] tick_budget`.
         #[arg(long)]
         budget_ticks: Option<u64>,
         #[arg(long)]
@@ -685,7 +686,7 @@ fn run(mut cli: Cli) -> Result<()> {
     match cli.cmd {
         Cmd::Doctor(a) => doctor::run(&a),
         Cmd::InitJs { game, example } => init_js::install(&game, example),
-        Cmd::Score { run, goal, progress, budget_ticks, game } => score::run(&run, game.as_deref(), &goal, progress.as_deref(), budget_ticks),
+        Cmd::Score { run, goal, progress, budget_ticks, game } => score::run(&run, game.as_deref(), goal.as_deref(), progress.as_deref(), budget_ticks),
         Cmd::Session(a) => session(a),
         // the one place the process environment is written: single-threaded here, before any client or runtime
         Cmd::Play(a) => {
@@ -933,6 +934,9 @@ fn create_for(a: &NewArgs, auto_advance: Option<String>, player: bool) -> Result
         None => (a.mode.unwrap_or(Mode::Blind), a.strict, None),
     };
     let (fields, config_copy) = fields.map_or((settings::NewFields::default(), None), |(f, c)| (f, c));
+    if lexicon.is_some() && store_cfg.goal.is_some() && store_cfg.goal_text.is_none() {
+        bail!("a run with a lexicon needs store.goal_text: without it the player would read the goal in the game's own words");
+    }
     if let Some(l) = &lexicon {
         lexicon::check_notebook(&l.lexicon.sha, fields.memory.as_ref(), &game.runs_dir())?;
     }
@@ -966,6 +970,9 @@ fn create_for(a: &NewArgs, auto_advance: Option<String>, player: bool) -> Result
     let view = facts::View::new(run.header.strict, facts::Facts::of(&run.header));
     for h in facts::visible_hints(facts::run_hints(&run.header, &run.hello), &view) {
         lexicon::say(&format!("hint: {h}"));
+    }
+    if let Some(g) = run.goal_line() {
+        lexicon::say(&g);
     }
     if let Some(p) = facts::primer(&run.header) {
         lexicon::say(&format!("primer [{}]: {p}", facts::PRIMER_TAG));
@@ -1096,6 +1103,7 @@ fn session(a: NewArgs) -> Result<()> {
     exec(&mut run, Command::Look { json: false }, &mut lexicon::tee(&mut out), &show, true, 0)?;
     for line in std::io::stdin().lock().lines() {
         match run_line(&mut run, &line?, &mut out, &show)? {
+            Flow::Done if run.closed => return run.finish(false), // the run's goal, loss or limit ended it: the rest of the input is not played
             Flow::Empty | Flow::Done => {}
             Flow::Usage(e, _) => writeln!(out, "{}\n", lexicon::player_text(&format!("error: {e}")))?,
             Flow::Quit => {

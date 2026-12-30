@@ -63,6 +63,13 @@ pub struct RunCounts {
     pub claims_told: bool,
     pub note_limit: u64,
     pub turn_cap: Option<u64>,
+    /// What could end the run inside the game; absent when the run has none of it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub goal: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lose: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tick_budget: Option<u64>,
 }
 
 #[cfg(test)] // `run_counts` derives the episodes inside its own transaction
@@ -122,6 +129,9 @@ pub fn run_counts(c: &Connection, run: &str) -> Result<RunCounts> {
         claims_told: r.claims_told,
         note_limit: r.note_limit,
         turn_cap: r.turn_cap,
+        goal: r.ends.goal,
+        lose: r.ends.lose,
+        tick_budget: r.ends.tick_budget,
         turns_sha256: super::turns::turns_sha256(&tx, run)?,
     })
 }

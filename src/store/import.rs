@@ -210,6 +210,10 @@ pub fn end_reason(end: Option<FileEnd>) -> EndReason {
     match end {
         Some(FileEnd::Quit) => EndReason::Quit,
         Some(FileEnd::AdapterError) => EndReason::AdapterFailed,
+        Some(FileEnd::GoalReached) => EndReason::GoalReached,
+        Some(FileEnd::Lost) => EndReason::Lost,
+        Some(FileEnd::TickBudget) => EndReason::TickBudget,
+        Some(FileEnd::PlayerStuck) => EndReason::PlayerStuck,
         Some(FileEnd::StepBudget) => EndReason::StepBudget,
         Some(FileEnd::TurnCap) => EndReason::TurnCap,
         Some(FileEnd::ClosedByHarness) | None => EndReason::ClosedByHarness,

@@ -6,6 +6,7 @@ from exp_db import ExperimentError
 
 COUNT_KEYS = ("steps", "ticks", "deaths", "end_reason", "transport", "step_grain", "first_death_step", "episodes", "run_sha256", "turns_sha256")   # RunCounts in src/store/counts.rs
 OPTIONAL_COUNT_KEYS = ("budget_shown", "claims_told", "note_limit", "turn_cap")   # the same struct's later keys: a binary pinned before them does not print them, so they are never required (verify does not compare them)
+RUN_END_KEYS = ("goal", "lose", "tick_budget")   # printed after those, and only by a run that has them; a ledger row takes them from the plan
 
 
 def pinned_bin(exp):

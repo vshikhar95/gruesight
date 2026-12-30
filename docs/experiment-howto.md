@@ -105,6 +105,9 @@ An arm config may carry a disguise. Its `[lexicon]` path is relative to the arm 
 | Key | Meaning (default) |
 |---|---|
 | `step_budget` | The arm's budget (else the manifest's). The harness closes the run on the step that spends it. |
+| `goal`, `goal_text` | The game event that reaches the goal, `kind` or `kind[key=value]`, and the goal in the words every player reads (the event itself). The run closes `goal_reached` on that very tick. |
+| `lose` | The game event that loses the run, written like `goal`. The run closes `lost` on that very tick (none: a run plays on after a death). |
+| `tick_budget` | Ticks a run may play, from its checkpoint; the run closes `tick_budget` after the last one, in the middle of a step if need be (none). `budget_shown` covers it too. |
 | `budget_shown` | `hidden`, `start` or `every_step`: whether the player is told the budget (`hidden`). |
 | `claims_told` | Whether the player sees each note's status tag (false). Only notes made before 2026-12-30 can carry a claim to check, so for new notebooks leave it out. |
 | `note_limit` | Longest note in characters (500; from 1 to 4000). |

@@ -958,6 +958,10 @@ pub enum EndReason {
     /// The store's `adapter_failed`, under the name the file format has always used. Replay does not
     /// hash-verify the tail of a run that ended this way.
     AdapterError,
+    GoalReached,
+    Lost,
+    TickBudget,
+    PlayerStuck,
     StepBudget,
     ClosedByHarness,
     TurnCap,

@@ -390,3 +390,58 @@ BEGIN SELECT RAISE(ABORT, 'notes_are_append_only: delete on notebook_entries ref
 CREATE TRIGGER note_seq_is_next BEFORE INSERT ON notebook_entries
 WHEN NEW.seq <> (SELECT coalesce(max(seq), 0) + 1 FROM notebook_entries WHERE name = NEW.name AND generation = NEW.generation)
 BEGIN SELECT RAISE(ABORT, 'note_seq_is_next: seq must be the notebook''s highest seq plus 1'); END;
+
+-- ==== schema version 3 ====
+-- Everything from the line above to the end of the file is what `playtrace workspace migrate` adds to a version 2
+-- database. SQLite cannot change a CHECK in place, so `runs` is built again with the new columns and end reasons, its rows
+-- are copied, and the three rules that guard a closed run are made again word for word.
+-- `legacy_alter_table` keeps the rename from touching the other tables, whose references name `runs`. The caller of the
+-- migration turns foreign_keys off first (a dropped parent table would otherwise count as deleted rows) and checks them after.
+PRAGMA legacy_alter_table = ON;
+CREATE TABLE runs_v3 (
+    id            TEXT PRIMARY KEY CHECK (length(id) = 32),   -- 32 hex, random
+    build_id      TEXT NOT NULL REFERENCES game_builds(id),
+    label         TEXT,
+    header_json   TEXT NOT NULL CHECK (json_valid(header_json)),
+    clock         TEXT NOT NULL CHECK (clock IN ('stepped', 'realtime')),
+    transport     TEXT NOT NULL CHECK (transport IN ('mcp', 'cli', 'tool_loop', 'none')),
+    parent_run    TEXT REFERENCES runs(id),
+    parent_tick   INTEGER,
+    fork_seq      INTEGER NOT NULL DEFAULT 0 CHECK (fork_seq >= 0),  -- steps inherited from the parent
+    goal          TEXT,                                               -- the game event that reaches the goal, `kind` or `kind[key=value]`; NULL = none
+    goal_text     TEXT,                                               -- the goal in the words every player reads; NULL = the event itself
+    lose          TEXT,                                               -- the game event that loses the run, written like `goal`; NULL = none
+    tick_budget   INTEGER CHECK (tick_budget IS NULL OR tick_budget > 0),  -- ticks this run may play (a fork counts from its cut); NULL = none
+    step_budget   INTEGER CHECK (step_budget IS NULL OR step_budget > 0),  -- NULL = none
+    turn_cap      INTEGER CHECK (turn_cap IS NULL OR turn_cap > 0),        -- never shown to the player
+    note_limit    INTEGER NOT NULL DEFAULT 500 CHECK (note_limit > 0 AND note_limit <= 4000),     -- Unicode scalar values
+    budget_shown  TEXT NOT NULL DEFAULT 'hidden' CHECK (budget_shown IN ('hidden', 'start', 'every_step')),
+    claims_told   INTEGER NOT NULL DEFAULT 0 CHECK (claims_told IN (0, 1)),
+    step_grain    TEXT NOT NULL CHECK (step_grain IN ('call', 'input')),  -- 'input' = imported legacy run
+    head_seq      INTEGER NOT NULL DEFAULT 0 CHECK (head_seq >= 0),
+    tick          INTEGER NOT NULL DEFAULT 0 CHECK (tick >= 0),
+    closed        INTEGER NOT NULL DEFAULT 0 CHECK (closed IN (0, 1)),
+    -- goal_reached, lost, tick_budget and step_budget are written by the step that ends the run; player_stuck by the
+    -- harness, for a player that no longer plays.
+    end_reason    TEXT CHECK (end_reason IN
+                      ('goal_reached', 'lost', 'tick_budget', 'step_budget', 'player_stuck', 'quit', 'closed_by_harness', 'adapter_failed', 'turn_cap')),
+    created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),   -- when the store inserted this row, never set by a caller
+    CHECK ((closed = 1) = (end_reason IS NOT NULL)),   -- a closed run has a reason, an open run has none
+    CHECK (goal_text IS NULL OR goal IS NOT NULL)
+) STRICT;
+INSERT INTO runs_v3 (id, build_id, label, header_json, clock, transport, parent_run, parent_tick, fork_seq, step_budget, turn_cap,
+                     note_limit, budget_shown, claims_told, step_grain, head_seq, tick, closed, end_reason, created_at)
+    SELECT id, build_id, label, header_json, clock, transport, parent_run, parent_tick, fork_seq, step_budget, turn_cap,
+           note_limit, budget_shown, claims_told, step_grain, head_seq, tick, closed, end_reason, created_at FROM runs ORDER BY rowid;
+DROP TABLE runs;
+ALTER TABLE runs_v3 RENAME TO runs;
+CREATE TRIGGER closed_run_is_frozen_update BEFORE UPDATE ON runs
+WHEN OLD.closed = 1
+BEGIN SELECT RAISE(ABORT, 'closed_run_is_frozen: update of runs refused, the run is closed'); END;
+CREATE TRIGGER closed_run_is_frozen_delete BEFORE DELETE ON runs
+WHEN OLD.closed = 1
+BEGIN SELECT RAISE(ABORT, 'closed_run_is_frozen: delete of runs refused, the run is closed'); END;
+CREATE TRIGGER closed_run_is_frozen_insert BEFORE INSERT ON runs
+WHEN EXISTS (SELECT 1 FROM runs WHERE closed = 1 AND id = NEW.id)
+BEGIN SELECT RAISE(ABORT, 'closed_run_is_frozen: insert into runs refused, a closed run has this id'); END;
+PRAGMA legacy_alter_table = OFF;

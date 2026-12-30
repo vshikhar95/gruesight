@@ -12,7 +12,8 @@ use anyhow::{Context, Result, ensure};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use std::time::Duration;
 
-use super::runs::{EndReason, read_run};
+use super::runs::{EndReason, RunRow, read_run};
+use crate::until::Until;
 use crate::run::Invocation;
 use super::{BUSY_TIMEOUT_MS, write_tx};
 
@@ -194,8 +195,8 @@ pub fn lookup(c: &Connection, run: &str, prior_seq: u64, action: &str) -> Result
 }
 
 /// Commit one step: step, inputs, events, hashes, observation and the run's new head in one
-/// `BEGIN IMMEDIATE` transaction. When the played step count reaches `step_budget`, the same
-/// transaction closes the run with `step_budget`.
+/// `BEGIN IMMEDIATE` transaction. When the step meets the run's goal or losing event, or uses up its ticks or
+/// steps, the same transaction closes the run with that reason (`ending`).
 pub fn commit_step(
     c: &mut Connection,
     run: &str,
@@ -294,10 +295,9 @@ pub(super) fn apply(tx: &Transaction, run: &str, prior_seq: u64, action: &str, w
         return Err(CommitError::StaleSequence { head: read_run(tx, run)?.map_or(0, |r| r.head_seq) }.into());
     }
 
-    let played = seq.saturating_sub(r.fork_seq);
-    let closed = r.step_budget.is_some_and(|b| played >= b);
-    if closed {
-        tx.execute("UPDATE runs SET closed = 1, end_reason = ?2 WHERE id = ?1 AND closed = 0", params![run, EndReason::StepBudget])?;
+    let end_reason = ending(&r, seq, o)?;
+    if let Some(why) = end_reason {
+        tx.execute("UPDATE runs SET closed = 1, end_reason = ?2 WHERE id = ?1 AND closed = 0", params![run, why])?;
     }
     Ok(Receipt {
         seq,
@@ -305,8 +305,28 @@ pub(super) fn apply(tx: &Transaction, run: &str, prior_seq: u64, action: &str, w
         tick_before,
         tick_after: o.tick_after,
         text: o.text.clone(),
-        closed,
-        end_reason: closed.then_some(EndReason::StepBudget),
+        closed: end_reason.is_some(),
+        end_reason,
+    })
+}
+
+/// Whether this step ends the run, by the run's own settings. The engine stops on the first tick that ends a run (`Run::drive`),
+/// so what one step meets, it met on one tick: a loss there beats the goal, and either beats a limit.
+fn ending(r: &RunRow, seq: u64, o: &StepOutcome) -> Result<Option<EndReason>> {
+    let met = |cond: &Option<String>| -> Result<bool> {
+        let Some(c) = cond.as_deref().map(Until::split).transpose()? else { return Ok(false) };
+        Ok(o.events.iter().any(|e| c.matches_row(&e.kind, e.standard_kind.as_deref(), &serde_json::from_str(&e.data).unwrap_or_default())))
+    };
+    Ok(if met(&r.ends.lose)? {
+        Some(EndReason::Lost)
+    } else if met(&r.ends.goal)? {
+        Some(EndReason::GoalReached)
+    } else if r.ends.tick_budget.is_some_and(|b| o.tick_after.saturating_sub(r.parent_tick.unwrap_or(0)) >= b) {
+        Some(EndReason::TickBudget)
+    } else if r.step_budget.is_some_and(|b| seq.saturating_sub(r.fork_seq) >= b) {
+        Some(EndReason::StepBudget)
+    } else {
+        None
     })
 }
 

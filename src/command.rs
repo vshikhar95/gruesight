@@ -6,6 +6,7 @@
 
 use crate::protocol::{Capability, Hello, StandardKind};
 use crate::run::Run;
+pub(crate) use crate::until::Until;
 use crate::{experience, facts, lexicon, notebook, outcome, player_text, protocol, provenance, settings};
 use anyhow::{Context, Result, bail};
 use std::io::Write;
@@ -89,17 +90,6 @@ impl Show {
     }
 }
 
-/// A `kind` or `kind[key=value]` stop condition (`wait-until`, `tap --until`): the kind (a game kind or the
-/// standard kind it is mapped to) and optionally simple equality on one key of the event's data.
-#[derive(Debug, Clone)]
-pub(crate) struct Until {
-    pub raw: String,
-    pub kind: String,
-    pub cond: Option<(String, String)>,
-    /// Game kinds mapped onto `kind` when it is a standard kind.
-    pub mapped: Vec<String>,
-}
-
 impl Command {
     /// `hold`, `wait`, `wait-until` and `tap` are inputs; `look`, `hash`, `layout`, `help` and `quit` are not.
     fn is_input(&self) -> bool {
@@ -125,33 +115,6 @@ impl Until {
         let u = Until::split(s)?;
         known_kind(hello, &u.kind)?;
         Ok(Until { mapped: std_mapped(hello, &u.kind), ..u })
-    }
-
-    /// `kind` or `kind[key=value]`, with the kind taken as written: not checked against a game, and no standard kind.
-    pub(crate) fn split(s: &str) -> Result<Until> {
-        let (kind, cond) = match s.split_once('[') {
-            None => (s, None),
-            Some((k, rest)) => {
-                let inner = rest.strip_suffix(']').context(player_text::G_BAD_CONDITION)?;
-                let (key, value) = inner.split_once('=').filter(|(k, v)| !k.is_empty() && !v.is_empty()).context(player_text::G_BAD_CONDITION)?;
-                (k, Some((key.to_string(), value.to_string())))
-            }
-        };
-        Ok(Until { raw: s.to_string(), kind: kind.to_string(), cond, mapped: vec![] })
-    }
-
-    pub fn matches(&self, e: &protocol::Event) -> bool {
-        self.matches_data(&e.kind, &e.data)
-    }
-
-    /// `matches` over a stored row's kind and data (`score` reads the trace, not live events).
-    pub(crate) fn matches_data(&self, kind: &str, data: &serde_json::Value) -> bool {
-        (kind == self.kind || self.mapped.iter().any(|m| m == kind))
-            && self.cond.as_ref().is_none_or(|(k, v)| {
-                // `false`, `3` compare as JSON values, anything else as the string
-                let want = serde_json::from_str::<serde_json::Value>(v).ok();
-                data.get(k).is_some_and(|d| d.as_str() == Some(v.as_str()) || want.as_ref() == Some(d))
-            })
     }
 }
 
@@ -299,7 +262,7 @@ pub(crate) fn tap_loop(run: &mut Run, spec: &TapSpec) -> Result<TapOut> {
             let got = run.step_until(&[], spec.wait, Some(("dialogue_line", &|e: &protocol::Event| matches(e) || is_page(e))), None)?;
             hit = got.iter().find(|e| matches(e)).cloned();
             events.extend(got);
-            if hit.is_some() || run.died || run.closed {
+            if hit.is_some() || run.halted() {
                 break 'taps;
             }
         }
@@ -309,7 +272,7 @@ pub(crate) fn tap_loop(run: &mut Run, spec: &TapSpec) -> Result<TapOut> {
             let got = run.step(&[], spec.release, None)?;
             hit = got.iter().find(|e| matches(e)).cloned();
             events.extend(got);
-            if hit.is_some() || run.died || run.closed {
+            if hit.is_some() || run.halted() {
                 break 'taps;
             }
         }
@@ -321,7 +284,7 @@ pub(crate) fn tap_loop(run: &mut Run, spec: &TapSpec) -> Result<TapOut> {
             hit = got.iter().find(|e| matches(e)).cloned();
             shown |= got.iter().any(&is_page);
             events.extend(got);
-            if hit.is_some() || run.died || run.closed {
+            if hit.is_some() || run.halted() {
                 break 'taps;
             }
         }
@@ -386,7 +349,7 @@ pub(crate) fn exec(run: &mut Run, cmd: Command, out: &mut impl Write, show: &Sho
             let streak = if idle { run.trailing_idle_steps()? + 1 } else { 0 };
             let tip = streak > IDLE_TIP_AFTER && (streak - IDLE_TIP_AFTER - 1).is_multiple_of(IDLE_TIP_AFTER);
             let events = run.step(&buttons, frames, tip.then_some("batch_steps"))?;
-            last |= run.died;
+            last |= run.halted();
             writeln!(out, "tick {}", run.tick)?;
             for e in events.iter().filter(shown) {
                 writeln!(out, "{}", event_line(e))?;
@@ -405,7 +368,7 @@ pub(crate) fn exec(run: &mut Run, cmd: Command, out: &mut impl Write, show: &Sho
         }
         Command::WaitUntil { until, max } => {
             let events = run.step_until(&[], max, Some((&until.raw, &|e| until.matches(e))), None)?;
-            last |= run.died;
+            last |= run.halted();
             writeln!(out, "tick {}", run.tick)?;
             for e in events.iter().filter(shown) {
                 writeln!(out, "{}", event_line(e))?;
@@ -425,8 +388,8 @@ pub(crate) fn exec(run: &mut Run, cmd: Command, out: &mut impl Write, show: &Sho
             // one press and one release. --mash (press every other frame, no waiting) is opt-in.
             let spec = TapSpec { button: &button, until: until.as_ref(), max, press, release, paced: until.is_some() && !mash, wait };
             let TapOut { events, taps, hit } = tap_loop(run, &spec)?;
-            run.cut |= run.died; // the loop ends at a death, before its press, release or taps are done
-            last |= run.died;
+            run.cut |= run.halted(); // the loop ends at a death or the run's end, before its press, release or taps are done
+            last |= run.halted();
             writeln!(out, "tick {}", run.tick)?;
             for e in events.iter().filter(shown) {
                 // Every page that fired, in order, as `say ...`; other events as usual.
@@ -480,6 +443,9 @@ pub(crate) fn exec(run: &mut Run, cmd: Command, out: &mut impl Write, show: &Sho
             // a run that did not start in this process (a fork, a resume) never printed the `new` hints: show them here
             for l in facts::preamble(&run.header, &run.hello, &show.view) {
                 writeln!(out, "{}", show.map(&l))?;
+            }
+            if let Some(g) = run.goal_line() {
+                writeln!(out, "{}", show.map(g))?;
             }
             if show.notes.is_some() {
                 writeln!(out, "{}", show.map(notes_help(&run.header)))?;
@@ -635,7 +601,7 @@ fn run_line_buffered(run: &mut Run, line: &str, out: &mut Vec<u8>, show: &Show, 
     }
     let k = cmds.len();
     let step = cmds.iter().any(Command::is_input); // all inputs, or one read: a batch holds nothing else
-    run.died = false;
+    run.clear_halt();
     for (i, cmd) in cmds.into_iter().enumerate() {
         if n > 1 {
             writeln!(out, "> {}", show.map(segs[i]))?;
@@ -645,7 +611,7 @@ fn run_line_buffered(run: &mut Run, line: &str, out: &mut Vec<u8>, show: &Show, 
         exec(run, cmd, out, show, i + 1 == k, later).with_context(|| player_text::fill(player_text::CMD_FAILED_CTX, &[("n", &(i + 1).to_string()), ("of", &n.to_string()), ("seg", segs[i]), ("tick", &run.tick.to_string())]).into_string())?;
         st.ran = i + 1;
         st.tick_after = run.tick;
-        if run.died {
+        if run.halted() {
             run.set_dropped(later);
             break;
         }
@@ -654,13 +620,16 @@ fn run_line_buffered(run: &mut Run, line: &str, out: &mut Vec<u8>, show: &Show, 
         let receipt = run.commit_call(line, &String::from_utf8_lossy(out))?;
         st.tick_after = run.tick;
         if receipt.closed {
-            // The step that used up the budget: the store closed the run in the same commit. The word is the one
+            // The step that ended the run (its goal, its loss or its limit): the store closed the run in the same commit. The word is the one
             // `quit` has always printed; it follows the commit, so the stored observation is the text without it.
             st.closed = true;
+            if let Some(l) = receipt.end_reason.and_then(player_text::ending_line) {
+                writeln!(out, "{}", show.map(l))?;
+            }
             writeln!(out, "closed")?;
         }
     }
-    if !run.died {
+    if !run.halted() {
         st.ran = n;
     }
     Ok(if quit { Flow::Quit } else { Flow::Done })

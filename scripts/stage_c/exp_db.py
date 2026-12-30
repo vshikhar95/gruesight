@@ -7,7 +7,7 @@ from pathlib import Path
 # Mirrors src/store/mod.rs. test_python_constants_match_rust reads that file and compares, so the two cannot drift silently.
 DB_FILE = "playtrace.db"
 APPLICATION_ID = 0x5054_5257   # "PTRW"
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 MIN_SQLITE = (3, 51, 3)        # below this SQLite has a rare WAL corruption bug (sqlite.org/wal.html section 11)
 BUSY_TIMEOUT_MS = 10_000
 SYNCED_DIRS = ("Desktop", "Documents", "Library/Mobile Documents", "Library/CloudStorage", "Dropbox")
