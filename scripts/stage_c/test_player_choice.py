@@ -464,7 +464,7 @@ def test_two_launcher_shas_in_one_experiment_are_refused(new_exp):
 # ---- the ledger field names ----
 
 NEW = {"connector", "provider", "player_model", "cost_basis", "preset", "tokens_in", "tokens_out", "run_config_sha256", "budget_shown", "claims_told", "note_limit", "turn_cap",
-       "step_deadline_secs", "rebuild_secs", "continue_until_budget", "max_resumes", "told_placement", "why", "history_steps"}
+       "step_deadline_secs", "rebuild_secs", "continue_until_budget", "max_resumes", "told_placement", "why", "history_steps", "goal", "goal_text", "lose", "tick_budget"}
 
 
 def test_the_ledger_field_names_are_the_same_in_the_ledger_the_row_builders_and_the_exporter():

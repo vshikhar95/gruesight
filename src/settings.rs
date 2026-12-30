@@ -4,7 +4,7 @@
 
 use crate::facts::{Facts, View};
 use crate::protocol::*;
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -425,6 +425,18 @@ pub struct RunConfig {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StoreCfg {
+    /// The game event that reaches the run's goal, `kind` or `kind[key=value]` (default: none). The run closes `goal_reached` on that very tick.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub goal: Option<String>,
+    /// The goal in the words every player reads (default: the event itself). Needs `goal`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub goal_text: Option<String>,
+    /// The game event that loses the run, written like `goal` (default: none, so a run plays on after a death). The run closes `lost` on that very tick.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lose: Option<String>,
+    /// Ticks the run may play; it closes `tick_budget` after the last one, in the middle of a step if need be (default: none). A fork counts from its cut.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tick_budget: Option<u64>,
     /// Played steps after which the run closes (default: none).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step_budget: Option<u64>,
@@ -497,10 +509,19 @@ pub const MAX_NOTE_LIMIT: u64 = 4000;
 
 impl StoreCfg {
     fn check(&self, what: &str) -> Result<()> {
-        for (k, v) in [("step_budget", self.step_budget), ("turn_cap", self.turn_cap), ("note_limit", self.note_limit), ("step_deadline_secs", self.step_deadline_secs), ("rebuild_secs", self.rebuild_secs), ("max_resumes", self.max_resumes), ("history_steps", self.history_steps)] {
+        for (k, v) in [("tick_budget", self.tick_budget), ("step_budget", self.step_budget), ("turn_cap", self.turn_cap), ("note_limit", self.note_limit), ("step_deadline_secs", self.step_deadline_secs), ("rebuild_secs", self.rebuild_secs), ("max_resumes", self.max_resumes), ("history_steps", self.history_steps)] {
             if v == Some(0) {
                 bail!("{what}: store.{k} must be at least 1");
             }
+        }
+        for (k, v) in [("goal", &self.goal), ("lose", &self.lose)] {
+            if let Some(c) = v {
+                crate::until::Until::split(c).with_context(|| format!("{what}: store.{k} = {c:?}"))?;
+            }
+        }
+        if let Some(t) = &self.goal_text {
+            // every player reads it as one line; whether the goal it goes with is here or on the run a fork continues is known when the run is made
+            ensure!(!t.trim().is_empty() && t.chars().count() <= 300 && !t.chars().any(char::is_control), "{what}: store.goal_text must be one line of 1 to 300 characters");
         }
         if let Some(n) = self.note_limit
             && n > MAX_NOTE_LIMIT
@@ -533,6 +554,11 @@ impl StoreCfg {
     /// `other`'s keys over this one's (a fork's config over its parent's row).
     pub fn over(&self, other: &StoreCfg) -> StoreCfg {
         StoreCfg {
+            goal: other.goal.clone().or_else(|| self.goal.clone()),
+            // words belong to the goal they were written for
+            goal_text: other.goal_text.clone().or_else(|| if other.goal.is_some() { None } else { self.goal_text.clone() }),
+            lose: other.lose.clone().or_else(|| self.lose.clone()),
+            tick_budget: other.tick_budget.or(self.tick_budget),
             step_budget: other.step_budget.or(self.step_budget),
             turn_cap: other.turn_cap.or(self.turn_cap),
             note_limit: other.note_limit.or(self.note_limit),

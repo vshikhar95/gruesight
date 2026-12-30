@@ -46,6 +46,9 @@ pub struct PromptArgs {
     /// Print only this part, raw and without a trailing newline.
     #[arg(long, value_parser = ["system", "user"], conflicts_with = "json")]
     pub part: Option<String>,
+    /// The run's goal line (`Knobs::goal_line`): taken from `--run`, or given by `playtrace play`.
+    #[arg(skip)]
+    pub goal: Option<String>,
 }
 
 pub struct Rendered {
@@ -81,12 +84,16 @@ const PLAY_SHOWN: &str = "Play about {acts} steps; the session ends after the la
 const PLAY_SHOWN_BASH: &str = "Play about {acts} act commands; the session ends after the last one.";
 
 pub fn render(a: &PromptArgs) -> Result<Rendered> {
-    let shown = match &a.run {
-        Some(run) => crate::player_text::read_knobs(run, None)?.budget_shown,
-        None => a.budget_shown.clone().unwrap_or_else(|| "hidden".into()),
+    let (shown, goal) = match &a.run {
+        Some(run) => {
+            let k = crate::player_text::read_knobs(run, None)?;
+            (k.budget_shown.clone(), k.goal_line().map(crate::player_text::PlayerText::into_string))
+        }
+        None => (a.budget_shown.clone().unwrap_or_else(|| "hidden".into()), a.goal.clone()),
     };
     let shown_line = if template_of(a) == "player-1" { PLAY_SHOWN_BASH } else { PLAY_SHOWN };
-    let play = if shown == "hidden" { PLAY_HIDDEN.to_string() } else { shown_line.replace("{acts}", &a.acts.to_string()) };
+    // a goal takes the place of "as far as you can"; what the budget line says of a limit stays with the settings' own sentences (`Knobs::instructions`)
+    let play = if let Some(g) = goal { g } else if shown == "hidden" { PLAY_HIDDEN.to_string() } else { shown_line.replace("{acts}", &a.acts.to_string()) };
     let fill = |t: &str, call: &str, nb: &str| {
         t.replace("{play}", &play).replace("{call}", call).replace("{continuing}", if a.continuing { CONTINUING } else { "" }).replace("{notebook}", nb).replace("{acts}", &a.acts.to_string()).replace("{end}", if a.reflect { "." } else { "; the session ends after the last one." })
     };
@@ -137,7 +144,7 @@ mod tests {
     use super::*;
 
     fn args(shown: Option<&str>) -> PromptArgs {
-        PromptArgs { role: "player".into(), transport: "mcp".into(), acts: 25, budget_shown: shown.map(String::from), run: None, continuing: false, template: None, notebook_read: false, notebook_write: false, reflect: false, json: false, part: None }
+        PromptArgs { role: "player".into(), transport: "mcp".into(), acts: 25, budget_shown: shown.map(String::from), run: None, continuing: false, template: None, notebook_read: false, notebook_write: false, reflect: false, json: false, part: None, goal: None }
     }
 
     /// The `player-2` user prompt names a step count only when the run shows its budget (design D13); under `hidden`, and with no
@@ -154,6 +161,14 @@ mod tests {
         }
         let r = render(&args(Some("hidden"))).unwrap();
         assert!(!r.system.contains("25"));
+    }
+
+    /// A run with a goal: its line is the user prompt, whatever the run shows of its budget.
+    #[test]
+    fn a_goal_takes_the_place_of_playing_as_far_as_you_can() {
+        for shown in ["hidden", "start"] {
+            assert_eq!(render(&PromptArgs { goal: Some("Goal: win.".into()), ..args(Some(shown)) }).unwrap().user, "Goal: win.");
+        }
     }
 
     /// A template id identifies one text: ids are unique, no two ids share a text, and no other source file carries a copy

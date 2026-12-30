@@ -38,7 +38,9 @@ pub struct Run {
     pub autocommit: bool,
     /// A death (an event of the standard kind `fail`) cut the latest step short: the rest of the call is dropped.
     pub died: bool,
-    /// ... and the input that died stopped short of the ticks it asked for (so its own rest was not run).
+    /// The run's goal, its loss or its last tick cut the latest step short: the rest of the call is dropped and its commit closes the run.
+    pub over: bool,
+    /// ... and the input that did so stopped short of the ticks it asked for (so its own rest was not run).
     pub cut: bool,
     /// The run store this engine commits to; `None` for a read-only replay, which cannot step.
     pub(crate) store: Option<Store>,
@@ -142,6 +144,16 @@ pub struct Sample {
     pub layout: Option<LayoutResponse>,
 }
 
+/// What one input did (`Run::drive`).
+struct Driven {
+    tick: u64,
+    events: Vec<Event>,
+    hashes: Vec<HashRecord>,
+    died: bool,
+    /// The run's goal, its loss or its last tick was reached.
+    over: bool,
+}
+
 impl Run {
     /// Start a new run: hello, reset, header, hash at tick 0.
     pub fn create(game: &Game, seed: u32, start: Option<String>, mode: Mode, allow_dirty: bool, strict: bool, extra: Extra) -> Result<Run> {
@@ -176,6 +188,8 @@ impl Run {
             bail!("unknown start {start:?}; the adapter offers {:?}", hello.starts);
         }
         let settings = merge_settings(&hello, &game.cfg.settings)?;
+        let st = &extra.store;
+        let ends = crate::run_store::Endings::of(&crate::store::runs::Ends { goal: st.goal.clone(), goal_text: st.goal_text.clone(), lose: st.lose.clone(), tick_budget: st.tick_budget }, &hello, 0)?;
         let opening = adapter.reset(seed, &start, &settings)?;
         let (hints, told_override) = crate::facts::override_told(&hello.hints, extra.told_file.as_deref());
         let nf = extra.fields;
@@ -241,13 +255,13 @@ impl Run {
         };
         let mut run = Run::engine(dir, header, hello, adapter, 0);
         run.last_hash_tick = Some(0);
-        run.store = Some(Store::new(conn, id, lock, 0, 0));
+        run.store = Some(Store::new(conn, id, lock, 0, 0, ends));
         Ok(run)
     }
 
     /// A run around a live adapter at `tick`, with no store link (the callers add it).
     pub(crate) fn engine(dir: &Path, header: Header, hello: Hello, adapter: Adapter, tick: u64) -> Run {
-        Run { dir: dir.to_path_buf(), header, hello, adapter: Some(adapter), tick, last_hash_tick: None, closed: false, invocation: Invocation::from_env(), harness: false, autocommit: false, died: false, cut: false, store: None, watch: None }
+        Run { dir: dir.to_path_buf(), header, hello, adapter: Some(adapter), tick, last_hash_tick: None, closed: false, invocation: Invocation::from_env(), harness: false, autocommit: false, died: false, over: false, cut: false, store: None, watch: None }
     }
 
     /// Spawn a fresh adapter, reset with the header's parameters and replay every input,
@@ -434,6 +448,15 @@ impl Run {
         Ok(inputs.iter().rev().take_while(|i| i.buttons.is_empty() && i.frames <= 2).count())
     }
 
+    /// Nothing more of the call may run: the player died, the run met its end, or it is closed.
+    pub fn halted(&self) -> bool {
+        self.died || self.over || self.closed
+    }
+
+    pub(crate) fn clear_halt(&mut self) {
+        (self.died, self.over, self.cut) = (false, false, false);
+    }
+
     /// `tip` names a harness hint shown with this step; it is recorded in the act event.
     pub fn step(&mut self, buttons: &[String], frames: u32, tip: Option<&str>) -> Result<Vec<Event>> {
         self.step_until(buttons, frames, None, tip)
@@ -447,8 +470,7 @@ impl Run {
     /// this method returns). On adapter failure nothing of the step is kept and the run is closed.
     pub fn step_until(&mut self, buttons: &[String], frames: u32, until: Option<Until>, tip: Option<&str>) -> Result<Vec<Event>> {
         self.ensure_steppable()?;
-        self.died = false;
-        self.cut = false;
+        self.clear_halt();
         // Set before the adapter steps: from here the engine can be ahead of the database, so a failure anywhere
         // below (the adapter, a file append) must leave `stale` to `rollback`.
         self.store_mut()?.dirty = true;
@@ -456,7 +478,7 @@ impl Run {
         let requested = u64::from(frames);
         let wall_start = now_ms();
         match self.drive(buttons, frames, until.map(|u| u.1)) {
-            Ok((tick, events, hashes, died)) => {
+            Ok(Driven { tick, events, hashes, died, over }) => {
                 let frames = (tick - start) as u32;
                 let mut data = json!({"buttons": buttons, "frames": frames});
                 if let Some((name, _)) = until {
@@ -485,8 +507,8 @@ impl Run {
                     self.last_hash_tick = Some(h.tick);
                 }
                 self.tick = tick;
-                self.died = died;
-                self.cut = died && u64::from(frames) < requested;
+                (self.died, self.over) = (died, over);
+                self.cut = self.halted() && u64::from(frames) < requested;
                 let st = self.store_mut()?;
                 st.pending.inputs.push(input);
                 st.pending.events.extend(rows);
@@ -508,29 +530,43 @@ impl Run {
     /// A chunk that holds a death (an event of the standard kind `fail`, by the header's mapping, never by the
     /// raw kind name) is the last one: the input stops there and the last flag is true. This is the one rule
     /// for what a step is (design section 11), so it applies to every step: a player's, autoplay's and `--auto-advance`'s.
-    fn drive(&mut self, buttons: &[String], frames: u32, until: Option<&dyn Fn(&Event) -> bool>) -> Result<(u64, Vec<Event>, Vec<HashRecord>, bool)> {
+    /// The same holds for what ends the run: with a goal or a losing event the step also goes one frame at a time and stops on the tick
+    /// of that event, and no step passes the run's last tick (`over`; the commit then closes the run).
+    fn drive(&mut self, buttons: &[String], frames: u32, until: Option<&dyn Fn(&Event) -> bool>) -> Result<Driven> {
         let n = self.header.hash_interval;
+        let ends = std::mem::take(&mut self.store_mut()?.ends);
+        let r = self.drive_to(buttons, frames, until, &ends, n);
+        self.store_mut()?.ends = ends;
+        r
+    }
+
+    fn drive_to(&mut self, buttons: &[String], frames: u32, until: Option<&dyn Fn(&Event) -> bool>, ends: &crate::run_store::Endings, n: u64) -> Result<Driven> {
         let (mut tick, mut left) = (self.tick, u64::from(frames));
+        if let Some(last) = ends.last_tick {
+            left = left.min(last.saturating_sub(tick));
+        }
         let (mut events, mut hashes) = (vec![], vec![]);
         let hello = self.hello.clone();
         let fail_kinds = crate::run_store::fail_kinds(&self.header);
-        let mut died = false;
+        let (mut died, mut over) = (false, false);
         while left > 0 {
-            let chunk = if until.is_some() { 1 } else { ((tick / n + 1) * n - tick).min(left) };
+            let chunk = if until.is_some() || !ends.events.is_empty() { 1 } else { ((tick / n + 1) * n - tick).min(left) };
             let got = self.adapter().step(&hello, buttons, chunk as u32, tick)?;
             let hit = until.is_some_and(|f| got.iter().any(f));
             died = got.iter().any(|e| fail_kinds.contains(&e.kind));
+            over = got.iter().any(|e| ends.events.iter().any(|u| u.matches(e)));
             events.extend(got);
             tick += chunk;
             left -= chunk;
+            over |= ends.last_tick == Some(tick);
             if tick % n == 0 {
                 hashes.push(self.fetch_hash(tick)?);
             }
-            if hit || died {
+            if hit || died || over {
                 break;
             }
         }
-        Ok((tick, events, hashes, died))
+        Ok(Driven { tick, events, hashes, died, over })
     }
 
     pub fn perceive(&mut self) -> Result<Perception> {

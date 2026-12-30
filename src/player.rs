@@ -262,9 +262,9 @@ impl Pinned {
         self.role == "reflect"
     }
 
-    /// The server instructions: the retry rule, and the budget when the run says it at the start.
+    /// The server instructions: the retry rule, the run's goal, and the budget when the run says it at the start.
     pub fn instructions(&self) -> String {
-        format!("{INSTRUCTIONS}{}", self.knobs.instructions_budget().as_deref().unwrap_or_default())
+        format!("{INSTRUCTIONS}{}", self.knobs.instructions(!self.reflect()))
     }
 
     pub fn knobs(&self) -> &Knobs {

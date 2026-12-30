@@ -20,7 +20,7 @@ use std::time::Duration;
 /// The file inside the workspace directory (docs/run-data-model.md section 1).
 pub const DB_FILE: &str = "playtrace.db";
 pub const SCHEMA_SQL: &str = include_str!("../../schema/workspace.sql");
-pub(crate) const SCHEMA_VERSION: i64 = 2;
+pub(crate) const SCHEMA_VERSION: i64 = 3;
 const APPLICATION_ID: i64 = 0x5054_5257; // "PTRW"
 /// Below this SQLite has a rare WAL corruption bug (sqlite.org/wal.html section 11).
 const MIN_SQLITE: i32 = 3_051_003;
@@ -244,21 +244,23 @@ fn open_with(workspace: &Path, home: &Path, sqlite_version: i32) -> Result<Conne
     Ok(c)
 }
 
-/// The version 1 and the version 2 part of the schema file.
-fn schema_parts() -> (&'static str, &'static str) {
-    SCHEMA_SQL.split_once("\n-- ==== schema version 2 ====\n").expect("schema/workspace.sql has the version 2 line")
+/// The parts of the schema file, version 1 first: each later part is what a migration to that version runs.
+fn schema_parts() -> [&'static str; SCHEMA_VERSION as usize] {
+    let (v1, rest) = SCHEMA_SQL.split_once("\n-- ==== schema version 2 ====\n").expect("schema/workspace.sql has the version 2 line");
+    let (v2, v3) = rest.split_once("\n-- ==== schema version 3 ====\n").expect("schema/workspace.sql has the version 3 line");
+    [v1, v2, v3]
 }
 
 /// What `migrate` did.
 #[derive(Debug, PartialEq)]
 pub enum Migrated {
-    /// Version 1 became version 2; the copy of the database as it was before.
+    /// The database is this build's version now; the copy of it as it was before.
     Done { backup: PathBuf },
     Already,
 }
 
-/// Bring the workspace's version 1 database to version 2: a copy of it is written beside it first, then the version 2 part of
-/// the schema runs in one transaction. Nothing that is already there changes. There is no way back but the copy. Whether it is safe to migrate now (no
+/// Bring an older workspace database to this build's version: a copy of it is written beside it first (`playtrace.v<its version>.db`), then the parts of
+/// the schema it lacks run in one transaction. Nothing that is already there changes. There is no way back but the copy. Whether it is safe to migrate now (no
 /// experiment running or unsealed) is the caller's question.
 pub fn migrate(workspace: &Path) -> Result<Migrated> {
     let path = realpath(&std::env::current_dir()?.join(workspace))?.join(DB_FILE);
@@ -271,21 +273,23 @@ pub fn migrate(workspace: &Path) -> Result<Migrated> {
         ensure!((1..=SCHEMA_VERSION).contains(&ver), "unsupported Playtrace workspace schema version {ver} (this build knows {SCHEMA_VERSION})");
         Ok(ver)
     };
-    if version(&c)? == SCHEMA_VERSION {
+    let from = version(&c)?;
+    if from == SCHEMA_VERSION {
         return Ok(Migrated::Already);
     }
-    let backup = path.with_file_name("playtrace.v1.db");
+    let backup = path.with_file_name(format!("playtrace.v{from}.db"));
     ensure!(!backup.exists(), "{} already exists (an earlier migration's copy): move it away first", backup.display());
     c.pragma_update(None, "synchronous", "FULL")?;
     c.pragma_update(None, "fullfsync", true)?;
-    c.pragma_update(None, "foreign_keys", true)?;
+    c.pragma_update(None, "foreign_keys", false)?; // version 3 rebuilds `runs`; checked below, before the commit
     c.execute("VACUUM INTO ?1", [backup.to_str().context("the workspace path is not UTF-8")?])?;
     std::fs::set_permissions(&backup, std::fs::metadata(&path)?.permissions())?;
     write_tx(&mut c, |tx| {
-        if version(tx)? == 1 {
-            tx.execute_batch(schema_parts().1)?;
-            tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        for part in &schema_parts()[usize::try_from(version(tx)?)?..] {
+            tx.execute_batch(part)?;
         }
+        ensure!(!tx.prepare("PRAGMA foreign_key_check")?.exists([])?, "the migrated database would hold a row that points at nothing; nothing was changed");
+        tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         Ok(())
     })?;
     Ok(Migrated::Done { backup })
@@ -302,7 +306,7 @@ fn ids(c: &Connection) -> Result<(i64, i64)> {
 /// Adapted from Codex's `workspace::open` (codex/local-workflow).
 fn check_ids(app: i64, ver: i64) -> Result<()> {
     ensure!(app == APPLICATION_ID, "not a Playtrace workspace database");
-    ensure!(ver != 1, "this workspace database is schema version 1 and this build needs {SCHEMA_VERSION}: run `playtrace workspace migrate` (when no experiment is running)");
+    ensure!(!(1..SCHEMA_VERSION).contains(&ver), "this workspace database is schema version {ver} and this build needs {SCHEMA_VERSION}: run `playtrace workspace migrate` (when no experiment is running)");
     ensure!(ver == SCHEMA_VERSION, "unsupported Playtrace workspace schema version {ver} (this build knows {SCHEMA_VERSION})");
     Ok(())
 }
@@ -445,16 +449,36 @@ mod tests {
 
     #[test]
     fn a_migrated_database_is_a_fresh_one_with_the_old_rows() {
+        for from in 1..SCHEMA_VERSION {
+            migrates_from(from);
+        }
+    }
+
+    /// The same run is written to a new database (what its export must be) and, as rows, to one of version `from`.
+    fn migrates_from(from: i64) {
+        let (_new, mut now) = testkit::open_tmp();
+        let run = testkit::new_run(&mut now, runs::NewRun::default());
+        testkit::step(&mut now, &run, 0, 0, 4, vec![testkit::ev(2, Some("fail"))]);
+        commit::close_run(&mut now, &run, runs::EndReason::Quit).unwrap();
+        let sha = export::read_export(&now, &run).unwrap().run_sha256;
+
         let d = tempfile::tempdir().unwrap();
-        let mut v1 = Connection::open(d.path().join(DB_FILE)).unwrap();
-        v1.execute_batch(schema_parts().0).unwrap();
-        v1.pragma_update(None, "application_id", APPLICATION_ID).unwrap();
-        v1.pragma_update(None, "user_version", 1).unwrap();
-        let run = testkit::new_run(&mut v1, runs::NewRun::default());
-        testkit::step(&mut v1, &run, 0, 0, 4, vec![testkit::ev(2, Some("fail"))]);
-        commit::close_run(&mut v1, &run, runs::EndReason::Quit).unwrap();
-        let sha = export::read_export(&v1, &run).unwrap().run_sha256;
-        drop(v1);
+        let old = Connection::open(d.path().join(DB_FILE)).unwrap();
+        for part in &schema_parts()[..usize::try_from(from).unwrap()] {
+            old.execute_batch(part).unwrap();
+        }
+        old.pragma_update(None, "application_id", APPLICATION_ID).unwrap();
+        old.pragma_update(None, "user_version", from).unwrap();
+        old.execute("ATTACH ?1 AS now", [now.path().unwrap()]).unwrap();
+        for t in ["games", "game_builds", "runs", "steps", "inputs", "events", "hashes", "observations"] {
+            let cols: Vec<String> = old.prepare(&format!("SELECT name FROM pragma_table_info('{t}', 'main')")).unwrap().query_map([], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap();
+            // the rows of a closed run go in while it is open
+            let pick = cols.join(", ");
+            let from_cols = if t == "runs" { pick.replace(", closed, end_reason", ", 0, NULL") } else { pick.clone() };
+            old.execute_batch(&format!("INSERT INTO main.{t} ({pick}) SELECT {from_cols} FROM now.{t}")).unwrap();
+        }
+        old.execute_batch("UPDATE main.runs SET closed = 1, end_reason = 'quit'; DETACH now").unwrap();
+        drop(old);
 
         let e = open_in(d.path()).unwrap_err().to_string();
         assert!(e.contains("workspace migrate"), "{e}");
@@ -465,8 +489,12 @@ mod tests {
         assert_eq!(objects(&c), objects(&open_in(fresh.path()).unwrap()));
         assert_eq!(export::read_export(&c, &run).unwrap().run_sha256, sha, "a run's export is what it was");
         // the copy is the database as it was
-        let old = Connection::open(backup).unwrap();
-        assert_eq!((ids(&old).unwrap(), export::read_export(&old, &run).unwrap().run_sha256), ((APPLICATION_ID, 1), sha));
+        let old = Connection::open(&backup).unwrap();
+        assert_eq!(backup.file_name().unwrap().to_str().unwrap(), format!("playtrace.v{from}.db"));
+        assert_eq!((ids(&old).unwrap(), old.query_row("SELECT count(*) FROM steps", [], |r| r.get::<_, i64>(0)).unwrap()), ((APPLICATION_ID, from), 1));
+        // the rules of a closed run hold after the rebuild
+        assert!(c.execute("UPDATE runs SET label = 'x'", []).unwrap_err().to_string().contains("closed_run_is_frozen"));
+        assert!(c.execute("DELETE FROM steps", []).unwrap_err().to_string().contains("closed_run_is_immutable"));
     }
 
     #[test]

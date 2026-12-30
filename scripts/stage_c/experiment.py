@@ -39,7 +39,7 @@ from exp_ledger import canonical_bytes, insert_row, rows, seal, snapshot, start,
 NUM = (int, float)
 ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*$")
 # the run settings the relay writes into each run's `[store]` table (relay_lib `runconfig`); each may be set at the top level of the manifest (all arms) and per arm (an arm's value wins)
-SETTING_TYPES = {"budget_shown": (str, 0), "claims_told": (bool, 0), "note_limit": (int, 0), "turn_cap": (int, 0), "step_deadline_secs": (int, 0), "rebuild_secs": (int, 0),
+SETTING_TYPES = {"goal": (str, 0), "goal_text": (str, 0), "lose": (str, 0), "tick_budget": (int, 0), "budget_shown": (str, 0), "claims_told": (bool, 0), "note_limit": (int, 0), "turn_cap": (int, 0), "step_deadline_secs": (int, 0), "rebuild_secs": (int, 0),
                  "continue_until_budget": (bool, 0), "max_resumes": (int, 0), "told_placement": (str, 0), "why": (bool, 0), "history_steps": (int, 0)}
 RUN_SETTINGS = tuple(SETTING_TYPES)
 # the binary's own rules for the same settings (src/settings.rs `StoreCfg::check`, `MAX_NOTE_LIMIT`); test_cross_language_constants.py reads that source and compares
@@ -126,7 +126,12 @@ def check_settings(d, where):
         raise ExperimentError("%s: told_placement must be one of %s, not %r" % (where, ", ".join(TOLD_PLACEMENT), d["told_placement"]))
     if "note_limit" in d and not 1 <= d["note_limit"] <= MAX_NOTE_LIMIT:
         raise ExperimentError("%s: note_limit must be from 1 to %d characters, not %d" % (where, MAX_NOTE_LIMIT, d["note_limit"]))
-    for k in ("turn_cap", "step_deadline_secs", "rebuild_secs", "max_resumes", "history_steps"):
+    for k in ("goal", "lose"):   # `kind` or `kind[key=value]`; whether the game reports the kind is known when the first run is made
+        if k in d and not re.fullmatch(r"[^\[\]\s]+(\[[^=\[\]]+=[^\[\]]+\])?", d[k]):
+            raise ExperimentError("%s: %s must be an event, `kind` or `kind[key=value]`, not %r" % (where, k, d[k]))
+    if "goal_text" in d and not (d["goal_text"].strip() and len(d["goal_text"]) <= 300 and d["goal_text"].isprintable()):
+        raise ExperimentError("%s: goal_text must be one line of 1 to 300 characters" % where)
+    for k in ("tick_budget", "turn_cap", "step_deadline_secs", "rebuild_secs", "max_resumes", "history_steps"):
         if k in d and d[k] < 1:
             raise ExperimentError("%s: %s must be at least 1, not %d" % (where, k, d[k]))
 

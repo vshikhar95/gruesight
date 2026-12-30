@@ -281,7 +281,17 @@ player_text! {
     CLOSED_WORD = "closed";
     /// `budget_shown = every_step`: the line after each result; `start`: the sentence after the server instructions.
     STEPS_LEFT = "Steps left: {left}.";
+    TICKS_LEFT = "Ticks left: {left}.";
     INSTRUCTIONS_BUDGET = " You have {budget} steps; the run ends after the last one.";
+    INSTRUCTIONS_TICKS = " You have {budget} ticks of game time; the run ends after the last one.";
+    /// A run with a goal: the same sentences for every player (the server instructions, the system prompt, `new` and `help`).
+    GOAL = "Goal: {goal}";
+    GOAL_EVENT = "make the game report `{event}`.";
+    GOAL_RULE = " The game itself decides when it is reached, and the run ends there. Keep playing until the run ends.";
+    LOSE_RULE = " The run is lost if the game reports `{event}`.";
+    /// What ended the run, before the word `closed`.
+    END_GOAL = "Goal reached.";
+    END_LOST = "The run is lost.";
 
     // ---- the line shapes of a three-line error
     ERROR_LINE = "error[{code}]: {msg}";
@@ -413,6 +423,9 @@ pub fn three_lines(code: &str, msg: &PlayerText, ran_line: &PlayerText, fix: Tpl
 /// The settings of a run a player can feel (the run row's `budget_shown`, `claims_told`, `note_limit` and the budget).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Knobs {
+    pub ends: crate::store::runs::Ends,
+    /// The tick the run's own play started at (a fork's cut).
+    pub from_tick: u64,
     pub step_budget: Option<u64>,
     pub fork_seq: u64,
     pub note_limit: u64,
@@ -430,7 +443,7 @@ pub fn read_knobs(dir: &Path, game: Option<&Path>) -> Result<Knobs> {
     let (workspace, id) = crate::workspace::locate(dir, game)?;
     ensure!(workspace.join(crate::store::DB_FILE).exists(), "no workspace database at {}: run {id} is not in that workspace", workspace.join(crate::store::DB_FILE).display());
     let r = crate::store::runs::read_run(&crate::store::open(&workspace)?, &id)?.with_context(|| format!("no such run {id}"))?;
-    Ok(Knobs { step_budget: r.step_budget, fork_seq: r.fork_seq, note_limit: r.note_limit, budget_shown: r.budget_shown, claims_told: r.claims_told })
+    Ok(Knobs::of(r))
 }
 
 /// `read_knobs` for a caller that may meet a run its resolved database does not hold (a legacy directory, no database at
@@ -445,14 +458,14 @@ pub fn read_knobs_or_default(dir: &Path, game: Option<&Path>) -> Result<Knobs> {
         return Ok(Knobs::default());
     }
     match crate::store::runs::read_run(&crate::store::open(&workspace)?, &id)? {
-        Some(r) => Ok(Knobs { step_budget: r.step_budget, fork_seq: r.fork_seq, note_limit: r.note_limit, budget_shown: r.budget_shown, claims_told: r.claims_told }),
+        Some(r) => Ok(Knobs::of(r)),
         None => bail!("run {id} is in no row of {}: a stored run's settings are not guessed", workspace.join(crate::store::DB_FILE).display()),
     }
 }
 
 impl Default for Knobs {
     fn default() -> Knobs {
-        Knobs { step_budget: None, fork_seq: 0, note_limit: 500, budget_shown: "hidden".into(), claims_told: false }
+        Knobs { ends: Default::default(), from_tick: 0, step_budget: None, fork_seq: 0, note_limit: 500, budget_shown: "hidden".into(), claims_told: false }
     }
 }
 
@@ -462,21 +475,62 @@ impl Knobs {
         self.step_budget.map(|b| b.saturating_sub(seq.saturating_sub(self.fork_seq)))
     }
 
-    /// The line `every_step` adds to a result that left the run open; nothing for any other setting.
-    pub fn steps_left_line(&self, seq: u64) -> Option<PlayerText> {
-        (self.budget_shown == "every_step").then(|| self.left_after(seq)).flatten().map(|n| fill(STEPS_LEFT, &[("left", &n.to_string())]))
+    pub(crate) fn of(r: crate::store::runs::RunRow) -> Knobs {
+        Knobs { from_tick: r.parent_tick.unwrap_or(0), ends: r.ends, step_budget: r.step_budget, fork_seq: r.fork_seq, note_limit: r.note_limit, budget_shown: r.budget_shown, claims_told: r.claims_told }
     }
 
-    /// The sentence `start` adds to the server instructions.
-    pub fn instructions_budget(&self) -> Option<PlayerText> {
-        (self.budget_shown == "start").then_some(self.step_budget).flatten().map(|b| fill(INSTRUCTIONS_BUDGET, &[("budget", &b.to_string())]))
+    /// Ticks still to play when the run is at `tick`; `None` when the run has no tick budget.
+    pub fn ticks_left(&self, tick: u64) -> Option<u64> {
+        self.ends.tick_budget.map(|b| b.saturating_sub(tick.saturating_sub(self.from_tick)))
+    }
+
+    /// The line `every_step` adds to a result that left the run open at `tick`; nothing for any other setting.
+    pub fn left_line(&self, seq: u64, tick: u64) -> Option<PlayerText> {
+        if self.budget_shown != "every_step" {
+            return None;
+        }
+        let steps = self.left_after(seq).map(|n| fill(STEPS_LEFT, &[("left", &n.to_string())]));
+        let ticks = self.ticks_left(tick).map(|n| fill(TICKS_LEFT, &[("left", &n.to_string())]));
+        match (steps, ticks) {
+            (Some(s), Some(t)) => Some(s.then_space(&t)),
+            (s, t) => s.or(t),
+        }
+    }
+
+    /// The run's goal and how it is lost, in one line: what every player of the run reads. `None` for a run without either.
+    pub fn goal_line(&self) -> Option<PlayerText> {
+        let lose = self.ends.lose.as_ref().map(|e| fill(LOSE_RULE, &[("event", e)]));
+        let Some(event) = &self.ends.goal else { return lose.map(|l| PlayerText(l.0.trim_start().to_owned())) };
+        let words = self.ends.goal_text.clone().unwrap_or_else(|| fill(GOAL_EVENT, &[("event", event)]).into_string());
+        let mut t = fill(GOAL, &[("goal", words.trim())]);
+        if !t.0.ends_with(['.', '!', '?']) {
+            t.0.push('.');
+        }
+        t.0.push_str(GOAL_RULE.as_str());
+        t.0.push_str(lose.as_ref().map_or("", |l| l.as_str()));
+        Some(t)
+    }
+
+    /// What the run's settings add to the server instructions (MCP) and the system prompt (`play`): the goal, always, and under `start` the budgets.
+    /// Empty for a run with neither. `playing`: false for the reflect role, which comes after the run and has no goal to reach.
+    pub fn instructions(&self, playing: bool) -> String {
+        let mut s = self.goal_line().filter(|_| playing).map(|g| format!(" {g}")).unwrap_or_default();
+        if self.budget_shown == "start" {
+            for (t, b) in [(INSTRUCTIONS_BUDGET, self.step_budget), (INSTRUCTIONS_TICKS, self.ends.tick_budget)] {
+                if let Some(b) = b {
+                    s.push_str(fill(t, &[("budget", &b.to_string())]).as_str());
+                }
+            }
+        }
+        s
     }
 
     /// The end reason the player-facing envelope carries (`_meta`, which a client may show the model). Under `hidden` none:
     /// the player must not learn that a budget closed the run (the closing result says `closed`). The turn cap is never shown.
-    /// The harness reads the reason from the store, not from here.
+    /// The harness reads the reason from the store, not from here. The goal and the loss are the player's own doing: always told.
     pub fn envelope_end_reason(&self, r: Option<crate::store::runs::EndReason>) -> Value {
         match r {
+            Some(r) if ending_line(r).is_some() => json!(r.as_str()),
             Some(r) if self.budget_shown != "hidden" && r != crate::store::runs::EndReason::TurnCap => json!(r.as_str()),
             _ => Value::Null,
         }
@@ -485,6 +539,15 @@ impl Knobs {
     /// The setting values, as `surface.json` records them.
     pub fn json(&self) -> Value {
         json!({"budget_shown": self.budget_shown, "claims_told": self.claims_told, "note_limit": self.note_limit, "step_budget": self.step_budget})
+    }
+}
+
+/// The line before the word `closed` when the game ended the run; a limit has none (whether the player knows of it is the run's `budget_shown`).
+pub fn ending_line(r: crate::store::runs::EndReason) -> Option<PlayerText> {
+    match r {
+        crate::store::runs::EndReason::GoalReached => Some(END_GOAL.text()),
+        crate::store::runs::EndReason::Lost => Some(END_LOST.text()),
+        _ => None,
     }
 }
 
@@ -505,18 +568,41 @@ mod tests {
         assert_eq!(table().as_object().unwrap().len(), ALL.len());
     }
 
+    /// One goal line for every player: the experiment's words when it gives them, else the event; then the rules that go with it.
+    #[test]
+    fn the_goal_line_names_the_goal_and_how_the_run_ends() {
+        use crate::store::runs::Ends;
+        let line = |goal: Option<&str>, text: Option<&str>, lose: Option<&str>| Knobs { ends: Ends { goal: goal.map(Into::into), goal_text: text.map(Into::into), lose: lose.map(Into::into), tick_budget: None }, ..Knobs::default() }.goal_line().map(PlayerText::into_string);
+        const RULE: &str = "The game itself decides when it is reached, and the run ends there. Keep playing until the run ends.";
+        assert_eq!(line(None, None, None), None);
+        assert_eq!(line(Some("coin"), None, None).unwrap(), format!("Goal: make the game report `coin`. {RULE}"));
+        assert_eq!(line(Some("coin"), Some("Pick up a coin"), Some("fall")).unwrap(), format!("Goal: Pick up a coin. {RULE} The run is lost if the game reports `fall`."));
+        assert_eq!(line(None, None, Some("fall")).unwrap(), "The run is lost if the game reports `fall`.");
+    }
+
+    #[test]
+    fn ticks_left_count_from_the_forks_cut() {
+        let mut k = Knobs { step_budget: Some(10), from_tick: 100, budget_shown: "every_step".into(), ..Knobs::default() };
+        k.ends.tick_budget = Some(60);
+        assert_eq!(k.left_line(3, 130).as_deref(), Some("Steps left: 7. Ticks left: 30."));
+        k.step_budget = None;
+        assert_eq!(k.left_line(3, 160).as_deref(), Some("Ticks left: 0."));
+        k.budget_shown = "start".into();
+        assert_eq!(k.instructions(true), " You have 60 ticks of game time; the run ends after the last one.");
+    }
+
     #[test]
     fn budget_lines_follow_the_setting() {
         let mut k = Knobs { step_budget: Some(10), fork_seq: 2, ..Knobs::default() };
-        assert_eq!((k.steps_left_line(5), k.instructions_budget()), (None, None), "hidden shows nothing");
+        assert_eq!((k.left_line(5, 0), k.instructions(true).as_str()), (None, ""), "hidden shows nothing");
         k.budget_shown = "every_step".into();
-        assert_eq!(k.steps_left_line(5).as_deref(), Some("Steps left: 7."));
-        assert_eq!(k.steps_left_line(12).as_deref(), Some("Steps left: 0."));
-        assert_eq!(k.instructions_budget(), None);
+        assert_eq!(k.left_line(5, 0).as_deref(), Some("Steps left: 7."));
+        assert_eq!(k.left_line(12, 0).as_deref(), Some("Steps left: 0."));
+        assert_eq!(k.instructions(true), "");
         k.budget_shown = "start".into();
-        assert_eq!((k.steps_left_line(5), k.instructions_budget().as_deref()), (None, Some(" You have 10 steps; the run ends after the last one.")));
+        assert_eq!((k.left_line(5, 0), k.instructions(true).as_str()), (None, " You have 10 steps; the run ends after the last one."));
         k.step_budget = None;
-        assert_eq!((k.steps_left_line(5), k.instructions_budget()), (None, None), "no budget, nothing to show");
+        assert_eq!((k.left_line(5, 0), k.instructions(true).as_str()), (None, ""), "no budget, nothing to show");
     }
 
     /// The player-facing envelope carries an end reason only when the run shows its budget, and never the turn cap.

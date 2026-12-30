@@ -11,7 +11,8 @@ from exp_db import ExperimentError
 PLAN_FIELDS = ("arm", "role", "chain", "seq", "checkpoint", "step_budget", "nb_src", "config_sha256", "manifest_sha256")   # from the plan row
 COUNT_FIELDS = exp_runstore.COUNT_KEYS                                                                                     # from run-counts
 PLAYER_FIELDS = ("connector", "provider", "player_model", "cost_basis", "preset")   # from the manifest's resolved player (experiment.player_of) and the arm config
-SETTING_FIELDS = ("budget_shown", "claims_told", "note_limit", "turn_cap", "step_deadline_secs", "rebuild_secs", "continue_until_budget", "max_resumes", "told_placement", "why", "history_steps")   # the run's effective settings: the first four from run-counts (when the binary prints them), the last two from the plan
+SETTING_FIELDS = ("budget_shown", "claims_told", "note_limit", "turn_cap", "step_deadline_secs", "rebuild_secs", "continue_until_budget", "max_resumes", "told_placement", "why", "history_steps",
+                  "goal", "goal_text", "lose", "tick_budget")   # the run's effective settings: the first four from run-counts (when the binary prints them), the rest from the plan
 DEFAULT_STEP_DEADLINE_SECS, DEFAULT_REBUILD_SECS = 300, 600   # src/settings.rs: not on the run row, so the plan's value or these (test_cross_language_constants)
 DERIVED = PLAN_FIELDS + COUNT_FIELDS + PLAYER_FIELDS + SETTING_FIELDS + ("freeze_sha", "exploratory", "plumbing")   # the last three come from the experiment: the freeze record and the manifest
 CALLER = {k: v for k, v in exp_ledger.FIELDS.items() if k not in DERIVED}   # name -> kind
@@ -54,7 +55,7 @@ def build_row(exp, given, bin):
         row["preset"] = preset
     row["step_deadline_secs"] = plan[pi].get("step_deadline_secs", DEFAULT_STEP_DEADLINE_SECS)
     row["rebuild_secs"] = plan[pi].get("rebuild_secs", DEFAULT_REBUILD_SECS)
-    row.update({k: plan[pi][k] for k in ("continue_until_budget", "max_resumes", "told_placement", "why", "history_steps") if k in plan[pi]})   # from the plan only when the manifest sets them (the binary's defaults are not stamped)
+    row.update({k: plan[pi][k] for k in ("continue_until_budget", "max_resumes", "told_placement", "why", "history_steps", "goal", "goal_text", "lose", "tick_budget") if k in plan[pi]})   # from the plan only when the manifest sets them (the binary's defaults are not stamped)
     if exp.m.get("plumbing"):
         row["plumbing"] = True   # every row of a `plumbing = true` manifest says so (its numbers are never a result); a caller cannot change it. The manifest's sha is pinned, so the flag cannot be flipped after `start`
     if exp.m.get("exploratory"):

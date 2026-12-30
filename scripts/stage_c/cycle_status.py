@@ -5,7 +5,7 @@ usage: cycle_status.py <run> <arm> <cid> <ingest_rc> <replay_rc> <player>   -> o
 
 status: ok | unknown_model (claude.json missing, empty, truncated or without modelUsage: the player is unproven)
         | INVALID_model (a model other than the player ran, e.g. an advisor) | INVALID_replay | INVALID_ingest
-        | INVALID_adapter (the trace's run_end reason is adapter_error; only when the rest would be ok). step_budget, turn_cap, closed_by_harness and quit are ok.
+        | INVALID_adapter (the trace's run_end reason is adapter_error; only when the rest would be ok). every other reason is ok.
 analyze.py keeps only status == ok (a row without a status is a pre-guard ledger row and counts as ok).
 cost: OTel cost_usd summed over model_request lines of agent.jsonl when ingest succeeded and found some, else claude.json's
 total_cost_usd, else None (src "missing"): never 0 for an unknown cost.
@@ -15,7 +15,7 @@ cumulative diffs (spec 4.4): reflect_cost = reflect total - play total, recognit
 import json, os, sys, tempfile
 
 
-# the run_end reasons the store writes: step_budget (the normal end), turn_cap, closed_by_harness and quit are not failures of the run; only the adapter dying is
+# the run_end reasons the store writes: goal_reached, lost, tick_budget and step_budget (the normal ends), player_stuck, turn_cap, closed_by_harness and quit are not failures of the run; only the adapter dying is
 ADAPTER_ENDS = ("adapter_error", "adapter_failed")
 
 
@@ -187,7 +187,7 @@ def _test():
     for name, d, st, cost, src in cases:
         got = r(d)
         assert (got["status"], got["cost"], got["cost_src"]) == (st, cost, src), (name, got)
-    for er in ("quit", "step_budget", "turn_cap", "closed_by_harness"):
+    for er in ("quit", "step_budget", "turn_cap", "closed_by_harness", "goal_reached", "lost", "tick_budget", "player_stuck"):
         assert r(mk(ok, req, er))["status"] == "ok", er
     assert r(mk(ok, req, "adapter_error"))["status"] == "INVALID_adapter"
     assert r(mk(ok, req, "adapter_error"), rrc=1)["status"] == "INVALID_replay", "adapter only when otherwise ok"

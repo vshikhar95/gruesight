@@ -18,10 +18,15 @@ fn objective(text: &str, hello: &Hello) -> Result<Until> {
 pub fn run(
     dir: &Path,
     game: Option<&Path>,
-    goal: &str,
+    goal: Option<&str>,
     progress: Option<&str>,
     budget: Option<u64>,
 ) -> Result<()> {
+    // Without --goal the run is scored by the goal and the ticks it was started with, whoever played it.
+    let own = crate::player_text::read_knobs_or_default(dir, game)?.ends;
+    let budget = budget.or(own.tick_budget.filter(|_| goal.is_none()));
+    let Some(goal) = goal.map(str::to_owned).or(own.goal) else { bail!("this run was started without a goal: name one with --goal") };
+    let goal = goal.as_str();
     let game = Game::for_run(dir, game)?;
     let trace = crate::run::read_jsonl(&dir.join(crate::run::TRACE))?;
     let (replayed, verified) = Run::replay_records(dir, &game, &[], false, None, &trace)?;

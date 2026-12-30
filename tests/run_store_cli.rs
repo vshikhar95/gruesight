@@ -119,22 +119,23 @@ fn a_foreign_database_refusal_shows_a_player_no_path_and_no_advice() {
 
 /// A workspace of the version before: refused with the command that updates it, updated once, with the old file kept.
 #[test]
-fn a_version_1_workspace_is_migrated_by_command_only() {
+fn an_older_workspace_is_migrated_by_command_only() {
     let ws = workspace();
     let db = ws.path().join("playtrace.db");
+    // this build's database under the older number is enough here: the store's unit tests migrate the real old schemas
     Connection::open(&db)
         .unwrap()
-        .execute_batch("DROP TABLE turn_calls; DROP TABLE model_turns; DROP TABLE notebook_entries; DROP TABLE notebooks; PRAGMA user_version = 1; INSERT INTO experiments VALUES ('g/e', 'm', 'p', NULL, 'c', 1)")
+        .execute_batch("PRAGMA user_version = 2; INSERT INTO experiments VALUES ('g/e', 'm', 'p', NULL, 'c', 1)")
         .unwrap();
     let err = |o: &Output| String::from_utf8_lossy(&o.stderr).into_owned();
     let out = cli(ws.path(), &["run-counts", CLOSED, "--json"]);
     assert!(!out.status.success() && err(&out).contains("workspace migrate"), "{}", err(&out));
     let out = cli(ws.path(), &["workspace", "migrate"]);
     assert!(!out.status.success() && err(&out).contains("not sealed: g/e"), "{}", err(&out));
-    assert_eq!(Connection::open(&db).unwrap().query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap(), 1, "a refusal changes nothing");
+    assert_eq!(Connection::open(&db).unwrap().query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap(), 2, "a refusal changes nothing");
     let out = cli(ws.path(), &["workspace", "migrate", "--allow-unsealed"]);
     assert!(out.status.success(), "{}", err(&out));
-    let old = Connection::open(ws.path().join("playtrace.v1.db")).unwrap();
+    let old = Connection::open(ws.path().join("playtrace.v2.db")).unwrap();
     assert_eq!(old.query_row("SELECT count(*) FROM steps", [], |r| r.get::<_, i64>(0)).unwrap(), 2);
     assert!(cli(ws.path(), &["run-counts", CLOSED, "--json"]).status.success());
     let out = cli(ws.path(), &["workspace", "migrate"]);

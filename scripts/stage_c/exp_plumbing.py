@@ -7,7 +7,7 @@ Nothing is mocked but the game (tests/mock_adapter.py) and the model (stub_child
 
 How the twin is derived (`twin_manifest`, `twin_arm_configs`):
   kept as they are   seed_order, order, step_budget, exclude, binary_pin (the plumbing run needs the very binary the real run will pin), arm ids and order, readers, chains,
-                     writers_per_chain, checkpoint (id), notebooks_from, note_method, probe, step_budget and every run setting (budget_shown, claims_told, note_limit, turn_cap,
+                     writers_per_chain, checkpoint (id), notebooks_from, note_method, probe, step_budget and every run setting (goal, goal_text, lose, tick_budget, budget_shown, claims_told, note_limit, turn_cap,
                      step_deadline_secs, rebuild_secs, continue_until_budget, max_resumes, told_placement, why, history_steps), at the top level and per arm; [guards] model, writer_model, writer_ceiling_usd and a numeric reflect_ceiling_usd (a note
                      method's declaration must agree with them)
   replaced           name -> <name>-plumbing; game -> the mock game; cap_usd -> enough for the stub's costs; prereg -> a one-claim prereg and checks (TWIN_PREREG, TWIN_CHECKS);

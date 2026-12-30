@@ -14,6 +14,7 @@ import cycle_status, exp_gates, exp_ledger
 from exp_db import ExperimentError
 from exp_runstore import COUNT_KEYS, notebook_holds, run_counts   # the subprocess helpers
 
+FULL_ENDS = ("goal_reached", "lost", "tick_budget", "step_budget")   # the game or a limit ended the run; any other reason means the player or the harness stopped before that
 OPTIONAL_RULES = ("leak", "zero_act", "ended_early")   # manifest key `exclude` lists these; the default is leak and zero_act. `invalid` always applies.
 DEFAULT_RULES = ("leak", "zero_act")
 EXPECTED_TYPES = exp_ledger.FIELDS   # gates section 8's dict of expected types: the one object, not a copy
@@ -67,7 +68,7 @@ def excluded(row, manifest, replaced=frozenset()):
         return "leak"
     if "zero_act" in rules and row.get("role") == "reader" and not row.get("steps"):
         return "zero_act"
-    if "ended_early" in rules and row.get("end_reason") != "step_budget":
+    if "ended_early" in rules and row.get("end_reason") not in FULL_ENDS:
         return "ended_early"
     return None
 
@@ -266,10 +267,11 @@ def _verify(exp, state, bin, timeout, counts, notebook=None):
     for r in checked:
         i = r.get("idx")
         soft = FLAG if (why[id(r)] or i in replaced) else BLOCKING   # an excluded or replaced row's ending and budget are reported, not blocking
-        if r.get("end_reason") != "step_budget":
-            add("ending", "the run ended with %r, not step_budget" % r.get("end_reason"), i, soft)
+        if r.get("end_reason") not in FULL_ENDS:
+            add("ending", "the run ended with %r, not by its goal, its loss or a limit" % r.get("end_reason"), i, soft)
         b = r.get("step_budget")
-        if b is not None and r.get("steps") != b:
+        steps = r.get("steps")
+        if b is not None and (steps != b if r.get("end_reason") not in FULL_ENDS[:3] else not (isinstance(steps, int) and 0 < steps <= b)):   # the goal, a loss or the ticks may end a run sooner
             add("budget", "%r steps against a budget of %d" % (r.get("steps"), b), i, soft)
         if not r.get("run_id"):
             add("counts", "no run_id, so the counts cannot be checked", i)
