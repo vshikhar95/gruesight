@@ -7,6 +7,7 @@ on:
   push:
     branches: [main]   # a branch is tested through its pull request; without this line every commit of one ran twice
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 
   workflow_dispatch:   # runs macOS too
 
@@ -27,6 +28,10 @@ env:
 
 jobs:
   rust:
+    # Skip Draft PRs (iterate without burning quota; marking Ready triggers CI) and duplicate `push: main` runs while private (use workflow_dispatch for full main/macOS runs).
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false) &&
+      (github.event_name != 'push' || !github.event.repository.private)
     strategy:
       fail-fast: false
       matrix:
@@ -45,7 +50,7 @@ jobs:
         run: |
           set -o pipefail
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then git diff --name-only --no-renames HEAD^1 HEAD | python3 scripts/ci_scope.py
-          else printf 'rust=all\npipeline=true\npins=true\n'; fi | tee -a "$GITHUB_OUTPUT"
+          else printf 'rust=all\npython=true\npipeline=true\npins=true\n'; fi | tee -a "$GITHUB_OUTPUT"
       - name: No game data in the repo
         shell: bash
         run: |
@@ -85,6 +90,9 @@ jobs:
         run: cargo test --test plugin --test doctor
 
   python:
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false) &&
+      (github.event_name != 'push' || !github.event.repository.private)
     strategy:
       fail-fast: false
       matrix:
@@ -96,11 +104,14 @@ jobs:
         with:
           fetch-depth: 2
       - *scope
-      - uses: astral-sh/setup-uv@v10.4.0
+      - if: steps.scope.outputs.python == 'true' || steps.scope.outputs.pipeline == 'true'
+        uses: astral-sh/setup-uv@v10.4.0
         with:
           version: "0.13.5"
-      - run: make venv
-      - run: make test-python
+      - if: steps.scope.outputs.python == 'true' || steps.scope.outputs.pipeline == 'true'
+        run: make venv
+      - if: steps.scope.outputs.python == 'true'
+        run: make test-python
       - if: steps.scope.outputs.pipeline == 'true' || steps.scope.outputs.pins == 'true'
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
       - if: steps.scope.outputs.pipeline == 'true' || steps.scope.outputs.pins == 'true'
