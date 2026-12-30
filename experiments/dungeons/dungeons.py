@@ -20,6 +20,7 @@ KEYS, KEEP = 600, 8  # the limit for everyone; steps the built-in player looks b
 GOAL = "find the stairs down on this level and walk onto them. You start on level 1 and win by arriving on level 2 alive"
 CONFIG = f"""[store]
 goal = "depth[place=Depth 2]"
+goal_text = "{GOAL[0].upper() + GOAL[1:]}."
 lose = "death"
 tick_budget = {KEYS}
 """
