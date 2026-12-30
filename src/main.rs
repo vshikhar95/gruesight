@@ -2,8 +2,8 @@
 //! The player's step language lives in `command`; this file may depend on every module and nothing depends on it.
 
 mod adapter;
-mod api;
 mod agent;
+mod api;
 mod autoplay;
 mod bundle;
 mod check;
@@ -27,32 +27,32 @@ mod lexicon;
 mod lint;
 mod llm;
 mod mcp;
-mod prompt;
-mod surface;
+mod movecheck;
+mod notebook;
+mod outcome;
+mod overlay;
+mod perfetto;
+mod pin;
 mod play;
 mod player;
 mod player_text;
-mod notebook;
-mod movecheck;
-mod outcome;
-mod overlay;
-mod stress;
-mod perfetto;
-mod pin;
 mod project;
-mod provenance;
-mod render;
-mod turns;
-mod until;
-mod view;
+mod prompt;
 mod protocol;
+mod provenance;
 mod recap;
 mod remind;
+mod render;
 mod run;
 mod run_store;
 mod score;
 mod settings;
 mod store;
+mod stress;
+mod surface;
+mod turns;
+mod until;
+mod view;
 mod workspace;
 
 use anyhow::{Context, Result, bail};
@@ -660,7 +660,9 @@ enum Cmd {
 }
 
 fn main() {
-    if let Err(e) = check_notes_spelling(&std::env::args().collect::<Vec<_>>()).and_then(|()| run(Cli::parse())) {
+    if let Err(e) =
+        check_notes_spelling(&std::env::args().collect::<Vec<_>>()).and_then(|()| run(Cli::parse()))
+    {
         eprintln!("{}", lexicon::player_text(&outcome::main_error(&e)));
         std::process::exit(if e.is::<settings::NotInRole>() {
             2
@@ -681,13 +683,34 @@ fn run(mut cli: Cli) -> Result<()> {
     };
     match &mut cli.cmd {
         Cmd::Act { notes, .. } => abs(&mut notes.notebook)?,
-        Cmd::SaveNote { opts: NoteOpts { notebook, .. }, .. } | Cmd::ReplaceNote { opts: NoteOpts { notebook, .. }, .. } | Cmd::ListNotes { notebook, .. } | Cmd::Fork { notebook, .. } => abs(notebook)?,
+        Cmd::SaveNote {
+            opts: NoteOpts { notebook, .. },
+            ..
+        }
+        | Cmd::ReplaceNote {
+            opts: NoteOpts { notebook, .. },
+            ..
+        }
+        | Cmd::ListNotes { notebook, .. }
+        | Cmd::Fork { notebook, .. } => abs(notebook)?,
         _ => {}
     }
     match cli.cmd {
         Cmd::Doctor(a) => doctor::run(&a),
         Cmd::InitJs { game, example } => init_js::install(&game, example),
-        Cmd::Score { run, goal, progress, budget_ticks, game } => score::run(&run, game.as_deref(), goal.as_deref(), progress.as_deref(), budget_ticks),
+        Cmd::Score {
+            run,
+            goal,
+            progress,
+            budget_ticks,
+            game,
+        } => score::run(
+            &run,
+            game.as_deref(),
+            goal.as_deref(),
+            progress.as_deref(),
+            budget_ticks,
+        ),
         Cmd::Session(a) => session(a),
         // the one place the process environment is written: single-threaded here, before any client or runtime
         Cmd::Play(a) => {
@@ -701,25 +724,70 @@ fn run(mut cli: Cli) -> Result<()> {
         Cmd::McpTimeouts { run, json } => mcp::print_timeouts(&run, json),
         Cmd::Prompt(a) => prompt::run(a),
         Cmd::ResumePrompt { run, hook } => remind::print(&run, hook),
-        Cmd::SurfaceFill { file, tool_names_seen, source, client_json } => surface::fill(&file, &tool_names_seen, source.as_deref(), client_json.as_deref()),
+        Cmd::SurfaceFill {
+            file,
+            tool_names_seen,
+            source,
+            client_json,
+        } => surface::fill(
+            &file,
+            &tool_names_seen,
+            source.as_deref(),
+            client_json.as_deref(),
+        ),
         Cmd::New(a) => {
             let game = Game::load(&a.game)?;
             let mut run = create(&a)?;
             let mut out = std::io::stdout().lock();
             let mut out = lexicon::tee(&mut out);
-            let show = Show { view: facts::View::new(run.header.strict, facts::Facts::of(&run.header)), notes: notes_reader(&game, &run.header, &a.notes), exp_since_fork: settings::RunSettings::of(&run.header).window == protocol::Window::Fork, lex: lexicon::current() };
-            exec(&mut run, Command::Look { json: false }, &mut out, &show, true, 0)?;
+            let show = Show {
+                view: facts::View::new(run.header.strict, facts::Facts::of(&run.header)),
+                notes: notes_reader(&game, &run.header, &a.notes),
+                exp_since_fork: settings::RunSettings::of(&run.header).window
+                    == protocol::Window::Fork,
+                lex: lexicon::current(),
+            };
+            exec(
+                &mut run,
+                Command::Look { json: false },
+                &mut out,
+                &show,
+                true,
+                0,
+            )?;
             run.finish(false)
         }
-        Cmd::Act { run, game, strict, facts, notes, experience_since_fork, envelope, require_daemon, command } => {
+        Cmd::Act {
+            run,
+            game,
+            strict,
+            facts,
+            notes,
+            experience_since_fork,
+            envelope,
+            require_daemon,
+            command,
+        } => {
             let (run, words) = resolve_run(run, command)?;
             settings::reject_trailing_flags(&words)?;
-            act(&run, game.as_deref(), &words.join(" "), strict, facts, &notes, experience_since_fork, envelope.as_deref(), require_daemon)?;
+            act(
+                &run,
+                game.as_deref(),
+                &words.join(" "),
+                strict,
+                facts,
+                &notes,
+                experience_since_fork,
+                envelope.as_deref(),
+                require_daemon,
+            )?;
             turns::ingest_own(&run);
             Ok(())
         }
         Cmd::Close { run, reason, game } => {
-            let reason = reason.parse::<store::runs::EndReason>().context("--reason")?;
+            let reason = reason
+                .parse::<store::runs::EndReason>()
+                .context("--reason")?;
             // A daemon that serves the run closes it itself (it holds the engine and the lock); only without one does
             // this command take the lock, so a relay can close a run a daemon is serving.
             match daemon::close(&run, game.as_deref(), reason) {
@@ -729,40 +797,89 @@ fn run(mut cli: Cli) -> Result<()> {
             turns::ingest_own(&run);
             Ok(())
         }
-        Cmd::Fork { run, at, out, game, strict, facts, notebook, settings } => {
-            let edit = settings::ForkEdit { flags: &settings, strict, facts: facts.as_deref(), notebook: notebook.as_deref() };
+        Cmd::Fork {
+            run,
+            at,
+            out,
+            game,
+            strict,
+            facts,
+            notebook,
+            settings,
+        } => {
+            let edit = settings::ForkEdit {
+                flags: &settings,
+                strict,
+                facts: facts.as_deref(),
+                notebook: notebook.as_deref(),
+            };
             let dir = fork::fork(&run, at, out.as_deref(), game.as_deref(), Some(&edit))?;
             println!("run {}", dir.display());
-            if let Some(h) = settings::header_of(&dir).filter(|h| settings::RunSettings::of(h).fresh) {
+            if let Some(h) =
+                settings::header_of(&dir).filter(|h| settings::RunSettings::of(h).fresh)
+            {
                 println!("{}", settings::line(&h));
             }
-            println!("forked {} at tick {at}; continue with: playtrace act {} <command>", run.display(), dir.display());
+            println!(
+                "forked {} at tick {at}; continue with: playtrace act {} <command>",
+                run.display(),
+                dir.display()
+            );
             Ok(())
         }
         Cmd::SaveNote { text, opts } => write_note("save_note", None, &text, opts),
         Cmd::ReplaceNote { id, text, opts } => write_note("replace_note", Some(&id), &text, opts),
-        Cmd::ListNotes { game, run, json, all, notebook, check } => notebook::notes(game.as_deref(), run.or_else(env_run).as_deref(), json, all, notebook.as_deref(), check),
+        Cmd::ListNotes {
+            game,
+            run,
+            json,
+            all,
+            notebook,
+            check,
+        } => notebook::notes(
+            game.as_deref(),
+            run.or_else(env_run).as_deref(),
+            json,
+            all,
+            notebook.as_deref(),
+            check,
+        ),
         Cmd::Autoplay(a) => autoplay_cmd(a),
         Cmd::Recap(a) => recap::run(&a),
         Cmd::View(a) => view::run(&a),
         Cmd::LeakCheck(a) => leakcheck::run(&a),
-        Cmd::ExportImitation { runs, out, mode, include_invalid, game } => imitation::export(&runs, &out, mode, include_invalid, game.as_deref()),
+        Cmd::ExportImitation {
+            runs,
+            out,
+            mode,
+            include_invalid,
+            game,
+        } => imitation::export(&runs, &out, mode, include_invalid, game.as_deref()),
         Cmd::Import { dir, out, game } => {
             let new = import::import_dir(&dir, out.as_deref(), game.as_deref())?;
             println!("run {}", new.display());
-            println!("imported {} as a closed run; fork it with: playtrace fork {} --at <tick>", dir.display(), new.display());
+            println!(
+                "imported {} as a closed run; fork it with: playtrace fork {} --at <tick>",
+                dir.display(),
+                new.display()
+            );
             Ok(())
         }
         Cmd::RunCounts { run, .. } => {
             let (conn, id) = workspace::open_by_arg(&run)?;
-            println!("{}", serde_json::to_string(&store::counts::run_counts(&conn, &id)?)?);
+            println!(
+                "{}",
+                serde_json::to_string(&store::counts::run_counts(&conn, &id)?)?
+            );
             Ok(())
         }
         Cmd::Export { run, out } => {
             let (c, run) = workspace::open_by_arg(&run)?;
             let sha = store::export::export_run(&c, &run, &out)?;
             if store::runs::read_run(&c, &run)?.is_some_and(|r| !r.closed) {
-                eprintln!("warning: run {run} is still open, so this sha is not final: it changes with every step");
+                eprintln!(
+                    "warning: run {run} is still open, so this sha is not final: it changes with every step"
+                );
             }
             println!("{sha}");
             Ok(())
@@ -771,26 +888,48 @@ fn run(mut cli: Cli) -> Result<()> {
             println!("{}", store::schema_sha());
             Ok(())
         }
-        Cmd::Workspace { cmd: WorkspaceCmd::Init } => {
+        Cmd::Workspace {
+            cmd: WorkspaceCmd::Init,
+        } => {
             store::open(&store::workspace()?)?;
             Ok(())
         }
-        Cmd::Workspace { cmd: WorkspaceCmd::Check { runs, close_orphans } } => workspace::workspace_check(&runs, close_orphans),
-        Cmd::Workspace { cmd: WorkspaceCmd::Migrate { allow_unsealed } } => workspace::migrate_command(allow_unsealed),
+        Cmd::Workspace {
+            cmd:
+                WorkspaceCmd::Check {
+                    runs,
+                    close_orphans,
+                },
+        } => workspace::workspace_check(&runs, close_orphans),
+        Cmd::Workspace {
+            cmd: WorkspaceCmd::Migrate { allow_unsealed },
+        } => workspace::migrate_command(allow_unsealed),
         Cmd::Turns { cmd } => turns::run(cmd),
         Cmd::Notebook { cmd } => notebook::notebook_command(cmd),
         Cmd::Daemon { cmd } => daemon::run(cmd),
         Cmd::Adapter { cmd } => overlay::run(cmd),
         Cmd::Cache { cmd } => pin::cache(cmd),
-        Cmd::Replay { run, game, against_head: true, .. } => replay_against_head(&run, game.as_deref()),
-        Cmd::Replay { run, game, diff, .. } => {
+        Cmd::Replay {
+            run,
+            game,
+            against_head: true,
+            ..
+        } => replay_against_head(&run, game.as_deref()),
+        Cmd::Replay {
+            run, game, diff, ..
+        } => {
             let game = Game::for_run(&run, game.as_deref())?;
             let (r, done) = Run::replay(&run, &game, &[])?;
             r.abandon();
             done.require_hashed_tail()?;
-            println!("ok: replayed {} ticks, verified {} hashes and every tick's events", done.ticks, done.hashes);
+            println!(
+                "ok: replayed {} ticks, verified {} hashes and every tick's events",
+                done.ticks, done.hashes
+            );
             if diff {
-                let Some(v) = dump::compare(&run, &game, done.ticks, None)? else { bail!("--diff needs the adapter capability state_dump") };
+                let Some(v) = dump::compare(&run, &game, done.ticks, None)? else {
+                    bail!("--diff needs the adapter capability state_dump")
+                };
                 println!("{}", v.text);
                 if !v.agree {
                     std::process::exit(1);
@@ -798,16 +937,38 @@ fn run(mut cli: Cli) -> Result<()> {
             }
             Ok(())
         }
-        Cmd::Project { run, projection, from_tick, to_tick, detail, game } => {
-            let opts = project::Opts { from: from_tick, to: to_tick, detail };
-            print!("{}", project::project(&run, game.as_deref(), projection, &opts)?);
+        Cmd::Project {
+            run,
+            projection,
+            from_tick,
+            to_tick,
+            detail,
+            game,
+        } => {
+            let opts = project::Opts {
+                from: from_tick,
+                to: to_tick,
+                detail,
+            };
+            print!(
+                "{}",
+                project::project(&run, game.as_deref(), projection, &opts)?
+            );
             Ok(())
         }
-        Cmd::Check { run, counterfactual: Some(range), game, .. } => {
+        Cmd::Check {
+            run,
+            counterfactual: Some(range),
+            game,
+            ..
+        } => {
             let doc = project::Doc::load(&run)?;
             let g = config::Game::for_run(&run, game.as_deref())?;
             let ranges: Vec<(u64, u64, Option<String>)> = if range.is_empty() {
-                counterfactual::challenge_ranges(&doc).into_iter().map(|(a, b, c)| (a, b, Some(c))).collect()
+                counterfactual::challenge_ranges(&doc)
+                    .into_iter()
+                    .map(|(a, b, c)| (a, b, Some(c)))
+                    .collect()
             } else {
                 let (a, b) = counterfactual::parse_range(&range)?;
                 vec![(a, b, None)]
@@ -820,7 +981,12 @@ fn run(mut cli: Cli) -> Result<()> {
                 let what = o.challenge.as_deref().unwrap_or("range");
                 match o.verdict() {
                     Some(v) => println!("{} {what}: {v}", doc.clock(o.to)),
-                    None => println!("{} {what}: input mattered (ticks {}..{})", doc.clock(o.to), o.from, o.to),
+                    None => println!(
+                        "{} {what}: input mattered (ticks {}..{})",
+                        doc.clock(o.to),
+                        o.from,
+                        o.to
+                    ),
                 }
             }
             let path = run.join("counterfactual.json");
@@ -828,20 +994,53 @@ fn run(mut cli: Cli) -> Result<()> {
             println!("wrote {}", path.display());
             Ok(())
         }
-        Cmd::Check { run, only, game, .. } => {
+        Cmd::Check {
+            run, only, game, ..
+        } => {
             if check::run(&run, game.as_deref(), &only)? {
                 std::process::exit(1);
             }
             Ok(())
         }
-        Cmd::Bundle { run, range, frames_every, frames_at_events, audio, video, game } => {
+        Cmd::Bundle {
+            run,
+            range,
+            frames_every,
+            frames_at_events,
+            audio,
+            video,
+            game,
+        } => {
             let (from, to) = bundle::parse_range(&range)?;
-            let opts = bundle::Opts { from, to, frames_every, frames_at_events, audio, video };
+            let opts = bundle::Opts {
+                from,
+                to,
+                frames_every,
+                frames_at_events,
+                audio,
+                video,
+            };
             println!("{}", bundle::run(&run, game.as_deref(), &opts)?.display());
             Ok(())
         }
-        Cmd::Judge { run, aspect, judge, range, k, game, plugins } => {
-            let a = judge::JudgeArgs { run: &run, aspect: &aspect, judge: &judge, range: range.as_deref(), k, game: game.as_deref(), plugins: plugins.as_deref() };
+        Cmd::Judge {
+            run,
+            aspect,
+            judge,
+            range,
+            k,
+            game,
+            plugins,
+        } => {
+            let a = judge::JudgeArgs {
+                run: &run,
+                aspect: &aspect,
+                judge: &judge,
+                range: range.as_deref(),
+                k,
+                game: game.as_deref(),
+                plugins: plugins.as_deref(),
+            };
             if judge::judge(&a)? {
                 std::process::exit(1);
             }
@@ -855,11 +1054,20 @@ fn run(mut cli: Cli) -> Result<()> {
             let trace: Vec<protocol::TraceRecord> = run::read_jsonl(&run.join("trace.jsonl"))?;
             let path = run.join("perfetto.json");
             let (wall, agent) = agent::load(&run)?;
-            std::fs::write(&path, serde_json::to_string(&perfetto::export_with(&trace, &wall, &agent)?)?)?;
+            std::fs::write(
+                &path,
+                serde_json::to_string(&perfetto::export_with(&trace, &wall, &agent)?)?,
+            )?;
             println!("{}", path.display());
             Ok(())
         }
-        Cmd::Lint { game, stress, probes, ticks, seed } => {
+        Cmd::Lint {
+            game,
+            stress,
+            probes,
+            ticks,
+            seed,
+        } => {
             let failed = if stress {
                 stress::run(&game, ticks, seed)?
             } else if probes {
@@ -872,7 +1080,12 @@ fn run(mut cli: Cli) -> Result<()> {
             }
             Ok(())
         }
-        Cmd::AgentIngest { run, otel, session, keep_replies } => agent::ingest(&run, &otel, &session, keep_replies),
+        Cmd::AgentIngest {
+            run,
+            otel,
+            session,
+            keep_replies,
+        } => agent::ingest(&run, &otel, &session, keep_replies),
         Cmd::Schema { dir } => write_schemas(&dir),
     }
 }
@@ -881,21 +1094,40 @@ fn run(mut cli: Cli) -> Result<()> {
 fn replay_against_head(run: &Path, game: Option<&Path>) -> Result<()> {
     let game = Game::for_run_live(run, game)?;
     let head = pin::head_short(&game.workdir());
-    let at = match run::read_jsonl::<protocol::TraceRecord>(&run.join("trace.jsonl"))?.into_iter().next() {
-        Some(protocol::TraceRecord::Header(h)) => h.build.map(|b| b.commit).or(h.git).unwrap_or_else(|| "an unknown commit".into()),
+    let at = match run::read_jsonl::<protocol::TraceRecord>(&run.join("trace.jsonl"))?
+        .into_iter()
+        .next()
+    {
+        Some(protocol::TraceRecord::Header(h)) => h
+            .build
+            .map(|b| b.commit)
+            .or(h.git)
+            .unwrap_or_else(|| "an unknown commit".into()),
         _ => bail!("{}: first line is not a header", run.display()),
     };
     match Run::replay(run, &game, &[]) {
         Ok((r, done)) => {
             r.abandon();
             if let Err(e) = done.require_hashed_tail() {
-                println!("REGRESSION: the run recorded at {at} does not verify on HEAD {head}: {e:#}");
+                println!(
+                    "REGRESSION: the run recorded at {at} does not verify on HEAD {head}: {e:#}"
+                );
                 std::process::exit(1);
             }
-            println!("ok (against HEAD {head}): replayed {} ticks, verified {} hashes and every tick's events", done.ticks, done.hashes);
+            println!(
+                "ok (against HEAD {head}): replayed {} ticks, verified {} hashes and every tick's events",
+                done.ticks, done.hashes
+            );
             if !done.added.is_empty() {
-                let list: Vec<String> = done.added.iter().map(|(k, n)| format!("{k} x{n}")).collect();
-                println!("added (not a regression): HEAD emits experimental events the recording does not declare: {}", list.join(", "));
+                let list: Vec<String> = done
+                    .added
+                    .iter()
+                    .map(|(k, n)| format!("{k} x{n}"))
+                    .collect();
+                println!(
+                    "added (not a regression): HEAD emits experimental events the recording does not declare: {}",
+                    list.join(", ")
+                );
             }
             Ok(())
         }
@@ -919,9 +1151,20 @@ fn create_with(a: &NewArgs, auto_advance: Option<String>) -> Result<Run> {
 fn create_for(a: &NewArgs, auto_advance: Option<String>, player: bool) -> Result<Run> {
     let game = Game::load(&a.game)?;
     let mut facts = a.facts.as_deref().map(facts::Facts::parse).transpose()?;
-    let told_file = a.told_file.as_ref().map(|p| std::fs::read(p).with_context(|| format!("reading --told-file {}", p.display()))).transpose()?;
+    let told_file = a
+        .told_file
+        .as_ref()
+        .map(|p| std::fs::read(p).with_context(|| format!("reading --told-file {}", p.display())))
+        .transpose()?;
     // run settings (spec 0, 1.2): only when a new flag, preset or config is used; otherwise a v1 run
-    let inp = settings::Inputs { mode: a.mode, strict: a.strict, facts: a.facts.as_deref(), notebook: a.notes.notebook.as_deref(), notes_on: a.notes.notes.on(), told_file: told_file.is_some() };
+    let inp = settings::Inputs {
+        mode: a.mode,
+        strict: a.strict,
+        facts: a.facts.as_deref(),
+        notebook: a.notes.notebook.as_deref(),
+        notes_on: a.notes.notes.on(),
+        told_file: told_file.is_some(),
+    };
     let resolved = settings::resolve_new(&a.settings, &inp, &game.runs_dir())?;
     let mut lexicon = None;
     let mut store_cfg = settings::StoreCfg::default();
@@ -934,16 +1177,34 @@ fn create_for(a: &NewArgs, auto_advance: Option<String>, player: bool) -> Result
         }
         None => (a.mode.unwrap_or(Mode::Blind), a.strict, None),
     };
-    let (fields, config_copy) = fields.map_or((settings::NewFields::default(), None), |(f, c)| (f, c));
+    let (fields, config_copy) =
+        fields.map_or((settings::NewFields::default(), None), |(f, c)| (f, c));
     if lexicon.is_some() && store_cfg.goal.is_some() && store_cfg.goal_text.is_none() {
-        bail!("a run with a lexicon needs store.goal_text: without it the player would read the goal in the game's own words");
+        bail!(
+            "a run with a lexicon needs store.goal_text: without it the player would read the goal in the game's own words"
+        );
     }
     if let Some(l) = &lexicon {
         lexicon::check_notebook(&l.lexicon.sha, fields.memory.as_ref(), &game.runs_dir())?;
     }
     lexicon::install_pre(&game.dir, lexicon.is_some());
-    let extra = run::Extra { facts, auto_advance, told_file, fields, lexicon: lexicon.as_ref().map(|l| l.lexicon.clone()), store: store_cfg };
-    let run = Run::create(&game, a.seed, a.start.clone(), mode, a.allow_dirty, strict, extra)?;
+    let extra = run::Extra {
+        facts,
+        auto_advance,
+        told_file,
+        fields,
+        lexicon: lexicon.as_ref().map(|l| l.lexicon.clone()),
+        store: store_cfg,
+    };
+    let run = Run::create(
+        &game,
+        a.seed,
+        a.start.clone(),
+        mode,
+        a.allow_dirty,
+        strict,
+        extra,
+    )?;
     if let Some(raw) = config_copy {
         std::fs::write(run.dir.join(settings::CONFIG_COPY), raw)?;
     }
@@ -952,10 +1213,22 @@ fn create_for(a: &NewArgs, auto_advance: Option<String>, player: bool) -> Result
         std::fs::write(run.dir.join(lexicon::FILE), &l.raw)?;
     }
     // everything from here on is what the player may read: mapped and path-free under a lexicon or a role
-    let nb = settings::RunSettings::of(&run.header).notebook_path(&game.runs_dir()).ok().flatten();
-    lexicon::install_run(Some(&game.dir), &run.dir, Some(&notebook::path_for(&game, nb.as_deref())), &run.header)?;
+    let nb = settings::RunSettings::of(&run.header)
+        .notebook_path(&game.runs_dir())
+        .ok()
+        .flatten();
+    lexicon::install_run(
+        Some(&game.dir),
+        &run.dir,
+        Some(&notebook::path_for(&game, nb.as_deref())),
+        &run.header,
+    )?;
     let line = format!("run {}", run.dir.display());
-    if player || settings::role().is_some() { lexicon::say(&line) } else { println!("{line}") } // `new`: the operator's handle
+    if player || settings::role().is_some() {
+        lexicon::say(&line)
+    } else {
+        println!("{line}")
+    } // `new`: the operator's handle
     if settings::RunSettings::of(&run.header).fresh {
         lexicon::say(&settings::line(&run.header));
     }
@@ -984,12 +1257,24 @@ fn create_for(a: &NewArgs, auto_advance: Option<String>, player: bool) -> Result
 /// The notebook reader for `--notes`, if on.
 fn notes_reader(game: &Game, header: &protocol::Header, n: &NotesArgs) -> Option<notebook::Reader> {
     let st = settings::RunSettings::of(header);
-    let (on, nb) = if st.fresh { (st.read, st.notebook_path(&game.runs_dir()).ok().flatten()) } else { (n.notes.on(), n.notebook.clone()) };
-    on.then(|| notebook::Reader::new(notebook::path_for(game, nb.as_deref()), game.runs_dir(), header))
+    let (on, nb) = if st.fresh {
+        (st.read, st.notebook_path(&game.runs_dir()).ok().flatten())
+    } else {
+        (n.notes.on(), n.notebook.clone())
+    };
+    on.then(|| {
+        notebook::Reader::new(
+            notebook::path_for(game, nb.as_deref()),
+            game.runs_dir(),
+            header,
+        )
+    })
 }
 
 fn env_run() -> Option<PathBuf> {
-    std::env::var_os("PLAYTRACE_RUN").filter(|v| !v.is_empty()).map(PathBuf::from)
+    std::env::var_os("PLAYTRACE_RUN")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
 }
 
 fn is_run_dir(p: &Path) -> bool {
@@ -1012,17 +1297,41 @@ fn resolve_run(run: Option<PathBuf>, mut words: Vec<String>) -> Result<(PathBuf,
 
 /// `save-note` and `replace-note`. `tool`: the name of the call in the envelope, the same as the tool's.
 fn write_note(tool: &str, replaces: Option<&str>, text: &str, o: NoteOpts) -> Result<()> {
-    let Some(run) = o.run.or_else(env_run) else { bail!("no run: give --run, or set PLAYTRACE_RUN") };
-    if (o.source.is_some() && outcome::role()) || (o.mcp_source.is_some() && !(outcome::role() && outcome::tool_transport())) {
+    let Some(run) = o.run.or_else(env_run) else {
+        bail!("no run: give --run, or set PLAYTRACE_RUN")
+    };
+    if (o.source.is_some() && outcome::role())
+        || (o.mcp_source.is_some() && !(outcome::role() && outcome::tool_transport()))
+    {
         return Err(outcome::coded("usage", player_text::NOTE_SOURCE_BY_HARNESS));
     }
     // under a player role the environment is never consulted (a shell player controls its own); the connector's pinned source comes on the internal option
-    let source = if outcome::role() { o.mcp_source } else { o.source.or_else(|| std::env::var("PLAYTRACE_NOTE_SOURCE").ok()) };
-    let a = notebook::NoteArgs { run: &run, text, replaces, by: &o.by, game: o.game.as_deref(), notebook: o.notebook.as_deref(), source: source.as_deref().filter(|s| !s.is_empty()) };
+    let source = if outcome::role() {
+        o.mcp_source
+    } else {
+        o.source
+            .or_else(|| std::env::var("PLAYTRACE_NOTE_SOURCE").ok())
+    };
+    let a = notebook::NoteArgs {
+        run: &run,
+        text,
+        replaces,
+        by: &o.by,
+        game: o.game.as_deref(),
+        notebook: o.notebook.as_deref(),
+        source: source.as_deref().filter(|s| !s.is_empty()),
+    };
     let st = outcome::Stats::start(&run, "");
     let res = notebook::note(&a);
     if let Some(p) = &o.envelope {
-        outcome::write_envelope(p, tool, &st, res.as_ref().err().map(|e| outcome::code_of(e).unwrap_or("failed")));
+        outcome::write_envelope(
+            p,
+            tool,
+            &st,
+            res.as_ref()
+                .err()
+                .map(|e| outcome::code_of(e).unwrap_or("failed")),
+        );
     }
     res
 }
@@ -1031,7 +1340,10 @@ fn write_note(tool: &str, replaces: Option<&str>, text: &str, o: NoteOpts) -> Re
 fn check_notes_spelling(args: &[String]) -> Result<()> {
     for w in args.windows(2) {
         if w[0] == "--notes" && ["off", "planner", "both"].contains(&w[1].as_str()) {
-            bail!("--notes takes its value with `=`: write --notes={} (bare --notes means both; --memory on is the plain replacement)", w[1]);
+            bail!(
+                "--notes takes its value with `=`: write --notes={} (bare --notes means both; --memory on is the plain replacement)",
+                w[1]
+            );
         }
     }
     Ok(())
@@ -1039,7 +1351,12 @@ fn check_notes_spelling(args: &[String]) -> Result<()> {
 
 fn autoplay_cmd(a: AutoplayArgs) -> Result<()> {
     let is_game = a.target.join(config::FILE).is_file();
-    let game = if is_game { Game::load(&a.target)? } else { Game::for_run(&a.target, a.game.as_deref())? }.with_plugins(a.plugins.as_deref())?;
+    let game = if is_game {
+        Game::load(&a.target)?
+    } else {
+        Game::for_run(&a.target, a.game.as_deref())?
+    }
+    .with_plugins(a.plugins.as_deref())?;
     let cfg = &game.cfg.autoplay;
     let facts_flag = a.facts.as_deref().map(facts::Facts::parse).transpose()?;
     let facts_raw = a.facts.clone();
@@ -1067,24 +1384,54 @@ fn autoplay_cmd(a: AutoplayArgs) -> Result<()> {
     };
     autoplay::plugins(&game, &o)?; // fail before creating a run
     if a.settings.lexicon.is_some() {
-        eprintln!("note: --lexicon is recorded and applies to `act`/`save-note`/`recap` output; the policy's and planner's own prompts are not mapped (v0)");
+        eprintln!(
+            "note: --lexicon is recorded and applies to `act`/`save-note`/`recap` output; the policy's and planner's own prompts are not mapped (v0)"
+        );
     }
     let mut run = if is_game {
-        let n = NewArgs { game: a.target, seed: a.seed, start: a.start, mode: a.mode, allow_dirty: a.allow_dirty, strict: a.strict, facts: a.facts, told_file: None, notes: a.notes, settings: a.settings };
+        let n = NewArgs {
+            game: a.target,
+            seed: a.seed,
+            start: a.start,
+            mode: a.mode,
+            allow_dirty: a.allow_dirty,
+            strict: a.strict,
+            facts: a.facts,
+            told_file: None,
+            notes: a.notes,
+            settings: a.settings,
+        };
         create_with(&n, o.auto_advance.clone())?
     } else {
         if a.settings.used() {
-            bail!("run settings apply when a run is created; this run is fixed (fork it with the flags instead)");
+            bail!(
+                "run settings apply when a run is created; this run is fixed (fork it with the flags instead)"
+            );
         }
         Run::acquire(&a.target, a.game.as_deref(), Some(run_store::LOCK_WAIT))?
     };
-    let mut o = autoplay::Opts { strict: o.strict || run.header.strict, ..o };
+    let mut o = autoplay::Opts {
+        strict: o.strict || run.header.strict,
+        ..o
+    };
     // a run with the new settings fixes notes and notebook; the flags may only tighten (spec 0, 1.3)
     let st = settings::RunSettings::of(&run.header);
     if st.fresh {
-        let c = settings::CallFlags { strict: o.strict, facts: facts_raw.as_deref(), notes: o.notes.on(), notebook: o.notebook.as_deref(), since_fork: false };
+        let c = settings::CallFlags {
+            strict: o.strict,
+            facts: facts_raw.as_deref(),
+            notes: o.notes.on(),
+            notebook: o.notebook.as_deref(),
+            since_fork: false,
+        };
         let plan = st.call(&game.runs_dir(), &c)?;
-        o.notes = if !plan.notes { notebook::Notes::Off } else if o.notes.on() { o.notes } else { notebook::Notes::Both };
+        o.notes = if !plan.notes {
+            notebook::Notes::Off
+        } else if o.notes.on() {
+            o.notes
+        } else {
+            notebook::Notes::Both
+        };
         o.notebook = plan.notebook;
     }
     let res = autoplay::run(&mut run, &game, &o);
@@ -1100,13 +1447,27 @@ fn session(a: NewArgs) -> Result<()> {
     let game = Game::load(&a.game)?;
     let mut run = create_for(&a, None, true)?;
     let mut out = std::io::stdout().lock();
-    let show = Show { view: facts::View::new(run.header.strict, facts::Facts::of(&run.header)), notes: notes_reader(&game, &run.header, &a.notes), exp_since_fork: settings::RunSettings::of(&run.header).window == protocol::Window::Fork, lex: lexicon::current() };
-    exec(&mut run, Command::Look { json: false }, &mut lexicon::tee(&mut out), &show, true, 0)?;
+    let show = Show {
+        view: facts::View::new(run.header.strict, facts::Facts::of(&run.header)),
+        notes: notes_reader(&game, &run.header, &a.notes),
+        exp_since_fork: settings::RunSettings::of(&run.header).window == protocol::Window::Fork,
+        lex: lexicon::current(),
+    };
+    exec(
+        &mut run,
+        Command::Look { json: false },
+        &mut lexicon::tee(&mut out),
+        &show,
+        true,
+        0,
+    )?;
     for line in std::io::stdin().lock().lines() {
         match run_line(&mut run, &line?, &mut out, &show)? {
             Flow::Done if run.closed => return run.finish(false), // the run's goal, loss or limit ended it: the rest of the input is not played
             Flow::Empty | Flow::Done => {}
-            Flow::Usage(e, _) => writeln!(out, "{}\n", lexicon::player_text(&format!("error: {e}")))?,
+            Flow::Usage(e, _) => {
+                writeln!(out, "{}\n", lexicon::player_text(&format!("error: {e}")))?
+            }
             Flow::Quit => {
                 run.finish(true)?;
                 writeln!(out, "closed")?;
@@ -1114,46 +1475,112 @@ fn session(a: NewArgs) -> Result<()> {
             }
         }
     }
-    lexicon::warn(&format!("detached at tick {}; continue with: playtrace act {} <command>", run.tick, run.dir.display()));
+    lexicon::warn(&format!(
+        "detached at tick {}; continue with: playtrace act {} <command>",
+        run.tick,
+        run.dir.display()
+    ));
     run.finish(false)
 }
 
 #[allow(clippy::too_many_arguments)]
-fn act(dir: &Path, game: Option<&Path>, line: &str, strict: bool, facts_flag: Option<String>, na: &NotesArgs, since_fork: bool, envelope: Option<&Path>, require_daemon: bool) -> Result<()> {
+fn act(
+    dir: &Path,
+    game: Option<&Path>,
+    line: &str,
+    strict: bool,
+    facts_flag: Option<String>,
+    na: &NotesArgs,
+    since_fork: bool,
+    envelope: Option<&Path>,
+    require_daemon: bool,
+) -> Result<()> {
     let mut st = outcome::Stats::start(dir, line);
     if line.trim().is_empty() {
-        let f = outcome::Fail::new("usage", player_text::G_NO_COMMAND, if outcome::role() { 2 } else { 1 });
+        let f = outcome::Fail::new(
+            "usage",
+            player_text::G_NO_COMMAND,
+            if outcome::role() { 2 } else { 1 },
+        );
         return outcome::finish(Err(f), dir, &st, envelope);
     }
-    let res = act_call(dir, game, line, strict, facts_flag, na, since_fork, require_daemon, &mut st);
+    let res = act_call(
+        dir,
+        game,
+        line,
+        strict,
+        facts_flag,
+        na,
+        since_fork,
+        require_daemon,
+        &mut st,
+    );
     outcome::finish(res, dir, &st, envelope)
 }
 
 /// One `act`: through the run's daemon if one answers, else by replaying the run.
 #[allow(clippy::too_many_arguments)]
-fn act_call(dir: &Path, game: Option<&Path>, line: &str, strict: bool, facts_flag: Option<String>, na: &NotesArgs, since_fork: bool, require_daemon: bool, st: &mut outcome::Stats) -> Result<(), outcome::Fail> {
+fn act_call(
+    dir: &Path,
+    game: Option<&Path>,
+    line: &str,
+    strict: bool,
+    facts_flag: Option<String>,
+    na: &NotesArgs,
+    since_fork: bool,
+    require_daemon: bool,
+    st: &mut outcome::Stats,
+) -> Result<(), outcome::Fail> {
     use outcome::Fail;
     // A directory this call will refuse (a legacy run, a run of another workspace) is not touched: the refusal is decided before the lexicon
     // is installed, because installing it opens `private/view.log` and the refusal text would be appended there.
-    workspace::workspace_of(dir, game).and_then(|ws| run_store::open_stored(dir, &ws)).map_err(|e| Fail::of(&e))?;
+    workspace::workspace_of(dir, game)
+        .and_then(|ws| run_store::open_stored(dir, &ws))
+        .map_err(|e| Fail::of(&e))?;
     // what the player may read of this call: the run's lexicon, and no path under a role or a lexicon
     if let Some(h) = settings::header_of(dir) {
         let g = Game::for_run_live(dir, game).ok();
-        lexicon::install_run(g.as_ref().map(|g| g.dir.as_path()), dir, None, &h).map_err(|e| Fail::of(&e))?;
+        lexicon::install_run(g.as_ref().map(|g| g.dir.as_path()), dir, None, &h)
+            .map_err(|e| Fail::of(&e))?;
     }
     // a run with the new settings fixes notes, notebook and window; a flag may only tighten (spec 0, 1.3)
-    let plan = settings::plan_call(dir, game, &settings::CallFlags { strict, facts: facts_flag.as_deref(), notes: na.notes.on(), notebook: na.notebook.as_deref(), since_fork }).map_err(|e| Fail::of(&e))?;
+    let plan = settings::plan_call(
+        dir,
+        game,
+        &settings::CallFlags {
+            strict,
+            facts: facts_flag.as_deref(),
+            notes: na.notes.on(),
+            notebook: na.notebook.as_deref(),
+            since_fork,
+        },
+    )
+    .map_err(|e| Fail::of(&e))?;
     let since_fork = plan.since_fork;
     let notes_cfg = if plan.notes {
         let g = Game::for_run_live(dir, game).map_err(|e| Fail::of(&e))?; // the notebook lives beside the runs: no pinning needed to find it
-        Some(daemon::NotesCfg { path: notebook::path_for(&g, plan.notebook.as_deref()), runs_dir: g.runs_dir(), tags: notebook::tags_shown(Some(dir), Some(&g.dir)) })
+        Some(daemon::NotesCfg {
+            path: notebook::path_for(&g, plan.notebook.as_deref()),
+            runs_dir: g.runs_dir(),
+            tags: notebook::tags_shown(Some(dir), Some(&g.dir)),
+        })
     } else {
         None
     };
     if let Some(c) = &notes_cfg {
         lexicon::add_path(&c.path, "<notebook>");
     }
-    let view = daemon::ViewOpts { strict, facts: facts_flag.clone(), notes: notes_cfg.as_ref().map(|c| daemon::NotesCfg { path: c.path.clone(), runs_dir: c.runs_dir.clone(), tags: c.tags }), exp_since_fork: since_fork, invocation: Some(run::Invocation::from_env()) };
+    let view = daemon::ViewOpts {
+        strict,
+        facts: facts_flag.clone(),
+        notes: notes_cfg.as_ref().map(|c| daemon::NotesCfg {
+            path: c.path.clone(),
+            runs_dir: c.runs_dir.clone(),
+            tags: c.tags,
+        }),
+        exp_since_fork: since_fork,
+        invocation: Some(run::Invocation::from_env()),
+    };
     let mut lost = None;
     match daemon::act(dir, game, line, view, st) {
         daemon::Act::Answered(r) => return r,
@@ -1167,7 +1594,11 @@ fn act_call(dir: &Path, game: Option<&Path>, line: &str, strict: bool, facts_fla
         }
     }
     if require_daemon {
-        return Err(Fail::new("daemon_unavailable", "no game server is answering for this run", 1));
+        return Err(Fail::new(
+            "daemon_unavailable",
+            "no game server is answering for this run",
+            1,
+        ));
     }
     // The engine holder: the run lock, the sidecar check, the projection rebuilt from the database, a replay.
     let mut run = Run::acquire(dir, game, Some(run_store::LOCK_WAIT)).map_err(|e| Fail::of(&e))?;
@@ -1181,13 +1612,26 @@ fn act_call(dir: &Path, game: Option<&Path>, line: &str, strict: bool, facts_fla
         return r;
     }
     let mut out = std::io::stdout().lock();
-    let view = facts::View::of_run(&run.header, strict, facts_flag.as_deref()).map_err(|e| Fail::of(&e))?;
-    let show = Show { view, notes: notes_cfg.map(|c| notebook::Reader::new(c.path, c.runs_dir, &run.header).strict(view.strict).tags(c.tags)), exp_since_fork: since_fork, lex: lexicon::current() };
+    let view = facts::View::of_run(&run.header, strict, facts_flag.as_deref())
+        .map_err(|e| Fail::of(&e))?;
+    let show = Show {
+        view,
+        notes: notes_cfg.map(|c| {
+            notebook::Reader::new(c.path, c.runs_dir, &run.header)
+                .strict(view.strict)
+                .tags(c.tags)
+        }),
+        exp_since_fork: since_fork,
+        lex: lexicon::current(),
+    };
     match run_line_st(&mut run, line, &mut out, &show, st) {
         Err(e) => {
             st.tick_after = run.tick;
             // What the database says decides: `run.closed` is set even when the store refused the close.
-            let closed = run.store_ref().and_then(|(c, id)| store::runs::read_run(c, id).ok().flatten()).is_some_and(|r| r.closed);
+            let closed = run
+                .store_ref()
+                .and_then(|(c, id)| store::runs::read_run(c, id).ok().flatten())
+                .is_some_and(|r| r.closed);
             st.closed = closed;
             let mut f = Fail::of(&e);
             if closed {
@@ -1195,7 +1639,11 @@ fn act_call(dir: &Path, game: Option<&Path>, line: &str, strict: bool, facts_fla
             }
             Err(f)
         }
-        Ok(Flow::Empty) => Err(Fail::new("usage", player_text::EMPTY_COMMAND, if outcome::role() { 2 } else { 1 })),
+        Ok(Flow::Empty) => Err(Fail::new(
+            "usage",
+            player_text::EMPTY_COMMAND,
+            if outcome::role() { 2 } else { 1 },
+        )),
         Ok(Flow::Usage(e, code)) => {
             run.abandon();
             Err(Fail::new(code, e, 2))

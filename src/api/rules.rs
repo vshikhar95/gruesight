@@ -2,10 +2,13 @@
 //! operator get the same numbers: deaths after the fork tick, the cost source, the replay badge, the end tick,
 //! human runs and feedback lines. Command grouping lives in `timeline.rs`.
 
+use super::author::{Author, Authored, authored};
 use super::envelope::{ApiError, Untrusted, UntrustedJson};
 use super::ids::{RunRef, lines, numbered};
-use super::author::{Author, Authored, authored};
-use crate::protocol::{AgentEvent, AgentKind, CoreKind, EventKind, Header, InputRecord, StandardKind, TraceEvent, TraceRecord, WallStamp};
+use crate::protocol::{
+    AgentEvent, AgentKind, CoreKind, EventKind, Header, InputRecord, StandardKind, TraceEvent,
+    TraceRecord, WallStamp,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -25,7 +28,13 @@ pub fn trace(run: &RunRef) -> Result<Trace, ApiError> {
     let mut it = lines(&text);
     let header = match it.next().map(serde_json::from_str::<TraceRecord>) {
         Some(Ok(TraceRecord::Header(h))) => h,
-        _ => return Err(ApiError::new(super::envelope::Code::Internal, format!("run {}: trace.jsonl has no readable header", run.id()), "check the run with `playtrace check`")),
+        _ => {
+            return Err(ApiError::new(
+                super::envelope::Code::Internal,
+                format!("run {}: trace.jsonl has no readable header", run.id()),
+                "check the run with `playtrace check`",
+            ));
+        }
     };
     let (mut events, mut bad_lines) = (vec![], 0);
     for l in it {
@@ -34,12 +43,23 @@ pub fn trace(run: &RunRef) -> Result<Trace, ApiError> {
             _ => bad_lines += 1,
         }
     }
-    Ok(Trace { header, events, bad_lines })
+    Ok(Trace {
+        header,
+        events,
+        bad_lines,
+    })
 }
 
 /// Parse each complete line of a run file as `T`, skipping lines that don't parse. Absent file = empty.
 pub fn jsonl<T: serde::de::DeserializeOwned>(run: &RunRef, rel: &str) -> Result<Vec<T>, ApiError> {
-    Ok(run.read(rel)?.map(|t| lines(&t).filter_map(|l| serde_json::from_str(l).ok()).collect()).unwrap_or_default())
+    Ok(run
+        .read(rel)?
+        .map(|t| {
+            lines(&t)
+                .filter_map(|l| serde_json::from_str(l).ok())
+                .collect()
+        })
+        .unwrap_or_default())
 }
 
 pub fn wall(run: &RunRef) -> Result<Vec<WallStamp>, ApiError> {
@@ -53,13 +73,20 @@ pub fn agent(run: &RunRef) -> Result<Vec<AgentEvent>, ApiError> {
 /// The end tick: the sum of `inputs.jsonl` frames. A fork's inputs carry its parent's prefix, so this is the
 /// absolute tick (checked against the ledger's `end_tick` for probe-ckB-p01: 4197).
 pub fn end_tick(run: &RunRef) -> Result<u64, ApiError> {
-    Ok(jsonl::<InputRecord>(run, "inputs.jsonl")?.iter().map(|i| i.frames as u64).sum())
+    Ok(jsonl::<InputRecord>(run, "inputs.jsonl")?
+        .iter()
+        .map(|i| i.frames as u64)
+        .sum())
 }
 
 /// The game kinds whose standard kind is `fail` (hello `event_kinds[].standard`). There is no `death`
 /// standard kind: sdlpop's `death`, mari0's `fail` and a private game's `death` and `setback` all declare `fail`.
 pub fn fail_kinds(h: &Header) -> BTreeSet<String> {
-    h.event_kinds.iter().filter(|k| k.standard == Some(StandardKind::Fail)).map(|k| k.kind.clone()).collect()
+    h.event_kinds
+        .iter()
+        .filter(|k| k.standard == Some(StandardKind::Fail))
+        .map(|k| k.kind.clone())
+        .collect()
 }
 
 /// The fork tick, or `None` for a run that is not a fork.
@@ -72,7 +99,11 @@ pub fn fork_tick(h: &Header) -> Option<u64> {
 /// act, at the first event past T. A run that is not a fork has them all.
 pub fn own_events<'a>(h: &Header, events: &'a [TraceEvent]) -> &'a [TraceEvent] {
     let Some(t) = fork_tick(h) else { return events };
-    let from = events.iter().position(|e| e.tick >= t && matches!(e.kind, EventKind::Core(CoreKind::Act))).or_else(|| events.iter().position(|e| e.tick > t)).unwrap_or(events.len());
+    let from = events
+        .iter()
+        .position(|e| e.tick >= t && matches!(e.kind, EventKind::Core(CoreKind::Act)))
+        .or_else(|| events.iter().position(|e| e.tick > t))
+        .unwrap_or(events.len());
     &events[from..]
 }
 
@@ -88,13 +119,18 @@ pub fn deaths(h: &Header, events: &[TraceEvent]) -> (Option<u64>, Option<u64>) {
             if k == "setback" { s += 1 } else { d += 1 }
         }
     }
-    ((!fails.is_empty()).then_some(d), fails.contains("setback").then_some(s))
+    (
+        (!fails.is_empty()).then_some(d),
+        fails.contains("setback").then_some(s),
+    )
 }
 
 /// True for a death event under the same rule as `deaths` (for timeline marks).
 pub fn death_kind(fails: &BTreeSet<String>, e: &TraceEvent) -> Option<&'static str> {
     match &e.kind {
-        EventKind::Game(k) if fails.contains(k) => Some(if k == "setback" { "setback" } else { "death" }),
+        EventKind::Game(k) if fails.contains(k) => {
+            Some(if k == "setback" { "setback" } else { "death" })
+        }
         _ => None,
     }
 }
@@ -124,11 +160,19 @@ pub fn usd(units: i64) -> f64 {
 /// The cost rule of `cycle_status.py` `cost_of`: the agent.jsonl sum when it is non-zero, else claude.json,
 /// else unknown. The value is rounded to 8 decimal places: the sum of each request's rounded cost.
 pub fn cost(run: &RunRef, agent: &[AgentEvent]) -> Result<(Option<f64>, CostSrc), ApiError> {
-    let costs = || agent.iter().filter(|a| a.kind == AgentKind::ModelRequest).filter_map(|a| a.cost_usd);
+    let costs = || {
+        agent
+            .iter()
+            .filter(|a| a.kind == AgentKind::ModelRequest)
+            .filter_map(|a| a.cost_usd)
+    };
     if costs().sum::<f64>() != 0.0 {
         return Ok((Some(usd(costs().map(units).sum())), CostSrc::Otel));
     }
-    let c = run.read("cycle/claude.json")?.and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| v.get("total_cost_usd").and_then(Value::as_f64));
+    let c = run
+        .read("cycle/claude.json")?
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .and_then(|v| v.get("total_cost_usd").and_then(Value::as_f64));
     Ok(match c {
         Some(c) => (Some(usd(units(c))), CostSrc::ClaudeJson),
         None => (None, CostSrc::Missing),
@@ -138,13 +182,30 @@ pub fn cost(run: &RunRef, agent: &[AgentEvent]) -> Result<(Option<f64>, CostSrc)
 /// The distinct models of a run: `agent.jsonl` `model_request.model`, `cycle/claude.json` `modelUsage` keys,
 /// `autoplay/config.json` `segments[].model`. Sorted.
 pub fn models(run: &RunRef, agent: &[AgentEvent]) -> Result<Vec<String>, ApiError> {
-    let mut m: BTreeSet<String> = agent.iter().filter(|a| a.kind == AgentKind::ModelRequest).filter_map(|a| a.model.clone()).collect();
-    let json = |rel: &str| -> Result<Option<Value>, ApiError> { Ok(run.read(rel)?.and_then(|t| serde_json::from_str(&t).ok())) };
+    let mut m: BTreeSet<String> = agent
+        .iter()
+        .filter(|a| a.kind == AgentKind::ModelRequest)
+        .filter_map(|a| a.model.clone())
+        .collect();
+    let json = |rel: &str| -> Result<Option<Value>, ApiError> {
+        Ok(run.read(rel)?.and_then(|t| serde_json::from_str(&t).ok()))
+    };
     if let Some(v) = json("cycle/claude.json")? {
-        m.extend(v.get("modelUsage").and_then(Value::as_object).into_iter().flat_map(|o| o.keys().cloned()));
+        m.extend(
+            v.get("modelUsage")
+                .and_then(Value::as_object)
+                .into_iter()
+                .flat_map(|o| o.keys().cloned()),
+        );
     }
     if let Some(v) = json("autoplay/config.json")? {
-        m.extend(v["segments"].as_array().into_iter().flatten().filter_map(|s| s["model"].as_str().map(String::from)));
+        m.extend(
+            v["segments"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|s| s["model"].as_str().map(String::from)),
+        );
     }
     Ok(m.into_iter().collect())
 }
@@ -177,30 +238,73 @@ pub struct Replay {
 /// when N is not the run's `end_tick`); any other last line is failed; no file is not checked.
 pub fn replay(run: &RunRef, end_tick: u64) -> Result<Replay, ApiError> {
     let Some(text) = run.read("cycle/replay.log")? else {
-        return Ok(Replay { status: ReplayStatus::NotChecked, ticks: None, hashes_verified: None, badge: "replay not checked".into(), error: None });
+        return Ok(Replay {
+            status: ReplayStatus::NotChecked,
+            ticks: None,
+            hashes_verified: None,
+            badge: "replay not checked".into(),
+            error: None,
+        });
     };
-    let last = text.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
+    let last = text
+        .lines()
+        .rev()
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or("")
+        .trim();
     if let Some(rest) = last.strip_prefix("ok: replayed ") {
-        let num = |s: &str| s.split_whitespace().next().and_then(|n| n.parse::<u64>().ok());
+        let num = |s: &str| {
+            s.split_whitespace()
+                .next()
+                .and_then(|n| n.parse::<u64>().ok())
+        };
         let ticks = num(rest);
         let hashes = rest.split_once("verified ").and_then(|(_, h)| num(h));
         if let Some(n) = ticks.filter(|n| *n != end_tick) {
-            return Ok(Replay { status: ReplayStatus::Stale, ticks, hashes_verified: hashes, badge: format!("replay log is stale (replayed {n} of {end_tick} ticks)"), error: None });
+            return Ok(Replay {
+                status: ReplayStatus::Stale,
+                ticks,
+                hashes_verified: hashes,
+                badge: format!("replay log is stale (replayed {n} of {end_tick} ticks)"),
+                error: None,
+            });
         }
         let badge = match hashes {
             Some(0) => "replay-deterministic ✓ (0 hashes checked)".into(),
             Some(n) => format!("replay-deterministic ✓ ({n} hashes match)"),
             None => "replay-deterministic ✓".into(),
         };
-        return Ok(Replay { status: ReplayStatus::Ok, ticks, hashes_verified: hashes, badge, error: None });
+        return Ok(Replay {
+            status: ReplayStatus::Ok,
+            ticks,
+            hashes_verified: hashes,
+            badge,
+            error: None,
+        });
     }
-    Ok(Replay { status: ReplayStatus::Failed, ticks: None, hashes_verified: None, badge: "replay failed".into(), error: Some(Untrusted(super::envelope::strip_paths(last))) })
+    Ok(Replay {
+        status: ReplayStatus::Failed,
+        ticks: None,
+        hashes_verified: None,
+        badge: "replay failed".into(),
+        error: Some(Untrusted(super::envelope::strip_paths(last))),
+    })
 }
 
 /// `checks.json`: the number of checks with `status == "fail"`; `None` when the run was never checked.
 pub fn checks_failed(run: &RunRef) -> Result<Option<usize>, ApiError> {
-    let Some(v) = run.read("checks.json")?.and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { return Ok(None) };
-    Ok(Some(v["checks"].as_array().map(|c| c.iter().filter(|c| c["status"] == "fail").count()).unwrap_or(0)))
+    let Some(v) = run
+        .read("checks.json")?
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+    else {
+        return Ok(None);
+    };
+    Ok(Some(
+        v["checks"]
+            .as_array()
+            .map(|c| c.iter().filter(|c| c["status"] == "fail").count())
+            .unwrap_or(0),
+    ))
 }
 
 /// A human run: `human.json` (the recorder's sidecar today), later `header.player` (core §1.10).
@@ -213,10 +317,15 @@ pub struct Human {
 
 pub fn human(run: &RunRef) -> Result<Option<Human>, ApiError> {
     for rel in ["human.json", "private/human.json"] {
-        if let Some(v) = run.read(rel)?.and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        if let Some(v) = run
+            .read(rel)?
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
             && v["player"] == "human"
         {
-            return Ok(Some(Human { player_tag: v["player_tag"].as_str().map(Untrusted::from), recorder: v["recorder"].as_str().map(String::from) }));
+            return Ok(Some(Human {
+                player_tag: v["player_tag"].as_str().map(Untrusted::from),
+                recorder: v["recorder"].as_str().map(String::from),
+            }));
         }
     }
     Ok(None)
@@ -228,7 +337,17 @@ pub fn live(run: &RunRef) -> bool {
     let now = std::time::SystemTime::now();
     ["trace.jsonl", "inputs.jsonl", "wall.jsonl", "agent.jsonl"]
         .iter()
-        .any(|f| run.file(f).ok().flatten().and_then(|p| p.metadata().ok()?.modified().ok()).is_some_and(|m| now.duration_since(m).map(|d| d.as_secs() < 10).unwrap_or(true)))
+        .any(|f| {
+            run.file(f)
+                .ok()
+                .flatten()
+                .and_then(|p| p.metadata().ok()?.modified().ok())
+                .is_some_and(|m| {
+                    now.duration_since(m)
+                        .map(|d| d.as_secs() < 10)
+                        .unwrap_or(true)
+                })
+        })
 }
 
 /// One feedback answer (hux §3.4a), from `feedback.jsonl` or `private/feedback.jsonl`. Two line shapes are
@@ -261,7 +380,12 @@ pub struct Feedback {
 
 /// The structurer's output, with its model as the author.
 fn structuring(st: &Value) -> Authored {
-    authored(st.get("model").and_then(Value::as_str).map_or(Author::Unknown, Author::Model), st.to_string())
+    authored(
+        st.get("model")
+            .and_then(Value::as_str)
+            .map_or(Author::Unknown, Author::Model),
+        st.to_string(),
+    )
 }
 
 /// Feedback lines in file order. Ids are the full `game/run/fb-<x>`: a recorder line's `x` is the first 8 hex of
@@ -273,14 +397,29 @@ pub fn feedback(run: &RunRef) -> Result<Vec<Feedback>, ApiError> {
     for rel in ["feedback.jsonl", "private/feedback.jsonl"] {
         let Some(text) = run.read(rel)? else { continue };
         for (i, l) in numbered(&text) {
-            let Ok(v) = serde_json::from_str::<Value>(l) else { continue };
+            let Ok(v) = serde_json::from_str::<Value>(l) else {
+                continue;
+            };
             let s = |k: &str| v.get(k).and_then(Value::as_str).map(String::from);
-            let j = |k: &str| v.get(k).filter(|x| !x.is_null()).cloned().map(UntrustedJson);
+            let j = |k: &str| {
+                v.get(k)
+                    .filter(|x| !x.is_null())
+                    .cloned()
+                    .map(UntrustedJson)
+            };
             let st = v.get("structured").filter(|x| !x.is_null());
-            let spec_id = s("id").map(|id| if id.starts_with("fb-") || id.starts_with("f-") { id } else { format!("fb-{id}") });
+            let spec_id = s("id").map(|id| {
+                if id.starts_with("fb-") || id.starts_with("f-") {
+                    id
+                } else {
+                    format!("fb-{id}")
+                }
+            });
             let full = |local: &str| format!("{}/{local}", run.id());
             if v.get("raw").is_none()
-                && let Some(first) = spec_id.as_ref().and_then(|id| out.iter_mut().find(|f| f.id == full(id)))
+                && let Some(first) = spec_id
+                    .as_ref()
+                    .and_then(|id| out.iter_mut().find(|f| f.id == full(id)))
             {
                 if let Some(c) = j("corrected") {
                     first.corrected = Some(c);
@@ -291,13 +430,28 @@ pub fn feedback(run: &RunRef) -> Result<Vec<Feedback>, ApiError> {
                 continue;
             }
             let spec = v.get("raw").is_some();
-            let Some(raw) = s(if spec { "raw" } else { "text" }) else { continue };
+            let Some(raw) = s(if spec { "raw" } else { "text" }) else {
+                continue;
+            };
             let tick = v.get("tick").and_then(Value::as_u64);
             let created = s(if spec { "created" } else { "time" });
             let local = match spec_id {
                 Some(id) if spec => id,
-                _ if spec => format!("fb-{}{i}", if rel.starts_with("private") { "p" } else { "" }),
-                _ => format!("fb-{}", &crate::notebook::sha_hex(format!("{}|{}|{raw}", tick.map(|t| t.to_string()).unwrap_or_default(), created.as_deref().unwrap_or("")).as_bytes())[..8]),
+                _ if spec => format!(
+                    "fb-{}{i}",
+                    if rel.starts_with("private") { "p" } else { "" }
+                ),
+                _ => format!(
+                    "fb-{}",
+                    &crate::notebook::sha_hex(
+                        format!(
+                            "{}|{}|{raw}",
+                            tick.map(|t| t.to_string()).unwrap_or_default(),
+                            created.as_deref().unwrap_or("")
+                        )
+                        .as_bytes()
+                    )[..8]
+                ),
             };
             out.push(Feedback {
                 id: full(&local),

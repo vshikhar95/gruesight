@@ -16,12 +16,22 @@ impl Until {
         let (kind, cond) = match s.split_once('[') {
             None => (s, None),
             Some((k, rest)) => {
-                let inner = rest.strip_suffix(']').context(player_text::G_BAD_CONDITION)?;
-                let (key, value) = inner.split_once('=').filter(|(k, v)| !k.is_empty() && !v.is_empty()).context(player_text::G_BAD_CONDITION)?;
+                let inner = rest
+                    .strip_suffix(']')
+                    .context(player_text::G_BAD_CONDITION)?;
+                let (key, value) = inner
+                    .split_once('=')
+                    .filter(|(k, v)| !k.is_empty() && !v.is_empty())
+                    .context(player_text::G_BAD_CONDITION)?;
                 (k, Some((key.to_string(), value.to_string())))
             }
         };
-        Ok(Until { raw: s.to_string(), kind: kind.to_string(), cond, mapped: vec![] })
+        Ok(Until {
+            raw: s.to_string(),
+            kind: kind.to_string(),
+            cond,
+            mapped: vec![],
+        })
     }
 
     pub fn matches(&self, e: &Event) -> bool {
@@ -40,7 +50,8 @@ impl Until {
         self.cond.as_ref().is_none_or(|(k, v)| {
             // `false`, `3` compare as JSON values, anything else as the string
             let want = serde_json::from_str::<Value>(v).ok();
-            data.get(k).is_some_and(|d| d.as_str() == Some(v.as_str()) || want.as_ref() == Some(d))
+            data.get(k)
+                .is_some_and(|d| d.as_str() == Some(v.as_str()) || want.as_ref() == Some(d))
         })
     }
 }

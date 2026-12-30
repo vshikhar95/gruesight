@@ -8,11 +8,17 @@ use std::process::{Command, Stdio};
 const BIN: &str = env!("CARGO_BIN_EXE_playtrace");
 
 fn sdk(file: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("sdk/c").join(file)
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("sdk/c")
+        .join(file)
 }
 
 fn have_cc() -> bool {
-    Command::new("cc").arg("--version").output().map(|o| o.status.success()).unwrap_or(false)
+    Command::new("cc")
+        .arg("--version")
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
 }
 
 /// Each test must pass its own `out`: tests run in parallel and two linking one path collide.
@@ -29,22 +35,48 @@ fn build(src: &str, out: &str) -> PathBuf {
         .arg(&bin)
         .output()
         .unwrap();
-    assert!(o.status.success(), "cc failed:\n{}", String::from_utf8_lossy(&o.stderr));
+    assert!(
+        o.status.success(),
+        "cc failed:\n{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
     bin
 }
 
 fn pt(args: &[&str], stdin: &str) -> (bool, String, String) {
-    let mut child = Command::new(BIN).args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
-    child.stdin.take().unwrap().write_all(stdin.as_bytes()).unwrap();
+    let mut child = Command::new(BIN)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(stdin.as_bytes())
+        .unwrap();
     let out = child.wait_with_output().unwrap();
-    (out.status.success(), String::from_utf8_lossy(&out.stdout).into(), String::from_utf8_lossy(&out.stderr).into())
+    (
+        out.status.success(),
+        String::from_utf8_lossy(&out.stdout).into(),
+        String::from_utf8_lossy(&out.stderr).into(),
+    )
 }
 
 fn game_dir(name: &str, counter: &Path) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
-    fs::write(dir.join("playtrace.toml"), format!("adapter = [{:?}]\nhash_interval = 4\n", counter.to_str().unwrap())).unwrap();
+    fs::write(
+        dir.join("playtrace.toml"),
+        format!(
+            "adapter = [{:?}]\nhash_interval = 4\n",
+            counter.to_str().unwrap()
+        ),
+    )
+    .unwrap();
     dir
 }
 
@@ -56,7 +88,12 @@ fn c_unit_tests_pass() {
     }
     let bin = build("test.c", "test");
     let out = Command::new(bin).output().unwrap();
-    assert!(out.status.success(), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
     assert!(String::from_utf8_lossy(&out.stdout).contains("0 failed"));
 }
 
@@ -67,7 +104,12 @@ fn counter_speaks_clean_protocol_on_raw_lines() {
         return;
     }
     let bin = build("examples/counter.c", "counter_raw");
-    let mut child = Command::new(bin).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    let mut child = Command::new(bin)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
     let input = concat!(
         "{\"id\":1,\"op\":\"reset\",\"seed\":1,\"start\":\"zero\",\"settings\":{}}\n",
         "garbage\n",
@@ -79,18 +121,29 @@ fn counter_speaks_clean_protocol_on_raw_lines() {
         "{\"id\":7,\"op\":\"quit\"}\n",
         "{\"id\":8,\"op\":\"hello\"}\n"
     );
-    child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
     let out = child.wait_with_output().unwrap();
     assert!(out.status.success());
     let stdout = String::from_utf8(out.stdout).unwrap();
-    let lines: Vec<serde_json::Value> = stdout.lines().map(|l| serde_json::from_str(l).expect(l)).collect();
+    let lines: Vec<serde_json::Value> = stdout
+        .lines()
+        .map(|l| serde_json::from_str(l).expect(l))
+        .collect();
     // every stdout line is protocol JSON, even though the game printf'd: that went to stderr
     assert!(String::from_utf8_lossy(&out.stderr).contains("[game] tick 1: count is now 1"));
     assert_eq!(lines.len(), 8, "nothing after quit: {stdout}");
     assert_eq!(lines[1]["id"], serde_json::Value::Null);
     assert_eq!(lines[1]["error"]["code"], "bad_request");
     assert_eq!(lines[2]["error"]["message"], "unknown button");
-    assert_eq!(lines[3]["error"]["code"], "bad_request", "a float where an integer is expected");
+    assert_eq!(
+        lines[3]["error"]["code"], "bad_request",
+        "a float where an integer is expected"
+    );
     assert_eq!(lines[4]["error"]["code"], "unknown_op");
     assert_eq!(lines[5]["error"]["code"], "unsupported");
     assert_eq!(lines[7]["id"], 7);
@@ -106,18 +159,31 @@ fn counter_example_runs_replays_and_lints() {
     }
     let dir = game_dir("sdk_c_counter", &build("examples/counter.c", "counter"));
     // press up twice (a tick between presses), then confirm resets
-    let script = "hold up 3\nwait 1\nhold up 2\nhold up 5\nlook\nhash\nhold confirm 2\nlook\nquit\n";
+    let script =
+        "hold up 3\nwait 1\nhold up 2\nhold up 5\nlook\nhash\nhold confirm 2\nlook\nquit\n";
     let (ok, stdout, stderr) = pt(&["session", dir.to_str().unwrap(), "--seed", "1"], script);
     assert!(ok, "{stdout}{stderr}");
     assert!(stdout.contains("event 1 count {\"value\":1}"), "{stdout}");
-    assert!(stdout.contains("event 5 count {\"value\":2}"), "second press after a release: {stdout}");
+    assert!(
+        stdout.contains("event 5 count {\"value\":2}"),
+        "second press after a release: {stdout}"
+    );
     assert!(stdout.contains("The counter shows 2."), "{stdout}");
     assert!(stdout.contains("The counter shows 0."), "{stdout}");
 
-    let run = stdout.lines().next().unwrap().strip_prefix("run ").unwrap().to_string();
+    let run = stdout
+        .lines()
+        .next()
+        .unwrap()
+        .strip_prefix("run ")
+        .unwrap()
+        .to_string();
     let (ok, stdout, stderr) = pt(&["replay", &run], "");
     assert!(ok && stdout.starts_with("ok:"), "{stdout}{stderr}");
 
     let (ok, stdout, stderr) = pt(&["lint", dir.to_str().unwrap()], "");
-    assert!(ok && stdout.trim_end().ends_with("0 failed"), "{stdout}{stderr}");
+    assert!(
+        ok && stdout.trim_end().ends_with("0 failed"),
+        "{stdout}{stderr}"
+    );
 }

@@ -49,7 +49,13 @@ pub struct Watch {
 impl Watch {
     /// A watch with its watcher thread. The thread ends with `shutdown` (or with the process).
     pub fn spawn() -> Arc<Watch> {
-        let w = Arc::new(Watch { state: Mutex::new(State { alive: true, ..State::default() }), wake: Condvar::new() });
+        let w = Arc::new(Watch {
+            state: Mutex::new(State {
+                alive: true,
+                ..State::default()
+            }),
+            wake: Condvar::new(),
+        });
         let t = w.clone();
         std::thread::spawn(move || {
             struct Gone(Arc<Watch>);
@@ -79,7 +85,11 @@ impl Watch {
                 Some(due) => {
                     let now = Instant::now();
                     if now < due {
-                        s = self.wake.wait_timeout(s, due - now).unwrap_or_else(|e| e.into_inner()).0;
+                        s = self
+                            .wake
+                            .wait_timeout(s, due - now)
+                            .unwrap_or_else(|e| e.into_inner())
+                            .0;
                         continue; // re-read: it may have been disarmed or re-armed meanwhile
                     }
                     s.due = None;
@@ -103,7 +113,10 @@ impl Watch {
     /// a call never runs with a deadline that nobody enforces.
     pub fn arm(&self, limit: Duration) -> anyhow::Result<()> {
         let mut s = self.lock();
-        anyhow::ensure!(s.alive, "the step deadline's watcher thread is gone: refusing to run a call with no deadline");
+        anyhow::ensure!(
+            s.alive,
+            "the step deadline's watcher thread is gone: refusing to run a call with no deadline"
+        );
         s.fired = false;
         s.due = Some(Instant::now() + limit);
         self.wake.notify_all();
@@ -156,7 +169,11 @@ mod tests {
     use std::process::{Child, Command};
 
     fn sleeper() -> Child {
-        Command::new("sleep").arg("30").process_group(0).spawn().unwrap()
+        Command::new("sleep")
+            .arg("30")
+            .process_group(0)
+            .spawn()
+            .unwrap()
     }
 
     fn alive(c: &mut Child) -> bool {
@@ -247,7 +264,15 @@ mod tests {
         assert!(w.arm(Duration::from_secs(1)).is_ok());
         w.disarm();
         w.shutdown();
-        assert!(eventually(|| w.arm(Duration::from_secs(1)).is_err()), "a watcher that ended must make `arm` fail");
-        assert!(w.arm(Duration::from_secs(1)).unwrap_err().to_string().contains("watcher thread is gone"));
+        assert!(
+            eventually(|| w.arm(Duration::from_secs(1)).is_err()),
+            "a watcher that ended must make `arm` fail"
+        );
+        assert!(
+            w.arm(Duration::from_secs(1))
+                .unwrap_err()
+                .to_string()
+                .contains("watcher thread is gone")
+        );
     }
 }

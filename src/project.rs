@@ -60,7 +60,14 @@ impl Beat {
             (_, Some(S::Fail { .. })) => 1,
             (_, Some(S::Retry { .. })) => 2,
             (_, Some(S::Success { .. })) => 3,
-            (_, Some(S::ActorExit { .. })) | (_, Some(S::MusicCue { action: CueAction::Stop, .. })) => 4,
+            (_, Some(S::ActorExit { .. }))
+            | (
+                _,
+                Some(S::MusicCue {
+                    action: CueAction::Stop,
+                    ..
+                }),
+            ) => 4,
             (_, Some(S::Scene { .. })) => 5,
             (_, Some(S::ActorEnter { .. })) => 10,
             (_, Some(S::Objective { .. })) => 7,
@@ -84,7 +91,12 @@ impl Beat {
     pub fn act(&self) -> Option<(Vec<String>, u64)> {
         (self.ev.kind == EventKind::Core(CoreKind::Act)).then(|| {
             let d = &self.ev.data;
-            let buttons = d["buttons"].as_array().into_iter().flatten().filter_map(|b| b.as_str().map(String::from)).collect();
+            let buttons = d["buttons"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|b| b.as_str().map(String::from))
+                .collect();
             (buttons, d["frames"].as_u64().unwrap_or(0))
         })
     }
@@ -106,22 +118,42 @@ impl Doc {
 
     pub fn from_trace(dir: &Path, trace: Vec<TraceRecord>) -> Result<Doc> {
         let mut it = trace.into_iter();
-        let Some(TraceRecord::Header(header)) = it.next() else { bail!("{}: no trace header", dir.display()) };
-        let mapping: BTreeMap<&str, StandardKind> =
-            header.event_kinds.iter().filter_map(|k| k.standard.map(|s| (k.kind.as_str(), s))).collect();
+        let Some(TraceRecord::Header(header)) = it.next() else {
+            bail!("{}: no trace header", dir.display())
+        };
+        let mapping: BTreeMap<&str, StandardKind> = header
+            .event_kinds
+            .iter()
+            .filter_map(|k| k.standard.map(|s| (k.kind.as_str(), s)))
+            .collect();
         let mut beats: Vec<Beat> = vec![];
         for r in it {
-            let TraceRecord::Event(ev) = r else { bail!("{}: second header", dir.display()) };
+            let TraceRecord::Event(ev) = r else {
+                bail!("{}: second header", dir.display())
+            };
             let std = match &ev.kind {
-                EventKind::Game(k) => mapping.get(k.as_str()).and_then(|s| StandardEvent::parse(*s, &ev.data).ok()),
+                EventKind::Game(k) => mapping
+                    .get(k.as_str())
+                    .and_then(|s| StandardEvent::parse(*s, &ev.data).ok()),
                 EventKind::Core(_) => None,
             };
             beats.push(Beat { ev, std });
         }
         beats.sort_by_cached_key(|b| (b.at(), b.rank(), b.ev.data.to_string()));
-        let end = beats.iter().map(|b| b.ev.tick + b.act().map_or(0, |a| a.1)).max().unwrap_or(0);
-        let id = dir.file_name().map_or("run".into(), |n| n.to_string_lossy().into_owned());
-        Ok(Doc { header, id, beats, end })
+        let end = beats
+            .iter()
+            .map(|b| b.ev.tick + b.act().map_or(0, |a| a.1))
+            .max()
+            .unwrap_or(0);
+        let id = dir
+            .file_name()
+            .map_or("run".into(), |n| n.to_string_lossy().into_owned());
+        Ok(Doc {
+            header,
+            id,
+            beats,
+            end,
+        })
     }
 
     pub fn clock(&self, tick: u64) -> String {
@@ -138,14 +170,26 @@ impl Doc {
         let to = opts.to.unwrap_or(self.end).min(self.end);
         format!(
             "# {what}: {}\n\n_Run `{}` · seed {} · start `{}`{extra} · {} · recorded {}._  \n_Ticks {}–{to} ({}–{})._\n\n",
-            h.game, self.id, h.seed, h.start, serde_json::to_value(h.mode).unwrap().as_str().unwrap_or("?"), h.created,
-            opts.from, self.clock(opts.from), self.clock(to)
+            h.game,
+            self.id,
+            h.seed,
+            h.start,
+            serde_json::to_value(h.mode)
+                .unwrap()
+                .as_str()
+                .unwrap_or("?"),
+            h.created,
+            opts.from,
+            self.clock(opts.from),
+            self.clock(to)
         )
     }
 
     /// The beats in range. The experimental flight kinds are left out: they feed EXPERIENCE, a jump is not progress.
     fn in_range<'a>(&'a self, opts: &'a Opts) -> impl Iterator<Item = &'a Beat> + 'a {
-        self.beats.iter().filter(move |b| b.ev.tick >= opts.from && opts.to.is_none_or(|t| b.ev.tick <= t) && !b.is_experience())
+        self.beats.iter().filter(move |b| {
+            b.ev.tick >= opts.from && opts.to.is_none_or(|t| b.ev.tick <= t) && !b.is_experience()
+        })
     }
 }
 
@@ -167,7 +211,10 @@ pub fn project(dir: &Path, game: Option<&Path>, which: Projection, opts: &Opts) 
 
 fn screenplay(dir: &Path, game: Option<&Path>, opts: &Opts) -> Result<String> {
     let doc = Doc::load(dir)?;
-    let scenes: Vec<&Beat> = doc.in_range(opts).filter(|b| matches!(b.std, Some(StandardEvent::Scene { .. }))).collect();
+    let scenes: Vec<&Beat> = doc
+        .in_range(opts)
+        .filter(|b| matches!(b.std, Some(StandardEvent::Scene { .. })))
+        .collect();
     // Replay to see who is present at the opening and at each scene heading.
     let mut ticks: Vec<u64> = scenes.iter().map(|b| b.ev.tick).collect();
     ticks.push(opts.from.min(doc.end));
@@ -188,7 +235,9 @@ fn screenplay(dir: &Path, game: Option<&Path>, opts: &Opts) -> Result<String> {
         .map(|smp| {
             let (t, p) = (smp.tick, smp.perception);
             let mut names: Vec<String> = vec![];
-            for e in p.entities.iter().filter(|e| e.drawn && e.screen.is_some() && !matches!(e.kind.as_str(), "prop" | "scenery")) {
+            for e in p.entities.iter().filter(|e| {
+                e.drawn && e.screen.is_some() && !matches!(e.kind.as_str(), "prop" | "scenery")
+            }) {
                 let n = e.name.clone().unwrap_or_else(|| e.id.clone());
                 if !names.contains(&n) {
                     names.push(n);
@@ -200,23 +249,60 @@ fn screenplay(dir: &Path, game: Option<&Path>, opts: &Opts) -> Result<String> {
 
     let full = opts.detail == Detail::Full;
     let mut out = doc.title("Screenplay", opts, start_kind);
-    let heading = |out: &mut String, n: usize, place: &str, time: Option<&str>, tick: u64, dag: bool| {
-        let time = time.map(|t| format!(" — {}", t.to_uppercase())).unwrap_or_default();
-        let _ = writeln!(out, "## {n}. {}{time}{}\n", place.to_uppercase(), if dag { " †" } else { "" });
-        let who = present.get(&tick).filter(|w| !w.is_empty()).map(|w| format!(" · Present: {}.", w.join(", "))).unwrap_or_default();
-        let _ = writeln!(out, "`{}`{who}\n", doc.clock(tick));
-    };
+    let heading =
+        |out: &mut String, n: usize, place: &str, time: Option<&str>, tick: u64, dag: bool| {
+            let time = time
+                .map(|t| format!(" — {}", t.to_uppercase()))
+                .unwrap_or_default();
+            let _ = writeln!(
+                out,
+                "## {n}. {}{time}{}\n",
+                place.to_uppercase(),
+                if dag { " †" } else { "" }
+            );
+            let who = present
+                .get(&tick)
+                .filter(|w| !w.is_empty())
+                .map(|w| format!(" · Present: {}.", w.join(", ")))
+                .unwrap_or_default();
+            let _ = writeln!(out, "`{}`{who}\n", doc.clock(tick));
+        };
     // Opening heading unless the range opens on a scene: the scene in force at `from`, or the run's start.
     // (A scene at tick 0, from `reset`, is the opening: no synthetic start heading, whatever sorts first.)
-    let opens_with_scene = opts.from == 0 && doc.in_range(opts).any(|b| b.ev.tick == 0 && matches!(b.std, Some(StandardEvent::Scene { .. })));
-    if !opens_with_scene && doc.in_range(opts).next().is_some_and(|b| !matches!(b.std, Some(StandardEvent::Scene { .. }))) {
-        let current = doc.beats.iter().rev().find(|b| b.ev.tick < opts.from && matches!(b.std, Some(StandardEvent::Scene { .. })));
+    let opens_with_scene = opts.from == 0
+        && doc
+            .in_range(opts)
+            .any(|b| b.ev.tick == 0 && matches!(b.std, Some(StandardEvent::Scene { .. })));
+    if !opens_with_scene
+        && doc
+            .in_range(opts)
+            .next()
+            .is_some_and(|b| !matches!(b.std, Some(StandardEvent::Scene { .. })))
+    {
+        let current =
+            doc.beats.iter().rev().find(|b| {
+                b.ev.tick < opts.from && matches!(b.std, Some(StandardEvent::Scene { .. }))
+            });
         match current.and_then(|b| b.std.as_ref()) {
             Some(StandardEvent::Scene { place, time }) => {
                 let dag = current.is_some_and(|b| event_authored(&b.ev.sources));
-                heading(&mut out, 0, &format!("{place} (continued)"), time.as_deref(), opts.from, dag)
+                heading(
+                    &mut out,
+                    0,
+                    &format!("{place} (continued)"),
+                    time.as_deref(),
+                    opts.from,
+                    dag,
+                )
             }
-            _ => heading(&mut out, 0, &format!("start: {}", doc.header.start), None, opts.from, false),
+            _ => heading(
+                &mut out,
+                0,
+                &format!("start: {}", doc.header.start),
+                None,
+                opts.from,
+                false,
+            ),
         }
     }
 
@@ -227,26 +313,42 @@ fn screenplay(dir: &Path, game: Option<&Path>, opts: &Opts) -> Result<String> {
     let flush = |out: &mut String, actions: &mut Vec<(Vec<String>, u64, u64)>| {
         let half = u64::from(doc.header.tick_rate) / 2;
         let mut parts: Vec<(String, u32)> = vec![];
-        for (b, f, _) in actions.iter().filter(|(b, f, _)| !b.is_empty() || *f >= half) {
+        for (b, f, _) in actions
+            .iter()
+            .filter(|(b, f, _)| !b.is_empty() || *f >= half)
+        {
             let p = action_phrase(&doc, b, *f);
             match parts.last_mut() {
                 Some((last, n)) if *last == p => *n += 1,
                 _ => parts.push((p, 1)),
             }
         }
-        let parts: Vec<String> = parts.into_iter().map(|(p, n)| if n > 1 { format!("{p} ×{n}") } else { p }).collect();
+        let parts: Vec<String> = parts
+            .into_iter()
+            .map(|(p, n)| if n > 1 { format!("{p} ×{n}") } else { p })
+            .collect();
         if !parts.is_empty() {
             let _ = writeln!(out, "The player {}.\n", join_and(&parts));
         }
         actions.clear();
     };
-    let taps_only = |actions: &[(Vec<String>, u64, u64)]| actions.iter().all(|(b, f, _)| b.is_empty() || *f <= TAP);
+    let taps_only = |actions: &[(Vec<String>, u64, u64)]| {
+        actions.iter().all(|(b, f, _)| b.is_empty() || *f <= TAP)
+    };
     let mut objective: Option<String> = None;
     for b in doc.in_range(opts) {
-        let at = if full { format!("`{}` ", doc.clock(b.ev.tick)) } else { String::new() };
+        let at = if full {
+            format!("`{}` ", doc.clock(b.ev.tick))
+        } else {
+            String::new()
+        };
         if let Some((buttons, frames)) = b.act() {
             if full {
-                let _ = writeln!(out, "{at}The player {}.\n", action_phrase(&doc, &buttons, frames));
+                let _ = writeln!(
+                    out,
+                    "{at}The player {}.\n",
+                    action_phrase(&doc, &buttons, frames)
+                );
             } else {
                 match actions.last_mut() {
                     Some(last) if last.0 == buttons => last.1 += frames,
@@ -259,20 +361,51 @@ fn screenplay(dir: &Path, game: Option<&Path>, opts: &Opts) -> Result<String> {
             Some(StandardEvent::Scene { place, time }) => {
                 flush(&mut out, &mut actions);
                 scene_no += 1;
-                heading(&mut out, scene_no, place, time.as_deref(), b.ev.tick, event_authored(&b.ev.sources));
+                heading(
+                    &mut out,
+                    scene_no,
+                    place,
+                    time.as_deref(),
+                    b.ev.tick,
+                    event_authored(&b.ev.sources),
+                );
                 continue;
             }
             Some(StandardEvent::ActorEnter { actor, from }) => {
-                format!("**{}** enters{}.", actor.to_uppercase(), from.as_ref().map(|f| format!(" from {}", if f.starts_with("the ") { f.clone() } else { format!("the {f}") })).unwrap_or_default())
+                format!(
+                    "**{}** enters{}.",
+                    actor.to_uppercase(),
+                    from.as_ref()
+                        .map(|f| format!(
+                            " from {}",
+                            if f.starts_with("the ") {
+                                f.clone()
+                            } else {
+                                format!("the {f}")
+                            }
+                        ))
+                        .unwrap_or_default()
+                )
             }
             Some(StandardEvent::ActorExit { actor, to }) => {
-                format!("**{}** exits{}.", actor.to_uppercase(), to.as_ref().map(|t| format!(" to {t}")).unwrap_or_default())
+                format!(
+                    "**{}** exits{}.",
+                    actor.to_uppercase(),
+                    to.as_ref().map(|t| format!(" to {t}")).unwrap_or_default()
+                )
             }
-            Some(StandardEvent::DialogueLine { speaker, line, page, pages }) => {
+            Some(StandardEvent::DialogueLine {
+                speaker,
+                line,
+                page,
+                pages,
+            }) => {
                 if !full && taps_only(&actions) {
                     actions.clear(); // advancing the dialogue box: the line itself is the beat
                 }
-                let who = speaker.as_deref().map_or("(VOICE)".to_string(), str::to_uppercase);
+                let who = speaker
+                    .as_deref()
+                    .map_or("(VOICE)".to_string(), str::to_uppercase);
                 let pg = match (page, pages) {
                     (Some(p), Some(n)) => format!(" (page {p}/{n})"),
                     (Some(p), None) => format!(" (page {p})"),
@@ -280,11 +413,29 @@ fn screenplay(dir: &Path, game: Option<&Path>, opts: &Opts) -> Result<String> {
                 };
                 format!("**{who}**{pg}  \n> {line}")
             }
-            Some(StandardEvent::Choice { options, picked, consequence }) => {
-                let opts: Vec<String> = if options.is_empty() { vec![format!("**{picked}**")] } else {
-                    options.iter().map(|o| if o == picked { format!("**{o}**") } else { o.clone() }).collect()
+            Some(StandardEvent::Choice {
+                options,
+                picked,
+                consequence,
+            }) => {
+                let opts: Vec<String> = if options.is_empty() {
+                    vec![format!("**{picked}**")]
+                } else {
+                    options
+                        .iter()
+                        .map(|o| {
+                            if o == picked {
+                                format!("**{o}**")
+                            } else {
+                                o.clone()
+                            }
+                        })
+                        .collect()
                 };
-                let then = consequence.as_ref().map(|c| format!(" → {c}")).unwrap_or_default();
+                let then = consequence
+                    .as_ref()
+                    .map(|c| format!(" → {c}"))
+                    .unwrap_or_default();
                 format!("CHOICE: {}{then}", opts.join(" / "))
             }
             Some(StandardEvent::Objective { text }) => {
@@ -295,7 +446,14 @@ fn screenplay(dir: &Path, game: Option<&Path>, opts: &Opts) -> Result<String> {
                 format!("_Objective: {text}_")
             }
             Some(StandardEvent::MusicCue { track, action }) => {
-                format!("♪ _{track} {}._", if *action == CueAction::Start { "starts" } else { "stops" })
+                format!(
+                    "♪ _{track} {}._",
+                    if *action == CueAction::Start {
+                        "starts"
+                    } else {
+                        "stops"
+                    }
+                )
             }
             Some(StandardEvent::Sfx { .. }) if !full => continue,
             Some(StandardEvent::Sfx { name, .. }) => format!("_(sfx {name})_"),
@@ -303,15 +461,34 @@ fn screenplay(dir: &Path, game: Option<&Path>, opts: &Opts) -> Result<String> {
                 challenge = Some(c.clone());
                 format!("The player takes on **{c}**.")
             }
-            Some(StandardEvent::Fail { challenge: c, reason }) => {
+            Some(StandardEvent::Fail {
+                challenge: c,
+                reason,
+            }) => {
                 if c.is_some() {
                     challenge = c.clone();
                 }
-                let c = c.clone().or_else(|| challenge.clone()).map(|c| format!(" at **{c}**")).unwrap_or_default();
-                format!("The player fails{c}{}.", reason.as_ref().map(|r| format!(": {r}")).unwrap_or_default())
+                let c = c
+                    .clone()
+                    .or_else(|| challenge.clone())
+                    .map(|c| format!(" at **{c}**"))
+                    .unwrap_or_default();
+                format!(
+                    "The player fails{c}{}.",
+                    reason
+                        .as_ref()
+                        .map(|r| format!(": {r}"))
+                        .unwrap_or_default()
+                )
             }
             Some(StandardEvent::Retry { reason, .. }) => {
-                format!("RETRY{}.", reason.as_ref().map(|r| format!(": {r}")).unwrap_or_default())
+                format!(
+                    "RETRY{}.",
+                    reason
+                        .as_ref()
+                        .map(|r| format!(": {r}"))
+                        .unwrap_or_default()
+                )
             }
             Some(StandardEvent::Success { challenge: c }) => format!("The player clears **{c}**."),
             None if full => format!("_({} {})_", kind_name(&b.ev.kind), b.ev.data),
@@ -329,7 +506,11 @@ fn screenplay(dir: &Path, game: Option<&Path>, opts: &Opts) -> Result<String> {
 
 /// " †" for a line built from an event with an authored data field.
 fn dag(b: &Beat) -> &'static str {
-    if event_authored(&b.ev.sources) { " †" } else { "" }
+    if event_authored(&b.ev.sources) {
+        " †"
+    } else {
+        ""
+    }
 }
 
 /// Add the provenance footnote when any line was marked.
@@ -344,7 +525,11 @@ fn with_footnote(mut out: String) -> String {
 const TAP: u64 = 6;
 
 fn action_phrase(doc: &Doc, buttons: &[String], frames: u64) -> String {
-    let keys = buttons.iter().map(|b| b.to_uppercase()).collect::<Vec<_>>().join("+");
+    let keys = buttons
+        .iter()
+        .map(|b| b.to_uppercase())
+        .collect::<Vec<_>>()
+        .join("+");
     match (buttons.is_empty(), frames) {
         (true, _) => format!("waits {}", doc.secs(frames)),
         (false, f) if f <= TAP => format!("taps {keys}"),
@@ -403,7 +588,9 @@ impl Bracket {
         tick >= self.start
             && match self.end {
                 BracketEnd::Open => true,
-                BracketEnd::Cleared(t) | BracketEnd::Failed(t) | BracketEnd::Superseded(t) => tick < t,
+                BracketEnd::Cleared(t) | BracketEnd::Failed(t) | BracketEnd::Superseded(t) => {
+                    tick < t
+                }
             }
     }
 }
@@ -437,10 +624,19 @@ impl Brackets {
             }
             return None;
         }
-        let named = |c: &Option<String>| c.clone().or_else(|| self.current.clone()).or_else(|| self.place.clone()).unwrap_or_else(|| "(unnamed)".into());
+        let named = |c: &Option<String>| {
+            c.clone()
+                .or_else(|| self.current.clone())
+                .or_else(|| self.place.clone())
+                .unwrap_or_else(|| "(unnamed)".into())
+        };
         let name = match &b.std {
-            Some(StandardEvent::Attempt { challenge } | StandardEvent::Success { challenge }) => challenge.clone(),
-            Some(StandardEvent::Fail { challenge, .. } | StandardEvent::Retry { challenge, .. }) => named(challenge),
+            Some(StandardEvent::Attempt { challenge } | StandardEvent::Success { challenge }) => {
+                challenge.clone()
+            }
+            Some(
+                StandardEvent::Fail { challenge, .. } | StandardEvent::Retry { challenge, .. },
+            ) => named(challenge),
             Some(StandardEvent::Scene { place, .. }) => {
                 self.place = Some(place.clone());
                 self.current = None;
@@ -448,9 +644,21 @@ impl Brackets {
             }
             _ => return None,
         };
-        if matches!(&b.std, Some(StandardEvent::Attempt { .. } | StandardEvent::Success { .. }))
-            || matches!(&b.std, Some(StandardEvent::Fail { challenge: Some(_), .. } | StandardEvent::Retry { challenge: Some(_), .. }))
-        {
+        if matches!(
+            &b.std,
+            Some(StandardEvent::Attempt { .. } | StandardEvent::Success { .. })
+        ) || matches!(
+            &b.std,
+            Some(
+                StandardEvent::Fail {
+                    challenge: Some(_),
+                    ..
+                } | StandardEvent::Retry {
+                    challenge: Some(_),
+                    ..
+                }
+            )
+        ) {
             self.current = Some(name.clone());
         }
         // Only a challenge never attempted gets an inferred bracket; later fails after a real attempt don't.
@@ -467,7 +675,11 @@ impl Brackets {
                 Some(i) if self.list[i].inferred && self.list[i].name == name => {} // stays open
                 Some(i) => {
                     let was_inferred = self.list[i].inferred;
-                    self.close(if was_inferred { BracketEnd::Superseded(t) } else { BracketEnd::Failed(t) });
+                    self.close(if was_inferred {
+                        BracketEnd::Superseded(t)
+                    } else {
+                        BracketEnd::Failed(t)
+                    });
                     if was_inferred && can_infer {
                         inferred_here = true;
                         self.open_new(&name, t, true);
@@ -492,7 +704,14 @@ impl Brackets {
     }
 
     fn open_new(&mut self, name: &str, start: u64, inferred: bool) {
-        self.list.push(Bracket { name: name.to_string(), start, inferred, decisions: 0, end: BracketEnd::Open, banked: false });
+        self.list.push(Bracket {
+            name: name.to_string(),
+            start,
+            inferred,
+            decisions: 0,
+            end: BracketEnd::Open,
+            banked: false,
+        });
         self.open = Some(self.list.len() - 1);
     }
 
@@ -510,7 +729,15 @@ impl Brackets {
     pub fn at(&self, tick: u64) -> Option<(&Bracket, u32)> {
         let i = self.list.iter().rposition(|b| b.start <= tick)?;
         let b = &self.list[i];
-        b.contains(tick).then(|| (b, self.list[i + 1..].iter().filter(|l| l.name == b.name).count() as u32))
+        b.contains(tick).then(|| {
+            (
+                b,
+                self.list[i + 1..]
+                    .iter()
+                    .filter(|l| l.name == b.name)
+                    .count() as u32,
+            )
+        })
     }
 }
 
@@ -567,8 +794,20 @@ fn gameplay(doc: &Doc, opts: &Opts) -> String {
         }
         let what = match &b.std {
             Some(StandardEvent::Attempt { .. }) => "attempt".to_string(),
-            Some(StandardEvent::Fail { reason, .. }) => format!("FAIL{}", reason.as_ref().map(|r| format!(" — {r}")).unwrap_or_default()),
-            Some(StandardEvent::Retry { reason, .. }) => format!("retry{}", reason.as_ref().map(|r| format!(" — {r}")).unwrap_or_default()),
+            Some(StandardEvent::Fail { reason, .. }) => format!(
+                "FAIL{}",
+                reason
+                    .as_ref()
+                    .map(|r| format!(" — {r}"))
+                    .unwrap_or_default()
+            ),
+            Some(StandardEvent::Retry { reason, .. }) => format!(
+                "retry{}",
+                reason
+                    .as_ref()
+                    .map(|r| format!(" — {r}"))
+                    .unwrap_or_default()
+            ),
             Some(StandardEvent::Success { .. }) => "CLEARED".to_string(),
             Some(StandardEvent::Scene { place: p, .. }) => {
                 let _ = writeln!(log, "- `{}` scene: {p}", doc.clock(t));
@@ -584,8 +823,13 @@ fn gameplay(doc: &Doc, opts: &Opts) -> String {
             }
             _ => continue,
         };
-        let (name, inferred_here) = fed.expect("attempt, fail, retry and success always name a challenge");
-        let note = if inferred_here { " (inferred: no attempt seen)" } else { "" };
+        let (name, inferred_here) =
+            fed.expect("attempt, fail, retry and success always name a challenge");
+        let note = if inferred_here {
+            " (inferred: no attempt seen)"
+        } else {
+            ""
+        };
         if !order.contains(&name) {
             order.push(name.clone());
         }
@@ -619,12 +863,20 @@ fn gameplay(doc: &Doc, opts: &Opts) -> String {
     // Summary
     let to = opts.to.unwrap_or(doc.end).min(doc.end);
     let played = to.saturating_sub(opts.from);
-    let mut gaps: Vec<(u64, u64)> = decisions.windows(2).map(|w| (w[1].0 - w[0].0, w[0].0)).collect();
+    let mut gaps: Vec<(u64, u64)> = decisions
+        .windows(2)
+        .map(|w| (w[1].0 - w[0].0, w[0].0))
+        .collect();
     if let Some(last) = decisions.last() {
         gaps.push((to.saturating_sub(last.0), last.0));
     }
     let _ = writeln!(out, "## Summary\n");
-    let _ = writeln!(out, "- Played {} ({played} ticks) with {} input changes (decisions).", doc.secs(played), decisions.len());
+    let _ = writeln!(
+        out,
+        "- Played {} ({played} ticks) with {} input changes (decisions).",
+        doc.secs(played),
+        decisions.len()
+    );
     if !gaps.is_empty() {
         let mean = gaps.iter().map(|g| g.0).sum::<u64>() / gaps.len() as u64;
         let longest = gaps.iter().max().expect("non-empty");
@@ -655,8 +907,16 @@ fn gameplay(doc: &Doc, opts: &Opts) -> String {
                 (Some(a), Some(b)) if b >= a => doc.secs(b - a),
                 _ => "—".into(),
             };
-            let tag = if inferred.contains(name) { " (inferred)" } else { "" };
-            let _ = writeln!(out, "| {name}{tag} | {} | {} | {} | {cleared} | {took} |", c.attempts, c.fails, c.retries);
+            let tag = if inferred.contains(name) {
+                " (inferred)"
+            } else {
+                ""
+            };
+            let _ = writeln!(
+                out,
+                "| {name}{tag} | {} | {} | {} | {cleared} | {took} |",
+                c.attempts, c.fails, c.retries
+            );
         }
         out += "\n";
     } else {
@@ -667,23 +927,48 @@ fn gameplay(doc: &Doc, opts: &Opts) -> String {
         if !bracketed.is_empty() {
             out += "| challenge | attempt→success/fail brackets | decisions | per bracket |\n|---|---|---|---|\n";
             for (n, (b, d)) in &bracketed {
-                let tag = if inferred.contains(n) { " (inferred)" } else { "" };
-                let _ = writeln!(out, "| {n}{tag} | {b} | {d} | {:.1} |", f64::from(*d) / f64::from(*b));
+                let tag = if inferred.contains(n) {
+                    " (inferred)"
+                } else {
+                    ""
+                };
+                let _ = writeln!(
+                    out,
+                    "| {n}{tag} | {b} | {d} | {:.1} |",
+                    f64::from(*d) / f64::from(*b)
+                );
             }
             out += "\n";
         }
-        let _ = writeln!(out, "{auto_total} autoplay decisions, {auto_outside} outside any challenge.\n");
+        let _ = writeln!(
+            out,
+            "{auto_total} autoplay decisions, {auto_outside} outside any challenge.\n"
+        );
     }
     if !log.is_empty() {
         let _ = writeln!(out, "## Log\n\n{log}");
     }
     gaps.sort_by(|a, b| b.cmp(a));
-    let shown = if opts.detail == Detail::Full { gaps.len() } else { gaps.len().min(5) };
+    let shown = if opts.detail == Detail::Full {
+        gaps.len()
+    } else {
+        gaps.len().min(5)
+    };
     if shown > 0 {
         let _ = writeln!(out, "## Longest gaps between decisions\n");
         for (len, from) in gaps.iter().take(shown) {
-            let held = decisions.iter().find(|d| d.0 == *from).map(|d| d.1.join("+")).filter(|s| !s.is_empty()).unwrap_or("nothing".into());
-            let _ = writeln!(out, "- {} from {} holding {held}", doc.secs(*len), doc.clock(*from));
+            let held = decisions
+                .iter()
+                .find(|d| d.0 == *from)
+                .map(|d| d.1.join("+"))
+                .filter(|s| !s.is_empty())
+                .unwrap_or("nothing".into());
+            let _ = writeln!(
+                out,
+                "- {} from {} holding {held}",
+                doc.secs(*len),
+                doc.clock(*from)
+            );
         }
     }
     out
@@ -695,13 +980,34 @@ fn timeline(doc: &Doc, opts: &Opts) -> String {
     let mut out = doc.title("Timeline", opts, "");
     out += "```text\n";
     for b in doc.in_range(opts) {
-        let span = b.ev.span.as_ref().map(|s| format!("[{s}]")).unwrap_or_default();
-        let std = b.std.as_ref().map(|s| format!("={}", serde_json::to_value(s).unwrap()["standard"].as_str().unwrap_or("?"))).unwrap_or_default();
+        let span =
+            b.ev.span
+                .as_ref()
+                .map(|s| format!("[{s}]"))
+                .unwrap_or_default();
+        let std = b
+            .std
+            .as_ref()
+            .map(|s| {
+                format!(
+                    "={}",
+                    serde_json::to_value(s).unwrap()["standard"]
+                        .as_str()
+                        .unwrap_or("?")
+                )
+            })
+            .unwrap_or_default();
         let mut data = b.ev.data.to_string();
         if opts.detail == Detail::Short && data.chars().count() > 100 {
             data = data.chars().take(97).collect::<String>() + "...";
         }
-        let _ = writeln!(out, "{:>8} {:>6} {}{std}{span} {data}", doc.clock(b.ev.tick), b.ev.tick, kind_name(&b.ev.kind));
+        let _ = writeln!(
+            out,
+            "{:>8} {:>6} {}{std}{span} {data}",
+            doc.clock(b.ev.tick),
+            b.ev.tick,
+            kind_name(&b.ev.kind)
+        );
     }
     out += "```\n";
     out
@@ -721,8 +1027,17 @@ struct Span {
 
 impl Span {
     fn title(&self) -> String {
-        let time = self.time.as_ref().map(|t| format!(" — {}", t.to_uppercase())).unwrap_or_default();
-        format!("{}. {}{time}{}", self.n, self.place.to_uppercase(), if self.authored { " †" } else { "" })
+        let time = self
+            .time
+            .as_ref()
+            .map(|t| format!(" — {}", t.to_uppercase()))
+            .unwrap_or_default();
+        format!(
+            "{}. {}{time}{}",
+            self.n,
+            self.place.to_uppercase(),
+            if self.authored { " †" } else { "" }
+        )
     }
 }
 
@@ -730,18 +1045,41 @@ impl Span {
 fn scenes(doc: &Doc, opts: &Opts) -> Vec<Span> {
     let to = opts.to.unwrap_or(doc.end).min(doc.end);
     let mut out: Vec<Span> = vec![];
-    if doc.in_range(opts).next().is_none_or(|b| !matches!(b.std, Some(StandardEvent::Scene { .. }))) {
-        let current = doc.beats.iter().rev().find(|b| b.ev.tick < opts.from && matches!(b.std, Some(StandardEvent::Scene { .. })));
+    if doc
+        .in_range(opts)
+        .next()
+        .is_none_or(|b| !matches!(b.std, Some(StandardEvent::Scene { .. })))
+    {
+        let current =
+            doc.beats.iter().rev().find(|b| {
+                b.ev.tick < opts.from && matches!(b.std, Some(StandardEvent::Scene { .. }))
+            });
         let (place, time) = match current.and_then(|b| b.std.as_ref()) {
-            Some(StandardEvent::Scene { place, time }) => (format!("{place} (continued)"), time.clone()),
+            Some(StandardEvent::Scene { place, time }) => {
+                (format!("{place} (continued)"), time.clone())
+            }
             _ => (format!("start: {}", doc.header.start), None),
         };
         let authored = current.is_some_and(|b| event_authored(&b.ev.sources));
-        out.push(Span { n: 0, start: opts.from, end: to, place, time, authored });
+        out.push(Span {
+            n: 0,
+            start: opts.from,
+            end: to,
+            place,
+            time,
+            authored,
+        });
     }
     for b in doc.in_range(opts) {
         if let Some(StandardEvent::Scene { place, time }) = &b.std {
-            out.push(Span { n: out.last().map_or(1, |s| s.n + 1), start: b.ev.tick, end: to, place: place.clone(), time: time.clone(), authored: event_authored(&b.ev.sources) });
+            out.push(Span {
+                n: out.last().map_or(1, |s| s.n + 1),
+                start: b.ev.tick,
+                end: to,
+                place: place.clone(),
+                time: time.clone(),
+                authored: event_authored(&b.ev.sources),
+            });
         }
     }
     for i in 1..out.len() {
@@ -801,23 +1139,40 @@ fn staging(dir: &Path, game: Option<&Path>, opts: &Opts) -> Result<String> {
     let cfg = &game.cfg.checks;
     let to = opts.to.unwrap_or(doc.end).min(doc.end);
     let spans = scenes(&doc, opts);
-    let mut ticks: Vec<u64> = (opts.from..=to).step_by(cfg.sample_every.max(1) as usize).collect();
+    let mut ticks: Vec<u64> = (opts.from..=to)
+        .step_by(cfg.sample_every.max(1) as usize)
+        .collect();
     ticks.extend(doc.in_range(opts).map(|b| b.ev.tick).filter(|t| *t <= to));
     ticks.push(to);
     ticks.sort();
     ticks.dedup();
     let (run, replayed) = Run::replay_with(dir, &game, &ticks, true)?;
-    let screen = Rect { x: 0.0, y: 0.0, w: f64::from(run.hello.screen.w), h: f64::from(run.hello.screen.h) };
+    let screen = Rect {
+        x: 0.0,
+        y: 0.0,
+        w: f64::from(run.hello.screen.w),
+        h: f64::from(run.hello.screen.h),
+    };
     run.abandon();
     let samples = replayed.observed;
     if samples.iter().all(|s| s.layout.is_none()) {
-        bail!("projection staging needs the adapter capability `layout`; this adapter does not offer it");
+        bail!(
+            "projection staging needs the adapter capability `layout`; this adapter does not offer it"
+        );
     }
     let full = opts.detail == Detail::Full;
     let mut out = doc.title("Staging", opts, "");
     for sp in &spans {
-        let in_scene: Vec<&Sample> = samples.iter().filter(|s| s.tick >= sp.start && (s.tick < sp.end || sp.end == to && s.tick == to)).collect();
-        let _ = writeln!(out, "## {} {}\n", sp.title(), range_str(&doc, sp.start, sp.end));
+        let in_scene: Vec<&Sample> = samples
+            .iter()
+            .filter(|s| s.tick >= sp.start && (s.tick < sp.end || sp.end == to && s.tick == to))
+            .collect();
+        let _ = writeln!(
+            out,
+            "## {} {}\n",
+            sp.title(),
+            range_str(&doc, sp.start, sp.end)
+        );
         let mut cast: BTreeMap<String, Cast> = BTreeMap::new();
         let mut overlaps: BTreeMap<String, (u64, String)> = BTreeMap::new();
         for s in &in_scene {
@@ -825,9 +1180,19 @@ fn staging(dir: &Path, game: Option<&Path>, opts: &Opts) -> Result<String> {
             for c in cast.values_mut() {
                 c.was = std::mem::take(&mut c.live);
             }
-            for it in l.items.iter().filter(|i| i.kind == LayoutKind::Sprite && overlap_area(&i.rect, &screen) > 0.0) {
+            for it in l
+                .items
+                .iter()
+                .filter(|i| i.kind == LayoutKind::Sprite && overlap_area(&i.rect, &screen) > 0.0)
+            {
                 // On stage = a sprite backed by a perception entity (not a dialogue portrait), not a prop.
-                let Some(e) = it.entity.as_ref().and_then(|id| s.perception.entities.iter().find(|e| &e.id == id)) else { continue };
+                let Some(e) = it
+                    .entity
+                    .as_ref()
+                    .and_then(|id| s.perception.entities.iter().find(|e| &e.id == id))
+                else {
+                    continue;
+                };
                 if matches!(e.kind.as_str(), "prop" | "scenery") {
                     continue;
                 }
@@ -845,11 +1210,16 @@ fn staging(dir: &Path, game: Option<&Path>, opts: &Opts) -> Result<String> {
                 c.live = true;
                 c.heights.push(it.rect.h);
                 if let Some(e) = ent {
-                    let pose = [e.facing.map(|f| format!("{f:?}").to_lowercase()), e.state.as_ref().map(|v| v.as_str().map_or(v.to_string(), String::from))]
-                        .into_iter()
-                        .flatten()
-                        .collect::<Vec<_>>()
-                        .join("/");
+                    let pose = [
+                        e.facing.map(|f| format!("{f:?}").to_lowercase()),
+                        e.state
+                            .as_ref()
+                            .map(|v| v.as_str().map_or(v.to_string(), String::from)),
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .collect::<Vec<_>>()
+                    .join("/");
                     if c.poses.last().is_none_or(|p| p.1 != pose) {
                         c.poses.push((s.tick, pose));
                     }
@@ -861,21 +1231,39 @@ fn staging(dir: &Path, game: Option<&Path>, opts: &Opts) -> Result<String> {
             for (n, a) in texts.iter().enumerate() {
                 for b in &texts[n + 1..] {
                     if overlap_area(&a.rect, &b.rect) > 4.0 {
-                        overlaps.entry(format!("{}|{}", a.id, b.id)).or_insert((s.tick, format!("{} overlaps {}", name(a), name(b))));
+                        overlaps
+                            .entry(format!("{}|{}", a.id, b.id))
+                            .or_insert((s.tick, format!("{} overlaps {}", name(a), name(b))));
                     }
                 }
-                for sp in l.items.iter().filter(|i| i.kind == LayoutKind::Sprite && i.entity != a.entity) {
-                    let face = Rect { h: sp.rect.h * cfg.face_fraction, ..sp.rect };
+                for sp in l
+                    .items
+                    .iter()
+                    .filter(|i| i.kind == LayoutKind::Sprite && i.entity != a.entity)
+                {
+                    let face = Rect {
+                        h: sp.rect.h * cfg.face_fraction,
+                        ..sp.rect
+                    };
                     if overlap_area(&a.rect, &face) > 4.0 {
-                        let ent = sp.entity.as_ref().and_then(|id| s.perception.entities.iter().find(|e| &e.id == id));
-                        let who = ent.map_or_else(|| sp.entity.clone().unwrap_or_else(|| sp.id.clone()), who);
-                        overlaps.entry(format!("{}|{}", a.id, sp.id)).or_insert((s.tick, format!("{} sits on the face of {who}", name(a))));
+                        let ent = sp
+                            .entity
+                            .as_ref()
+                            .and_then(|id| s.perception.entities.iter().find(|e| &e.id == id));
+                        let who = ent.map_or_else(
+                            || sp.entity.clone().unwrap_or_else(|| sp.id.clone()),
+                            who,
+                        );
+                        overlaps
+                            .entry(format!("{}|{}", a.id, sp.id))
+                            .or_insert((s.tick, format!("{} sits on the face of {who}", name(a))));
                     }
                 }
             }
         }
         let mut counts: BTreeMap<String, usize> = BTreeMap::new();
-        cast.values().for_each(|c| *counts.entry(c.name.clone()).or_default() += 1);
+        cast.values()
+            .for_each(|c| *counts.entry(c.name.clone()).or_default() += 1);
         for (id, c) in cast.iter_mut().filter(|(_, c)| counts[&c.name] > 1) {
             c.name = format!("{} ({id})", c.name);
         }
@@ -888,8 +1276,17 @@ fn staging(dir: &Path, game: Option<&Path>, opts: &Opts) -> Result<String> {
                 c.heights.sort_by(f64::total_cmp);
                 let (lo, hi) = (c.heights[0], c.heights[c.heights.len() - 1]);
                 let med = c.heights[c.heights.len() / 2];
-                let h = if (hi - lo).abs() < 0.5 { format!("{med:.0}") } else { format!("{med:.0} ({lo:.0}–{hi:.0})") };
-                let stretches = c.stretches.iter().map(|(a, b)| range_str(&doc, *a, *b)).collect::<Vec<_>>().join(", ");
+                let h = if (hi - lo).abs() < 0.5 {
+                    format!("{med:.0}")
+                } else {
+                    format!("{med:.0} ({lo:.0}–{hi:.0})")
+                };
+                let stretches = c
+                    .stretches
+                    .iter()
+                    .map(|(a, b)| range_str(&doc, *a, *b))
+                    .collect::<Vec<_>>()
+                    .join(", ");
                 let _ = writeln!(out, "| {name} | {stretches} | {h} |");
             }
             out += "\n";
@@ -897,7 +1294,12 @@ fn staging(dir: &Path, game: Option<&Path>, opts: &Opts) -> Result<String> {
         if full {
             for c in cast.values() {
                 let name = &c.name;
-                let poses: Vec<String> = c.poses.iter().filter(|p| !p.1.is_empty()).map(|(t, p)| format!("`{}` {p}", doc.clock(*t))).collect();
+                let poses: Vec<String> = c
+                    .poses
+                    .iter()
+                    .filter(|p| !p.1.is_empty())
+                    .map(|(t, p)| format!("`{}` {p}", doc.clock(*t)))
+                    .collect();
                 if poses.len() > 1 {
                     let _ = writeln!(out, "- {name} poses: {}", poses.join(" → "));
                 }
@@ -905,27 +1307,69 @@ fn staging(dir: &Path, game: Option<&Path>, opts: &Opts) -> Result<String> {
         }
         // Entrances and exits, with where the sprite was.
         let sprite_at = |actor: &str, s: &Sample| -> Option<Rect> {
-            let e = s.perception.entities.iter().find(|e| actor == e.id || e.name.as_deref() == Some(actor))?;
-            s.layout.as_ref()?.items.iter().find(|i| i.kind == LayoutKind::Sprite && i.entity.as_deref() == Some(e.id.as_str())).map(|i| i.rect)
+            let e = s
+                .perception
+                .entities
+                .iter()
+                .find(|e| actor == e.id || e.name.as_deref() == Some(actor))?;
+            s.layout
+                .as_ref()?
+                .items
+                .iter()
+                .find(|i| {
+                    i.kind == LayoutKind::Sprite && i.entity.as_deref() == Some(e.id.as_str())
+                })
+                .map(|i| i.rect)
         };
-        let place = |r: Option<Rect>| match r.map(|r| (edge_or_place(&r, &screen, cfg.edge_px), r)) {
+        let place = |r: Option<Rect>| match r.map(|r| (edge_or_place(&r, &screen, cfg.edge_px), r))
+        {
             Some((Ok(edge), _)) => format!("the {edge} edge"),
             Some((Err(xy), _)) => format!("in place at ({xy})"),
             None => "not seen on screen".into(),
         };
-        for b in doc.in_range(opts).filter(|b| b.ev.tick >= sp.start && b.ev.tick < sp.end.max(sp.start + 1)) {
+        for b in doc
+            .in_range(opts)
+            .filter(|b| b.ev.tick >= sp.start && b.ev.tick < sp.end.max(sp.start + 1))
+        {
             match &b.std {
                 Some(StandardEvent::ActorEnter { actor, .. }) => {
-                    let r = samples.iter().filter(|s| s.tick >= b.ev.tick).find_map(|s| sprite_at(actor, s));
+                    let r = samples
+                        .iter()
+                        .filter(|s| s.tick >= b.ev.tick)
+                        .find_map(|s| sprite_at(actor, s));
                     let w = place(r);
-                    let w = if let Some(x) = w.strip_prefix("the ") { format!("from the {}", x) } else { w };
-                    let _ = writeln!(out, "- `{}` **{}** enters {w}.{}", doc.clock(b.ev.tick), actor.to_uppercase(), dag(b));
+                    let w = if let Some(x) = w.strip_prefix("the ") {
+                        format!("from the {}", x)
+                    } else {
+                        w
+                    };
+                    let _ = writeln!(
+                        out,
+                        "- `{}` **{}** enters {w}.{}",
+                        doc.clock(b.ev.tick),
+                        actor.to_uppercase(),
+                        dag(b)
+                    );
                 }
                 Some(StandardEvent::ActorExit { actor, .. }) => {
-                    let r = samples.iter().rev().filter(|s| s.tick <= b.ev.tick).find_map(|s| sprite_at(actor, s));
+                    let r = samples
+                        .iter()
+                        .rev()
+                        .filter(|s| s.tick <= b.ev.tick)
+                        .find_map(|s| sprite_at(actor, s));
                     let w = place(r);
-                    let w = if let Some(x) = w.strip_prefix("the ") { format!("to the {}", x) } else { w };
-                    let _ = writeln!(out, "- `{}` **{}** exits {w}.{}", doc.clock(b.ev.tick), actor.to_uppercase(), dag(b));
+                    let w = if let Some(x) = w.strip_prefix("the ") {
+                        format!("to the {}", x)
+                    } else {
+                        w
+                    };
+                    let _ = writeln!(
+                        out,
+                        "- `{}` **{}** exits {w}.{}",
+                        doc.clock(b.ev.tick),
+                        actor.to_uppercase(),
+                        dag(b)
+                    );
                 }
                 _ => {}
             }
@@ -946,14 +1390,19 @@ fn storyboard(dir: &Path, game: Option<&Path>, opts: &Opts) -> Result<String> {
     let doc = Doc::load(dir)?;
     let game = Game::for_run(dir, game)?;
     if game.cfg.renderer().frames.is_none() {
-        bail!("projection storyboard needs a frames renderer: add `[renderer] frames = [...]` to {}", game.dir.join(crate::config::FILE).display());
+        bail!(
+            "projection storyboard needs a frames renderer: add `[renderer] frames = [...]` to {}",
+            game.dir.join(crate::config::FILE).display()
+        );
     }
     let half = u64::from(doc.header.tick_rate) / 2;
     let spans = scenes(&doc, opts);
     // (tick, caption) per panel, in reading order.
     let mut panels: Vec<(u64, String)> = vec![];
     let scene_panel = |sp: &Span| {
-        let tick = (sp.start + half).min(sp.end.saturating_sub(1)).max(sp.start);
+        let tick = (sp.start + half)
+            .min(sp.end.saturating_sub(1))
+            .max(sp.start);
         (tick, sp.title())
     };
     if let Some(sp) = spans.first().filter(|s| s.n == 0) {
@@ -975,22 +1424,54 @@ fn storyboard(dir: &Path, game: Option<&Path>, opts: &Opts) -> Result<String> {
             }
             _ if opts.detail == Detail::Short => continue,
             Some(StandardEvent::ActorEnter { actor, from }) => {
-                format!("{} enters{}.", actor.to_uppercase(), from.as_ref().map(|f| format!(" from the {f}")).unwrap_or_default())
+                format!(
+                    "{} enters{}.",
+                    actor.to_uppercase(),
+                    from.as_ref()
+                        .map(|f| format!(" from the {f}"))
+                        .unwrap_or_default()
+                )
             }
             Some(StandardEvent::ActorExit { actor, to }) => {
-                format!("{} exits{}.", actor.to_uppercase(), to.as_ref().map(|t| format!(" to {t}")).unwrap_or_default())
+                format!(
+                    "{} exits{}.",
+                    actor.to_uppercase(),
+                    to.as_ref().map(|t| format!(" to {t}")).unwrap_or_default()
+                )
             }
             Some(StandardEvent::DialogueLine { speaker, line, .. }) => {
-                format!("{}: {line}", speaker.as_deref().map_or("(VOICE)".to_string(), str::to_uppercase))
+                format!(
+                    "{}: {line}",
+                    speaker
+                        .as_deref()
+                        .map_or("(VOICE)".to_string(), str::to_uppercase)
+                )
             }
-            Some(StandardEvent::Choice { options, picked, .. }) => {
-                let o: Vec<String> = if options.is_empty() { vec![format!("**{picked}**")] } else {
-                    options.iter().map(|o| if o == picked { format!("**{o}**") } else { o.clone() }).collect()
+            Some(StandardEvent::Choice {
+                options, picked, ..
+            }) => {
+                let o: Vec<String> = if options.is_empty() {
+                    vec![format!("**{picked}**")]
+                } else {
+                    options
+                        .iter()
+                        .map(|o| {
+                            if o == picked {
+                                format!("**{o}**")
+                            } else {
+                                o.clone()
+                            }
+                        })
+                        .collect()
                 };
                 format!("CHOICE: {}", o.join(" / "))
             }
             Some(StandardEvent::Fail { challenge: c, .. }) => {
-                let c = c.clone().or_else(|| challenge.clone()).map(|c| format!(" at **{c}**")).unwrap_or_default();
+                let c = c
+                    .clone()
+                    .or_else(|| challenge.clone())
+                    .map(|c| format!(" at **{c}**"))
+                    .unwrap_or_default();
                 format!("The player fails{c}")
             }
             Some(StandardEvent::Success { challenge: c }) => format!("The player clears **{c}**"),
@@ -1024,10 +1505,20 @@ fn storyboard(dir: &Path, game: Option<&Path>, opts: &Opts) -> Result<String> {
     let mut out = doc.title("Storyboard", opts, "");
     for (tick, cap) in &panels {
         let alt = cap.replace(['*', '[', ']'], "");
-        let who = present.get(tick).filter(|w| !w.is_empty()).map(|w| format!(" · Present: {}.", w.join(", "))).unwrap_or_default();
-        let _ = writeln!(out, "### {cap}\n\n![{alt}](../private/frames/{tick}.png)\n\n`{}` · tick {tick}{who}\n", doc.clock(*tick));
+        let who = present
+            .get(tick)
+            .filter(|w| !w.is_empty())
+            .map(|w| format!(" · Present: {}.", w.join(", ")))
+            .unwrap_or_default();
+        let _ = writeln!(
+            out,
+            "### {cap}\n\n![{alt}](../private/frames/{tick}.png)\n\n`{}` · tick {tick}{who}\n",
+            doc.clock(*tick)
+        );
     }
-    let path = std::path::absolute(dir)?.join("storyboard").join("storyboard.md");
+    let path = std::path::absolute(dir)?
+        .join("storyboard")
+        .join("storyboard.md");
     std::fs::create_dir_all(path.parent().expect("has parent"))?;
     std::fs::write(&path, with_footnote(out))?;
     Ok(format!("{}\n", path.display()))

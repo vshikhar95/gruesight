@@ -8,15 +8,31 @@ use std::process::Command;
 
 /// Run a renderer command. `{workdir}` in its argv becomes the absolute workdir. With
 /// `[renderer] log = true`, `--log <file>` is appended and a last line containing FAILED fails.
-fn invoke(game: &Game, run: &Path, what: &str, argv: &Option<Vec<String>>, args: &[String]) -> Result<()> {
+fn invoke(
+    game: &Game,
+    run: &Path,
+    what: &str,
+    argv: &Option<Vec<String>>,
+    args: &[String],
+) -> Result<()> {
     let Some(argv) = argv else {
-        bail!("no {what} renderer: add `[renderer] {what} = [...]` to {}", game.dir.join(crate::config::FILE).display())
+        bail!(
+            "no {what} renderer: add `[renderer] {what} = [...]` to {}",
+            game.dir.join(crate::config::FILE).display()
+        )
     };
     let workdir = std::path::absolute(game.workdir())?;
-    let argv: Vec<String> = argv.iter().map(|a| a.replace("{workdir}", &workdir.display().to_string())).collect();
+    let argv: Vec<String> = argv
+        .iter()
+        .map(|a| a.replace("{workdir}", &workdir.display().to_string()))
+        .collect();
     let (prog, pre) = argv.split_first().context("empty renderer command")?;
     let mut args = args.to_vec();
-    let log = game.cfg.renderer().log.then(|| run.join(format!("{what}-render.log")));
+    let log = game
+        .cfg
+        .renderer()
+        .log
+        .then(|| run.join(format!("{what}-render.log")));
     if let Some(log) = &log {
         let _ = std::fs::remove_file(log);
         args.extend(["--log".to_string(), log.display().to_string()]);
@@ -27,9 +43,25 @@ fn invoke(game: &Game, run: &Path, what: &str, argv: &Option<Vec<String>>, args:
         .current_dir(&workdir)
         .output()
         .with_context(|| format!("running {what} renderer {argv:?}"))?;
-    let tail = |s: &str| s.lines().rev().take(5).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n");
-    let logged = log.as_ref().map(|l| std::fs::read_to_string(l).unwrap_or_default()).unwrap_or_default();
-    let last = logged.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("");
+    let tail = |s: &str| {
+        s.lines()
+            .rev()
+            .take(5)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let logged = log
+        .as_ref()
+        .map(|l| std::fs::read_to_string(l).unwrap_or_default())
+        .unwrap_or_default();
+    let last = logged
+        .lines()
+        .rev()
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or("");
     if !out.status.success() || last.contains("FAILED") {
         bail!(
             "{what} renderer failed ({}):\n{}\n{}\n{}",
@@ -49,14 +81,20 @@ pub fn frames(game: &Game, run: &Path, ticks: &[u64], sheet: bool) -> Result<Vec
     if let Some(role) = crate::settings::role()
         && !crate::notebook::Origin::of(&std::path::absolute(run)?)?.closed
     {
-        return Err(crate::settings::NotInRole(format!("rendering frames of an open run is refused under PLAYTRACE_ROLE={role}")).into());
+        return Err(crate::settings::NotInRole(format!(
+            "rendering frames of an open run is refused under PLAYTRACE_ROLE={role}"
+        ))
+        .into());
     }
     draw(game, run, ticks, sheet)
 }
 
 /// The picture a player of a `sees = "picture"` run is shown: the screen at `tick`, the run's own present. Only `playtrace play` calls it.
 pub(crate) fn screen(game: &Game, run: &Path, tick: u64) -> Result<PathBuf> {
-    let at = std::path::absolute(run)?.join("private").join("frames").join(format!("{tick}.png"));
+    let at = std::path::absolute(run)?
+        .join("private")
+        .join("frames")
+        .join(format!("{tick}.png"));
     if !at.is_file() {
         draw(game, run, &[tick], false)?;
     }
@@ -65,7 +103,11 @@ pub(crate) fn screen(game: &Game, run: &Path, tick: u64) -> Result<PathBuf> {
 
 fn draw(game: &Game, run: &Path, ticks: &[u64], sheet: bool) -> Result<Vec<PathBuf>> {
     let run = std::path::absolute(run)?;
-    let spec = ticks.iter().map(u64::to_string).collect::<Vec<_>>().join(",");
+    let spec = ticks
+        .iter()
+        .map(u64::to_string)
+        .collect::<Vec<_>>()
+        .join(",");
     let mut args = vec![run.display().to_string(), spec];
     if sheet {
         args.push("--sheet".into());
@@ -73,10 +115,17 @@ fn draw(game: &Game, run: &Path, ticks: &[u64], sheet: bool) -> Result<Vec<PathB
     invoke(game, &run, "frames", &game.cfg.renderer().frames, &args)?;
     let (from, to) = (run.join("frames"), run.join("private").join("frames"));
     std::fs::create_dir_all(&to)?;
-    let names: Vec<String> = ticks.iter().map(|t| format!("{t}.png")).chain(sheet.then(|| "sheet.png".to_string())).collect();
+    let names: Vec<String> = ticks
+        .iter()
+        .map(|t| format!("{t}.png"))
+        .chain(sheet.then(|| "sheet.png".to_string()))
+        .collect();
     for n in &names {
         if !from.join(n).is_file() {
-            bail!("frames renderer exited OK but did not write {}", from.join(n).display());
+            bail!(
+                "frames renderer exited OK but did not write {}",
+                from.join(n).display()
+            );
         }
         std::fs::rename(from.join(n), to.join(n))?;
     }
@@ -87,10 +136,19 @@ fn draw(game: &Game, run: &Path, ticks: &[u64], sheet: bool) -> Result<Vec<PathB
 /// Render the audio of ticks from..to to `<run>/audio/<from>-<to>.wav`.
 pub fn audio(game: &Game, run: &Path, from: u64, to: u64) -> Result<PathBuf> {
     let run = std::path::absolute(run)?;
-    invoke(game, &run, "audio", &game.cfg.renderer().audio, &[run.display().to_string(), format!("{from}-{to}")])?;
+    invoke(
+        game,
+        &run,
+        "audio",
+        &game.cfg.renderer().audio,
+        &[run.display().to_string(), format!("{from}-{to}")],
+    )?;
     let path = run.join("audio").join(format!("{from}-{to}.wav"));
     if !path.is_file() {
-        bail!("audio renderer exited OK but did not write {}", path.display());
+        bail!(
+            "audio renderer exited OK but did not write {}",
+            path.display()
+        );
     }
     Ok(path)
 }

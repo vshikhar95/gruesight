@@ -45,17 +45,29 @@ pub fn authored(author: Author, text: String) -> Authored {
         Author::Model(m) => valid_model(m).then(|| m.into()),
         Author::Unknown => None,
     };
-    Authored { text: Some(Untrusted(text)), author_unknown: author.is_none(), author, hidden_reason: None }
+    Authored {
+        text: Some(Untrusted(text)),
+        author_unknown: author.is_none(),
+        author,
+        hidden_reason: None,
+    }
 }
 
 /// `[A-Za-z0-9._:/@\[\]-]{1,128}`: the shapes model ids take (`anthropic/claude-haiku-5-5`, `kev:0.8b-mlx-bf16`).
 pub fn valid_model(m: &str) -> bool {
-    (1..=128).contains(&m.len()) && m.bytes().all(|b| b.is_ascii_alphanumeric() || b"._:/@[]-".contains(&b))
+    (1..=128).contains(&m.len())
+        && m.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._:/@[]-".contains(&b))
 }
 
 /// A string that was never stored: no text, and why.
 pub fn not_stored(author: Option<String>, why: &str) -> Authored {
-    Authored { text: None, author, author_unknown: false, hidden_reason: Some(why.into()) }
+    Authored {
+        text: None,
+        author,
+        author_unknown: false,
+        hidden_reason: Some(why.into()),
+    }
 }
 
 #[cfg(test)]
@@ -69,10 +81,17 @@ mod tests {
             assert!(x.text.is_some() && x.hidden_reason.is_none());
             (x.author, x.author_unknown)
         };
-        assert_eq!(of(Author::Model("anthropic/claude-haiku-5-5")), (Some("anthropic/claude-haiku-5-5".into()), false));
+        assert_eq!(
+            of(Author::Model("anthropic/claude-haiku-5-5")),
+            (Some("anthropic/claude-haiku-5-5".into()), false)
+        );
         assert_eq!(of(Author::Human), (Some("human".into()), false));
         assert_eq!(of(Author::Harness), (Some("harness".into()), false));
         assert_eq!(of(Author::Unknown), (None, true));
-        assert_eq!(of(Author::Model("bad model\n")), (None, true), "an invalid id is an unknown author");
+        assert_eq!(
+            of(Author::Model("bad model\n")),
+            (None, true),
+            "an invalid id is an unknown author"
+        );
     }
 }

@@ -4,11 +4,16 @@ use crate::facts::View;
 use crate::protocol::*;
 use serde_json::{Value, json};
 
-pub const NO_PROVENANCE_NOTE: &str = "note: this adapter declares no provenance; --strict cannot filter its text";
+pub const NO_PROVENANCE_NOTE: &str =
+    "note: this adapter declares no provenance; --strict cannot filter its text";
 pub const FOOTNOTE: &str = "† authored by the adapter, not read from the game";
 
 pub fn joined(lines: &[Line]) -> String {
-    lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join("\n")
+    lines
+        .iter()
+        .map(|l| l.text.as_str())
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// `lines` present but `text` is not their join.
@@ -18,7 +23,10 @@ pub fn text_mismatch(p: &Perception) -> bool {
 
 /// The source of `field`: the per-field override, else the whole-thing source.
 fn field_source(whole: Option<Source>, sources: &Option<Sources>, field: &str) -> Option<Source> {
-    sources.as_ref().and_then(|m| m.get(field).copied()).or(whole)
+    sources
+        .as_ref()
+        .and_then(|m| m.get(field).copied())
+        .or(whole)
 }
 
 pub fn entity_source(e: &Entity, field: &str) -> Option<Source> {
@@ -32,7 +40,9 @@ pub fn authored_name(e: &Entity) -> bool {
 
 /// An event with any authored data field (projections mark lines built from it).
 pub fn event_authored(sources: &Option<Sources>) -> bool {
-    sources.as_ref().is_some_and(|m| m.values().any(|s| *s == Source::Authored))
+    sources
+        .as_ref()
+        .is_some_and(|m| m.values().any(|s| *s == Source::Authored))
 }
 
 /// What the agent sees under `--strict`: authored lines, entity fields and ui fields removed.
@@ -71,7 +81,13 @@ fn strict_entity(e: &Entity) -> Option<Entity> {
         return None; // wholly authored: not in the game
     }
     let auth = |f: &str| entity_source(e, f) == Some(Source::Authored);
-    let (name, screen, facing, state, active) = (auth("name"), auth("screen"), auth("facing"), auth("state"), auth("story_active"));
+    let (name, screen, facing, state, active) = (
+        auth("name"),
+        auth("screen"),
+        auth("facing"),
+        auth("state"),
+        auth("story_active"),
+    );
     let mut e = e.clone();
     // ponytail: only optional fields can be nulled; an authored id/kind/world/drawn/scale stays.
     if name {
@@ -103,7 +119,11 @@ pub fn seen(p: &Perception, v: &View) -> Perception {
         lines.retain(|l| !crate::facts::line_is_told(l));
         out.text = joined(lines);
     }
-    if v.strict && out.lines.is_some() { strict(&out) } else { out }
+    if v.strict && out.lines.is_some() {
+        strict(&out)
+    } else {
+        out
+    }
 }
 
 /// `p` with the EXPERIENCE lines appended: derived lines tagged `experience-text/0`, `text` recomputed.
@@ -114,7 +134,11 @@ pub fn with_experience(mut p: Perception, exp: &[String]) -> Perception {
     }
     match &mut p.lines {
         Some(lines) => {
-            lines.extend(exp.iter().map(|t| Line { source: Some(Source::Derived), text: t.clone(), rule: Some(crate::experience::RULE.into()) }));
+            lines.extend(exp.iter().map(|t| Line {
+                source: Some(Source::Derived),
+                text: t.clone(),
+                rule: Some(crate::experience::RULE.into()),
+            }));
             p.text = joined(lines);
         }
         None => p.text = format!("{}\n{}", p.text, exp.join("\n")),
@@ -124,14 +148,29 @@ pub fn with_experience(mut p: Perception, exp: &[String]) -> Perception {
 
 /// The perception text as the agent reads it: told and strict filtering, the no-provenance note, then the EXPERIENCE lines.
 pub fn view_text(p: &Perception, v: &View, exp: &[String]) -> String {
-    let base = if v.strict && p.lines.is_none() { format!("{}\n{NO_PROVENANCE_NOTE}", p.text) } else { seen(p, v).text };
-    if exp.is_empty() { base } else { format!("{base}\n{}", exp.join("\n")) }
+    let base = if v.strict && p.lines.is_none() {
+        format!("{}\n{NO_PROVENANCE_NOTE}", p.text)
+    } else {
+        seen(p, v).text
+    };
+    if exp.is_empty() {
+        base
+    } else {
+        format!("{base}\n{}", exp.join("\n"))
+    }
 }
 
 /// Event data without its authored fields.
 pub fn strict_data(data: &Value, sources: &Option<Sources>) -> Value {
-    let (Value::Object(o), Some(m)) = (data, sources) else { return data.clone() };
-    Value::Object(o.iter().filter(|(k, _)| m.get(*k) != Some(&Source::Authored)).map(|(k, v)| (k.clone(), v.clone())).collect())
+    let (Value::Object(o), Some(m)) = (data, sources) else {
+        return data.clone();
+    };
+    Value::Object(
+        o.iter()
+            .filter(|(k, _)| m.get(*k) != Some(&Source::Authored))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect(),
+    )
 }
 
 /// Counts by source: game, derived, authored, unspecified.
@@ -176,7 +215,10 @@ pub fn share<'a>(ps: impl Iterator<Item = &'a Perception>) -> (Counts, Counts) {
                 ("state", e.state.is_some()),
                 ("story_active", e.story_active.is_some()),
             ];
-            present.iter().filter(|(_, p)| *p).for_each(|(f, _)| fields.add(entity_source(e, f)));
+            present
+                .iter()
+                .filter(|(_, p)| *p)
+                .for_each(|(f, _)| fields.add(entity_source(e, f)));
         }
     }
     (lines, fields)
@@ -194,7 +236,11 @@ mod tests {
     use super::*;
 
     fn line(s: Option<Source>, t: &str) -> Line {
-        Line { source: s, text: t.into(), rule: None }
+        Line {
+            source: s,
+            text: t.into(),
+            rule: None,
+        }
     }
 
     fn perception(lines: Option<Vec<Line>>) -> Perception {
@@ -208,17 +254,27 @@ mod tests {
 
     #[test]
     fn strict_drops_authored_lines() {
-        let p = perception(Some(vec![line(Some(Source::Game), "a"), line(Some(Source::Authored), "hint"), line(None, "b")]));
+        let p = perception(Some(vec![
+            line(Some(Source::Game), "a"),
+            line(Some(Source::Authored), "hint"),
+            line(None, "b"),
+        ]));
         let (strict_v, open) = (View::open(true), View::open(false));
         assert_eq!(view_text(&p, &strict_v, &[]), "a\nb");
         assert_eq!(view_text(&p, &open, &[]), "a\nhint\nb");
-        assert_eq!(view_text(&p, &open, &["EXPERIENCE x".into()]), "a\nhint\nb\nEXPERIENCE x");
+        assert_eq!(
+            view_text(&p, &open, &["EXPERIENCE x".into()]),
+            "a\nhint\nb\nEXPERIENCE x"
+        );
         assert!(!text_mismatch(&p));
         let mut bad = p.clone();
         bad.text = "other".into();
         assert!(text_mismatch(&bad));
         let plain = perception(None);
-        assert_eq!(view_text(&plain, &strict_v, &[]), format!("a\nb\n{NO_PROVENANCE_NOTE}"));
+        assert_eq!(
+            view_text(&plain, &strict_v, &[]),
+            format!("a\nb\n{NO_PROVENANCE_NOTE}")
+        );
         let (l, _) = share([&p].into_iter());
         assert_eq!(l.0, [1, 0, 1, 1]);
     }

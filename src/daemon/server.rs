@@ -14,8 +14,8 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 pub(super) struct RemoveOnDrop(PathBuf);
@@ -51,7 +51,8 @@ impl Holder {
     /// The run's row as the database has it now.
     pub(super) fn row(&self) -> Result<crate::store::runs::RunRow> {
         let (conn, id) = self.store();
-        crate::store::runs::read_run(conn, id)?.with_context(|| format!("run {id} vanished from the database"))
+        crate::store::runs::read_run(conn, id)?
+            .with_context(|| format!("run {id} vanished from the database"))
     }
 }
 
@@ -69,11 +70,18 @@ pub(super) struct Ctx {
     pub(super) dir: PathBuf,
 }
 
-pub(super) fn serve(dir: &Path, game: Option<&Path>, idle_secs: u64, ready_secs: Option<u64>) -> Result<()> {
+pub(super) fn serve(
+    dir: &Path,
+    game: Option<&Path>,
+    idle_secs: u64,
+    ready_secs: Option<u64>,
+) -> Result<()> {
     let game_flag = game;
     // Only the daemon kills an adapter on a deadline, so only its adapters get their own process group.
     crate::adapter::set_own_process_group(true);
-    let dir = dir.canonicalize().with_context(|| format!("{}", dir.display()))?;
+    let dir = dir
+        .canonicalize()
+        .with_context(|| format!("{}", dir.display()))?;
     let (step_secs, rebuild_default) = crate::settings::daemon_timing(&dir);
     let rebuild_secs = ready_secs.unwrap_or(rebuild_default);
     // The replay's own budget: a replay that wedges ends this process instead of leaving it behind its starter.
@@ -94,7 +102,11 @@ pub(super) fn serve(dir: &Path, game: Option<&Path>, idle_secs: u64, ready_secs:
     let held = match Held::take(&dir, game_flag, None) {
         Ok(h) => h,
         Err(e) if crate::outcome::code_of(&e) == Some("run_busy") => {
-            eprintln!("run {} is already served: another process holds its lock (`playtrace daemon stop {}` stops its daemon)", dir.display(), dir.display());
+            eprintln!(
+                "run {} is already served: another process holds its lock (`playtrace daemon stop {}` stops its daemon)",
+                dir.display(),
+                dir.display()
+            );
             std::process::exit(EXIT_SERVED);
         }
         Err(e) => return Err(e),
@@ -115,7 +127,8 @@ pub(super) fn serve(dir: &Path, game: Option<&Path>, idle_secs: u64, ready_secs:
         Holder::Engine(Box::new(run))
     };
     let _ = std::fs::remove_file(&sock); // stale: we hold the lock, so no live daemon owns it
-    let listener = UnixListener::bind(&sock).with_context(|| format!("binding {}", sock.display()))?;
+    let listener =
+        UnixListener::bind(&sock).with_context(|| format!("binding {}", sock.display()))?;
     {
         // No race: the parent directory is verified ours and 0700, so nobody else can swap the path.
         use std::os::unix::fs::PermissionsExt;
@@ -124,7 +137,12 @@ pub(super) fn serve(dir: &Path, game: Option<&Path>, idle_secs: u64, ready_secs:
     // Every exit path removes the socket BEFORE the lock is released (the holder is finished after this guard is
     // dropped explicitly), so a successor's socket is never unlinked by its predecessor.
     let mut guard = Some(RemoveOnDrop(sock));
-    eprintln!("serving {} at tick {} (pid {})", dir.display(), holder.tick(), std::process::id());
+    eprintln!(
+        "serving {} at tick {} (pid {})",
+        dir.display(),
+        holder.tick(),
+        std::process::id()
+    );
     ready.store(true, Ordering::SeqCst);
     {
         let mut out = std::io::stdout().lock();
@@ -146,7 +164,11 @@ pub(super) fn serve(dir: &Path, game: Option<&Path>, idle_secs: u64, ready_secs:
         stream.set_read_timeout(Some(Duration::from_secs(10)))?;
         let mut line = String::new();
         // bounded read so a junk client can't wedge the loop or eat memory
-        if BufReader::new(&stream).take(1 << 20).read_line(&mut line).is_err() {
+        if BufReader::new(&stream)
+            .take(1 << 20)
+            .read_line(&mut line)
+            .is_err()
+        {
             continue;
         }
         let (resp, next) = match serde_json::from_str::<Request>(&line) {
@@ -165,13 +187,17 @@ pub(super) fn serve(dir: &Path, game: Option<&Path>, idle_secs: u64, ready_secs:
                         && let Holder::Engine(run) = &mut holder
                     {
                         let e = run.deadline_passed();
-                        (resp, next) = (failure_reply(run, &e, &Stats::default(), &ctx), Next::Dead);
+                        (resp, next) =
+                            (failure_reply(run, &e, &Stats::default(), &ctx), Next::Dead);
                     }
                     last = Instant::now(); // status checks don't keep it alive
                 }
                 (resp, next)
             }
-            Err(e) => (json!({"err": "usage", "text": crate::lexicon::player_text(player_text::fill(player_text::OP_BAD_REQUEST, &[("why", &e.to_string())]).as_str()), "code": "usage", "exit": 1}), Next::Go),
+            Err(e) => (
+                json!({"err": "usage", "text": crate::lexicon::player_text(player_text::fill(player_text::OP_BAD_REQUEST, &[("why", &e.to_string())]).as_str()), "code": "usage", "exit": 1}),
+                Next::Go,
+            ),
         };
         match next {
             Next::Go => {
@@ -205,7 +231,11 @@ pub(super) fn finish(holder: Holder) -> Result<()> {
 }
 
 /// `finish`, with the step deadline armed: the adapter's `quit` can wedge like any other call.
-pub(super) fn finish_timed(holder: Holder, watch: &crate::deadline::Watch, limit: Duration) -> Result<()> {
+pub(super) fn finish_timed(
+    holder: Holder,
+    watch: &crate::deadline::Watch,
+    limit: Duration,
+) -> Result<()> {
     watch.arm(limit)?;
     let r = finish(holder);
     watch.disarm();
@@ -214,14 +244,21 @@ pub(super) fn finish_timed(holder: Holder, watch: &crate::deadline::Watch, limit
 
 /// Waits for a connection on `listener`; `false` once `idle` has passed since `last`.
 fn wait_readable(listener: &UnixListener, idle: Duration, last: Instant) -> std::io::Result<bool> {
-    let mut fd = libc::pollfd { fd: listener.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+    let mut fd = libc::pollfd {
+        fd: listener.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
     loop {
         let left = idle.saturating_sub(last.elapsed());
         if left.is_zero() {
             return Ok(false);
         }
         // whole ms, rounded up, so the last fraction of a millisecond is not a busy loop
-        let ms = left.as_nanos().div_ceil(1_000_000).min(libc::c_int::MAX as u128) as libc::c_int;
+        let ms = left
+            .as_nanos()
+            .div_ceil(1_000_000)
+            .min(libc::c_int::MAX as u128) as libc::c_int;
         // SAFETY: one valid pollfd, and the listener outlives the call.
         match unsafe { libc::poll(&mut fd, 1, ms) } {
             0 => {}
@@ -237,5 +274,9 @@ fn wait_readable(listener: &UnixListener, idle: Duration, last: Instant) -> std:
 }
 
 pub(super) fn send(mut s: &UnixStream, r: &Value) -> std::io::Result<()> {
-    writeln!(s, "{}", serde_json::to_string(r).expect("a reply serializes"))
+    writeln!(
+        s,
+        "{}",
+        serde_json::to_string(r).expect("a reply serializes")
+    )
 }

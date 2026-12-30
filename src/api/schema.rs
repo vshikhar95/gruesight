@@ -17,10 +17,17 @@ mod tests {
                 std::fs::create_dir_all(&dir).unwrap();
                 std::fs::write(dir.join(&file), &text).unwrap();
             }
-            assert_eq!(std::fs::read_to_string(dir.join(&file)).ok().as_deref(), Some(text.as_str()), "schema/api/{file} is stale: PLAYTRACE_WRITE_API_SCHEMA=1 cargo test api::schema");
+            assert_eq!(
+                std::fs::read_to_string(dir.join(&file)).ok().as_deref(),
+                Some(text.as_str()),
+                "schema/api/{file} is stale: PLAYTRACE_WRITE_API_SCHEMA=1 cargo test api::schema"
+            );
             want.push(file);
         }
-        let mut have: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        let mut have: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
         have.sort();
         want.sort();
         assert_eq!(have, want, "schema/api/ holds files no resource generates");

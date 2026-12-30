@@ -41,7 +41,12 @@ const MARGIN_SECS: u64 = 60;
 
 pub fn timeouts(step_deadline_secs: u64, rebuild_secs: u64) -> Timeouts {
     let connector_wait_secs = step_deadline_secs + rebuild_secs + MARGIN_SECS;
-    Timeouts { step_deadline_secs, rebuild_secs, connector_wait_secs, client_tool_timeout_ms: (connector_wait_secs + MARGIN_SECS) * 1000 }
+    Timeouts {
+        step_deadline_secs,
+        rebuild_secs,
+        connector_wait_secs,
+        client_tool_timeout_ms: (connector_wait_secs + MARGIN_SECS) * 1000,
+    }
 }
 
 /// The request a call answers: its id, and whether the client has cancelled it by now.
@@ -56,7 +61,14 @@ impl Req {
     /// A call with no client behind it (the built-in tool loop, the surface probe).
     pub fn local() -> Req {
         static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        Req { id: format!("local-{}", N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)), cancelled: Box::new(|| false), tool_use_id: None }
+        Req {
+            id: format!(
+                "local-{}",
+                N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            ),
+            cancelled: Box::new(|| false),
+            tool_use_id: None,
+        }
     }
 }
 
@@ -103,18 +115,54 @@ pub struct Connector {
 struct Unanswered;
 
 impl Connector {
-    pub fn new(bin: PathBuf, run: PathBuf, game: Option<PathBuf>, role: String, transport: &'static str, view: ViewOpts, knobs: Knobs) -> anyhow::Result<Connector> {
+    pub fn new(
+        bin: PathBuf,
+        run: PathBuf,
+        game: Option<PathBuf>,
+        role: String,
+        transport: &'static str,
+        view: ViewOpts,
+        knobs: Knobs,
+    ) -> anyhow::Result<Connector> {
         let sock = crate::daemon::socket_for(&run, game.as_deref())?;
         let (deadline, rebuild) = crate::settings::daemon_timing(&run);
         let wait = Duration::from_secs(timeouts(deadline, rebuild).connector_wait_secs);
         let resumed = std::env::var_os("PLAYTRACE_RESUMED").is_some_and(|v| v == "1");
-        Ok(Connector { bin, run, game, role, transport, sock, knobs, view: serde_json::to_value(view)?, wait, rebuild: Duration::from_secs(rebuild), resumed, io: Mutex::new(()), st: Mutex::new(State::default()) })
+        Ok(Connector {
+            bin,
+            run,
+            game,
+            role,
+            transport,
+            sock,
+            knobs,
+            view: serde_json::to_value(view)?,
+            wait,
+            rebuild: Duration::from_secs(rebuild),
+            resumed,
+            io: Mutex::new(()),
+            st: Mutex::new(State::default()),
+        })
     }
 
     /// A connector that talks to nothing (unit tests of argument checks).
     #[cfg(test)]
     pub fn dummy() -> Connector {
-        Connector { bin: "/nonexistent/playtrace".into(), run: "/nonexistent/run".into(), game: None, role: "player".into(), transport: "mcp", sock: "/nonexistent/sock".into(), knobs: Knobs::default(), view: json!({}), wait: Duration::from_secs(1), rebuild: Duration::from_secs(1), resumed: false, io: Mutex::new(()), st: Mutex::new(State::default()) }
+        Connector {
+            bin: "/nonexistent/playtrace".into(),
+            run: "/nonexistent/run".into(),
+            game: None,
+            role: "player".into(),
+            transport: "mcp",
+            sock: "/nonexistent/sock".into(),
+            knobs: Knobs::default(),
+            view: json!({}),
+            wait: Duration::from_secs(1),
+            rebuild: Duration::from_secs(1),
+            resumed: false,
+            io: Mutex::new(()),
+            st: Mutex::new(State::default()),
+        }
     }
 
     pub fn set_transport(&mut self, t: &'static str) {
@@ -134,7 +182,10 @@ impl Connector {
                     s.cancelled.pop_front();
                 }
             }
-            if s.pending.as_ref().is_some_and(|p| p.id.as_deref() == Some(id)) {
+            if s.pending
+                .as_ref()
+                .is_some_and(|p| p.id.as_deref() == Some(id))
+            {
                 s.unseen = true;
             }
         });
@@ -151,13 +202,22 @@ impl Connector {
             return self.usage("step", text::TOO_LONG, text::TOO_LONG_FIX);
         }
         let of = norm.split("; ").count() as u64;
-        let Some(_g) = self.guard() else { return self.refuse("step", "step_busy", text::STEP_BUSY) };
+        let Some(_g) = self.guard() else {
+            return self.refuse("step", "step_busy", text::STEP_BUSY);
+        };
         if let Err(o) = self.ensure_init("step") {
             return o;
         }
         // The state is read once, here. A cancellation that arrived before this call is in it (spawn order, then the yield
         // in `mcp.rs`); one that arrives later is seen by `keep`.
-        let (unseen, prior) = self.with(|s| (s.unseen.then(|| s.pending.as_ref().map(|p| p.receipt.clone())).flatten(), s.head));
+        let (unseen, prior) = self.with(|s| {
+            (
+                s.unseen
+                    .then(|| s.pending.as_ref().map(|p| p.receipt.clone()))
+                    .flatten(),
+                s.head,
+            )
+        });
         if let Some(r) = unseen {
             self.keep(req, &r);
             if r.action == norm {
@@ -166,10 +226,15 @@ impl Connector {
             return self.error("step", "unseen_result", text::UNSEEN_RESULT, Some(&r));
         }
         let mut view = self.view.clone();
-        if let (Some(id), Some(inv)) = (&req.tool_use_id, view.get_mut("invocation").and_then(Value::as_object_mut)) {
+        if let (Some(id), Some(inv)) = (
+            &req.tool_use_id,
+            view.get_mut("invocation").and_then(Value::as_object_mut),
+        ) {
             inv.insert("tool_use_id".into(), json!(id));
         }
-        let v = match self.send(&json!({"op": "step", "prior_seq": prior, "action": action, "view": view})) {
+        let v = match self
+            .send(&json!({"op": "step", "prior_seq": prior, "action": action, "view": view}))
+        {
             Ok(v) => v,
             Err(Unanswered) => return self.unreachable("step"),
         };
@@ -191,11 +256,17 @@ impl Connector {
     }
 
     pub fn look(&self, req: &Req) -> ToolOut {
-        let Some(_g) = self.guard() else { return self.refuse("look", "step_busy", text::STEP_BUSY) };
+        let Some(_g) = self.guard() else {
+            return self.refuse("look", "step_busy", text::STEP_BUSY);
+        };
         if let Err(o) = self.ensure_init("look") {
             return o;
         }
-        let unseen = self.with(|s| s.unseen.then(|| s.pending.as_ref().map(|p| p.receipt.clone())).flatten());
+        let unseen = self.with(|s| {
+            s.unseen
+                .then(|| s.pending.as_ref().map(|p| p.receipt.clone()))
+                .flatten()
+        });
         let v = match self.send(&json!({"op": "look", "read": "look", "view": self.view})) {
             Ok(v) => v,
             Err(Unanswered) => return self.unreachable("look"),
@@ -218,7 +289,9 @@ impl Connector {
     }
 
     pub fn help(&self, req: &Req) -> ToolOut {
-        let Some(_g) = self.guard() else { return self.refuse("help", "step_busy", text::STEP_BUSY) };
+        let Some(_g) = self.guard() else {
+            return self.refuse("help", "step_busy", text::STEP_BUSY);
+        };
         if let Err(o) = self.ensure_init("help") {
             return o;
         }
@@ -231,7 +304,19 @@ impl Connector {
         }
         let tick = v["tick"].as_u64().unwrap_or(0);
         self.with(|s| s.tick = tick);
-        ok_out("help", PlayerText::served_help(&crate::command::help_for_tools(v["text"].as_str().unwrap_or_default())).redacted(), tick, tick, false, 1, 1, None)
+        ok_out(
+            "help",
+            PlayerText::served_help(&crate::command::help_for_tools(
+                v["text"].as_str().unwrap_or_default(),
+            ))
+            .redacted(),
+            tick,
+            tick,
+            false,
+            1,
+            1,
+            None,
+        )
     }
 
     // ------------------------------------------------------------------ state changes
@@ -245,7 +330,10 @@ impl Connector {
         let cancelled = (req.cancelled)();
         self.with(|s| {
             s.unseen = cancelled || s.cancelled.iter().any(|c| *c == req.id);
-            s.pending = Some(Pending { id: Some(req.id.clone()), receipt: r.clone() });
+            s.pending = Some(Pending {
+                id: Some(req.id.clone()),
+                receipt: r.clone(),
+            });
             s.tick = r.tick_after;
         });
     }
@@ -266,14 +354,20 @@ impl Connector {
     /// played, so whatever `last` says it starts with no pending receipt.
     fn adopt_head(&self, h: &Value) {
         let head = h["head"].as_u64().unwrap_or(0);
-        let last = h["last"].as_object().and_then(|_| serde_json::from_value::<Receipt>(h["last"].clone()).ok()).filter(|_| head > self.knobs.fork_seq);
+        let last = h["last"]
+            .as_object()
+            .and_then(|_| serde_json::from_value::<Receipt>(h["last"].clone()).ok())
+            .filter(|_| head > self.knobs.fork_seq);
         self.with(|s| {
             s.inited = true;
             s.head = h["head"].as_u64().unwrap_or(0);
             match last {
                 Some(r) => {
                     s.tick = r.tick_after;
-                    s.pending = Some(Pending { id: None, receipt: r });
+                    s.pending = Some(Pending {
+                        id: None,
+                        receipt: r,
+                    });
                     s.unseen = true;
                 }
                 None => {
@@ -315,7 +409,10 @@ impl Connector {
     fn render(&self, r: &Receipt) -> PlayerText {
         let t = PlayerText::game(&r.text).redacted();
         if r.closed {
-            let t = r.end_reason.and_then(text::ending_line).map_or(t.clone(), |l| t.with_line(&l));
+            let t = r
+                .end_reason
+                .and_then(text::ending_line)
+                .map_or(t.clone(), |l| t.with_line(&l));
             t.with_line(&text::CLOSED_WORD.text())
         } else if let Some(l) = self.knobs.left_line(r.seq, r.tick_after) {
             t.with_line(&l)
@@ -328,11 +425,18 @@ impl Connector {
     fn settle_error(&self, tool: &str, v: &Value, req: &Req) -> ToolOut {
         match v["err"].as_str() {
             Some("run_closed") => {
-                let last = v["last"].as_object().and_then(|_| serde_json::from_value::<Receipt>(v["last"].clone()).ok());
+                let last = v["last"]
+                    .as_object()
+                    .and_then(|_| serde_json::from_value::<Receipt>(v["last"].clone()).ok());
                 let failed = v["end_reason"] == "adapter_failed";
                 if failed && v["during_call"] == true {
                     let d = self.run.join("cycle");
-                    let _ = std::fs::create_dir_all(&d).and_then(|()| std::fs::write(d.join("adapter-error.txt"), format!("{}\n", v["message"].as_str().unwrap_or_default())));
+                    let _ = std::fs::create_dir_all(&d).and_then(|()| {
+                        std::fs::write(
+                            d.join("adapter-error.txt"),
+                            format!("{}\n", v["message"].as_str().unwrap_or_default()),
+                        )
+                    });
                 }
                 if let Some(r) = &last {
                     self.with(|s| s.head = r.seq);
@@ -341,45 +445,114 @@ impl Connector {
                         self.keep(req, r);
                     }
                 }
-                let (code, msg) = if failed { ("run_failed", text::RUN_FAILED) } else { ("run_closed", text::RUN_CLOSED) };
-                let msg = if last.is_some() { msg.text().then_space(&text::LAST_RESULT_BELOW.text()) } else { msg.text() };
+                let (code, msg) = if failed {
+                    ("run_failed", text::RUN_FAILED)
+                } else {
+                    ("run_closed", text::RUN_CLOSED)
+                };
+                let msg = if last.is_some() {
+                    msg.text().then_space(&text::LAST_RESULT_BELOW.text())
+                } else {
+                    msg.text()
+                };
                 self.error(tool, code, msg, last.as_ref())
             }
             Some("usage") => {
-                let st: crate::outcome::Stats = serde_json::from_value(v["stats"].clone()).unwrap_or_default();
+                let st: crate::outcome::Stats =
+                    serde_json::from_value(v["stats"].clone()).unwrap_or_default();
                 let code = crate::outcome::known_code(v["code"].as_str().unwrap_or("usage"));
-                let msg = v["text"].as_str().map_or_else(|| text::CALL_REFUSED.text(), PlayerText::from_daemon);
+                let msg = v["text"]
+                    .as_str()
+                    .map_or_else(|| text::CALL_REFUSED.text(), PlayerText::from_daemon);
                 let t = crate::outcome::three_lines(code, &msg, &st).scrubbed();
-                ToolOut { text: t, is_error: true, envelope: envelope(tool, false, 0, st.of as u64, Some(st.tick_before), Some(st.tick_after), false, Some(code)) }
+                ToolOut {
+                    text: t,
+                    is_error: true,
+                    envelope: envelope(
+                        tool,
+                        false,
+                        0,
+                        st.of as u64,
+                        Some(st.tick_before),
+                        Some(st.tick_after),
+                        false,
+                        Some(code),
+                    ),
+                }
             }
             _ => {
-                let st: crate::outcome::Stats = serde_json::from_value(v["stats"].clone()).unwrap_or_default();
+                let st: crate::outcome::Stats =
+                    serde_json::from_value(v["stats"].clone()).unwrap_or_default();
                 if let Some(m) = v["message"].as_str() {
                     eprintln!("playtrace mcp: the call failed: {m}"); // the operator's detail (it may name a path); the player reads the table's sentence only
                 }
                 let msg = text::CALL_FAILED.text();
                 let t = crate::outcome::three_lines("failed", &msg, &st).scrubbed();
-                ToolOut { text: t, is_error: true, envelope: envelope(tool, false, 0, 0, Some(st.tick_before), Some(st.tick_after), false, Some("failed")) }
+                ToolOut {
+                    text: t,
+                    is_error: true,
+                    envelope: envelope(
+                        tool,
+                        false,
+                        0,
+                        0,
+                        Some(st.tick_before),
+                        Some(st.tick_after),
+                        false,
+                        Some("failed"),
+                    ),
+                }
             }
         }
     }
 
     /// A successful step whose receipt is `r` (also a pending one shown again).
     fn shown(&self, tool: &str, r: &Receipt, of: u64) -> ToolOut {
-        let mut o = ok_out(tool, self.render(r), r.tick_before, r.tick_after, r.closed, of, of, Some(r.seq));
+        let mut o = ok_out(
+            tool,
+            self.render(r),
+            r.tick_before,
+            r.tick_after,
+            r.closed,
+            of,
+            of,
+            Some(r.seq),
+        );
         o.envelope["end_reason"] = self.knobs.envelope_end_reason(r.end_reason);
         o
     }
 
     /// An error whose text is `error[code]: msg`, then the receipt's text when there is one.
-    fn error(&self, tool: &str, code: &'static str, msg: impl Into<PlayerText>, receipt: Option<&Receipt>) -> ToolOut {
+    fn error(
+        &self,
+        tool: &str,
+        code: &'static str,
+        msg: impl Into<PlayerText>,
+        receipt: Option<&Receipt>,
+    ) -> ToolOut {
         let tick = self.with(|s| s.tick);
-        let line = text::fill(text::ERROR_LINE, &[("code", code), ("msg", msg.into().as_str())]);
+        let line = text::fill(
+            text::ERROR_LINE,
+            &[("code", code), ("msg", msg.into().as_str())],
+        );
         let body = match receipt {
             Some(r) => line.then(&self.render(r)),
             None => line,
         };
-        ToolOut { text: body.scrubbed(), is_error: true, envelope: envelope(tool, false, 0, 0, Some(tick), Some(tick), receipt.is_some_and(|r| r.closed), Some(code)) }
+        ToolOut {
+            text: body.scrubbed(),
+            is_error: true,
+            envelope: envelope(
+                tool,
+                false,
+                0,
+                0,
+                Some(tick),
+                Some(tick),
+                receipt.is_some_and(|r| r.closed),
+                Some(code),
+            ),
+        }
     }
 
     fn refuse(&self, tool: &str, code: &'static str, msg: Tpl) -> ToolOut {
@@ -392,8 +565,26 @@ impl Connector {
 
     fn usage(&self, tool: &str, msg: Tpl, fix: Tpl) -> ToolOut {
         let tick = self.with(|s| s.tick);
-        let body = text::three_lines("usage", &msg.text(), &text::fill(text::NOTHING_RAN, &[("tick", &tick.to_string())]), fix);
-        ToolOut { text: body.scrubbed(), is_error: true, envelope: envelope(tool, false, 0, 0, Some(tick), Some(tick), false, Some("usage")) }
+        let body = text::three_lines(
+            "usage",
+            &msg.text(),
+            &text::fill(text::NOTHING_RAN, &[("tick", &tick.to_string())]),
+            fix,
+        );
+        ToolOut {
+            text: body.scrubbed(),
+            is_error: true,
+            envelope: envelope(
+                tool,
+                false,
+                0,
+                0,
+                Some(tick),
+                Some(tick),
+                false,
+                Some("usage"),
+            ),
+        }
     }
 
     // ------------------------------------------------------------------ the socket
@@ -412,7 +603,9 @@ impl Connector {
             return Err(Unanswered);
         }
         let mut s = UnixStream::connect(&self.sock).map_err(|_| Unanswered)?;
-        s.set_read_timeout(Some(wait)).and_then(|()| s.set_write_timeout(Some(Duration::from_secs(10)))).map_err(|_| Unanswered)?;
+        s.set_read_timeout(Some(wait))
+            .and_then(|()| s.set_write_timeout(Some(Duration::from_secs(10))))
+            .map_err(|_| Unanswered)?;
         writeln!(s, "{req}").map_err(|_| Unanswered)?;
         let mut line = String::new();
         match BufReader::new(s).read_line(&mut line) {
@@ -436,29 +629,56 @@ impl Connector {
 
     /// `playtrace daemon start RUN`: a no-op when one answers, else it replays the run and waits (up to `budget`) for a holder.
     fn ensure_daemon(&self, budget: Duration) {
-        if self.exchange(&json!({"op": "ping"}), budget.min(Duration::from_secs(5))).is_ok() {
+        if self
+            .exchange(&json!({"op": "ping"}), budget.min(Duration::from_secs(5)))
+            .is_ok()
+        {
             return;
         }
         let mut c = std::process::Command::new(&self.bin);
-        c.args(["daemon", "start"]).arg(&self.run).arg("--ready-secs").arg(budget.as_secs().max(1).to_string());
+        c.args(["daemon", "start"])
+            .arg(&self.run)
+            .arg("--ready-secs")
+            .arg(budget.as_secs().max(1).to_string());
         if let Some(g) = &self.game {
             c.arg("--game").arg(g);
         }
-        c.env("PLAYTRACE_ROLE", &self.role).env("PLAYTRACE_TRANSPORT", self.transport);
+        c.env("PLAYTRACE_ROLE", &self.role)
+            .env("PLAYTRACE_TRANSPORT", self.transport);
         if std::env::var_os("PLAYTRACE_ADAPTER_STDERR").is_none_or(|v| v.is_empty()) {
-            c.env("PLAYTRACE_ADAPTER_STDERR", self.run.join("adapter-stderr.log"));
+            c.env(
+                "PLAYTRACE_ADAPTER_STDERR",
+                self.run.join("adapter-stderr.log"),
+            );
         }
-        let _ = c.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+        let _ = c
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
     }
 }
 
 #[allow(clippy::too_many_arguments)]
-fn ok_out(tool: &str, text: PlayerText, before: u64, after: u64, closed: bool, ran: u64, of: u64, seq: Option<u64>) -> ToolOut {
+fn ok_out(
+    tool: &str,
+    text: PlayerText,
+    before: u64,
+    after: u64,
+    closed: bool,
+    ran: u64,
+    of: u64,
+    seq: Option<u64>,
+) -> ToolOut {
     let mut envelope = envelope(tool, true, ran, of, Some(before), Some(after), closed, None);
     if let Some(s) = seq {
         envelope["seq"] = json!(s);
     }
-    ToolOut { text, is_error: false, envelope }
+    ToolOut {
+        text,
+        is_error: false,
+        envelope,
+    }
 }
 
 #[cfg(test)]
@@ -467,12 +687,33 @@ mod tests {
 
     #[test]
     fn timeouts_nest_for_the_defaults_and_a_changed_deadline() {
-        for (d, r) in [(crate::settings::DEFAULT_STEP_DEADLINE_SECS, crate::settings::DEFAULT_REBUILD_SECS), (30, 20), (1000, 600)] {
+        for (d, r) in [
+            (
+                crate::settings::DEFAULT_STEP_DEADLINE_SECS,
+                crate::settings::DEFAULT_REBUILD_SECS,
+            ),
+            (30, 20),
+            (1000, 600),
+        ] {
             let t = timeouts(d, r);
-            assert!(t.step_deadline_secs + t.rebuild_secs < t.connector_wait_secs, "{t:?}");
-            assert!(t.connector_wait_secs * 1000 < t.client_tool_timeout_ms, "{t:?}");
+            assert!(
+                t.step_deadline_secs + t.rebuild_secs < t.connector_wait_secs,
+                "{t:?}"
+            );
+            assert!(
+                t.connector_wait_secs * 1000 < t.client_tool_timeout_ms,
+                "{t:?}"
+            );
         }
-        assert_eq!(timeouts(300, 600), Timeouts { step_deadline_secs: 300, rebuild_secs: 600, connector_wait_secs: 960, client_tool_timeout_ms: 1_020_000 });
+        assert_eq!(
+            timeouts(300, 600),
+            Timeouts {
+                step_deadline_secs: 300,
+                rebuild_secs: 600,
+                connector_wait_secs: 960,
+                client_tool_timeout_ms: 1_020_000
+            }
+        );
     }
 
     /// A forked run starts with its parent's steps: whatever the daemon's `head` reply carries as `last`, a connector on a run

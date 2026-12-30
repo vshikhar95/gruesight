@@ -3,14 +3,14 @@
 //! optional planner plugin sets the goal. The world is frozen while plugins run.
 
 use crate::check::{center, player};
+use crate::command::{TapSpec, tap_loop};
 use crate::config::{Game, JudgeConfig};
+use crate::experience;
 use crate::facts::{self, Facts, View};
 use crate::notebook::{self, Notes};
 use crate::protocol::*;
 use crate::provenance;
 use crate::run::Run;
-use crate::command::{TapSpec, tap_loop};
-use crate::experience;
 use anyhow::{Context, Result, bail};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -102,21 +102,33 @@ pub fn parse_secs(s: &str) -> Result<f64, String> {
     };
     match num.trim().parse::<f64>() {
         Ok(v) if v >= 0.0 && v.is_finite() => Ok(v * scale),
-        _ => Err(format!("expected a duration like 0.25s, 250ms or 5 (seconds), got {s:?}")),
+        _ => Err(format!(
+            "expected a duration like 0.25s, 250ms or 5 (seconds), got {s:?}"
+        )),
     }
 }
 
 /// The configured plugins, looked up before any run is created.
 pub fn plugins(game: &Game, o: &Opts) -> Result<(JudgeConfig, Option<JudgeConfig>)> {
-    let find = |kind: &str, map: &BTreeMap<String, JudgeConfig>, name: &str| -> Result<JudgeConfig> {
-        let jc = map.get(name).with_context(|| format!("no [{kind}.{name}] in playtrace.toml (have: {:?})", map.keys().collect::<Vec<_>>()))?;
-        if jc.cmd.is_empty() {
-            bail!("[{kind}.{name}]: cmd must name a command");
-        }
-        Ok(jc.clone())
-    };
+    let find =
+        |kind: &str, map: &BTreeMap<String, JudgeConfig>, name: &str| -> Result<JudgeConfig> {
+            let jc = map.get(name).with_context(|| {
+                format!(
+                    "no [{kind}.{name}] in playtrace.toml (have: {:?})",
+                    map.keys().collect::<Vec<_>>()
+                )
+            })?;
+            if jc.cmd.is_empty() {
+                bail!("[{kind}.{name}]: cmd must name a command");
+            }
+            Ok(jc.clone())
+        };
     let policy = find("policies", &game.cfg.policies, &o.policy)?;
-    let planner = o.planner.as_deref().map(|n| find("planners", &game.cfg.planners, n)).transpose()?;
+    let planner = o
+        .planner
+        .as_deref()
+        .map(|n| find("planners", &game.cfg.planners, n))
+        .transpose()?;
     if o.interval_s <= 0.0 || o.max_time_s <= 0.0 || o.combo == 0 {
         bail!("--interval and --max-time must be > 0 and --combo >= 1");
     }
@@ -127,13 +139,23 @@ pub fn plugins(game: &Game, o: &Opts) -> Result<(JudgeConfig, Option<JudgeConfig
 /// order joined with "+".
 pub fn action_space(buttons: &[String], combo: usize) -> Vec<String> {
     let mut out = vec!["none".to_string(), "keep".to_string()];
-    let mut level: Vec<(usize, String)> = buttons.iter().enumerate().map(|(i, b)| (i, b.clone())).collect();
+    let mut level: Vec<(usize, String)> = buttons
+        .iter()
+        .enumerate()
+        .map(|(i, b)| (i, b.clone()))
+        .collect();
     for k in 1..=combo.min(buttons.len()) {
         out.extend(level.iter().map(|(_, s)| s.clone()));
         if k < combo {
             level = level
                 .iter()
-                .flat_map(|(i, s)| buttons.iter().enumerate().skip(i + 1).map(move |(j, b)| (j, format!("{s}+{b}"))))
+                .flat_map(|(i, s)| {
+                    buttons
+                        .iter()
+                        .enumerate()
+                        .skip(i + 1)
+                        .map(move |(j, b)| (j, format!("{s}+{b}")))
+                })
                 .collect();
         }
     }
@@ -156,7 +178,10 @@ struct Stats {
 
 /// Run a plugin: `cmd... <input> <output>` in the run dir. Returns the raw output text.
 fn call(dir: &Path, jc: &JudgeConfig, stem: &str, input: &Value) -> (Result<String, String>, u64) {
-    let (inp, out) = (dir.join("autoplay").join(format!("{stem}-input.json")), dir.join("autoplay").join(format!("{stem}-output.json")));
+    let (inp, out) = (
+        dir.join("autoplay").join(format!("{stem}-input.json")),
+        dir.join("autoplay").join(format!("{stem}-output.json")),
+    );
     let t0 = Instant::now();
     let run = || -> Result<String> {
         std::fs::write(&inp, serde_json::to_string_pretty(input)?)?;
@@ -166,11 +191,23 @@ fn call(dir: &Path, jc: &JudgeConfig, stem: &str, input: &Value) -> (Result<Stri
         if let Some(m) = &jc.model {
             cmd.env("PLAYTRACE_MODEL", m);
         }
-        let o = cmd.output().with_context(|| format!("running {:?}", jc.cmd[0]))?;
+        let o = cmd
+            .output()
+            .with_context(|| format!("running {:?}", jc.cmd[0]))?;
         if !o.status.success() {
-            bail!("{} ({}): {}", jc.cmd[0], o.status, String::from_utf8_lossy(&o.stderr).trim().chars().take(300).collect::<String>());
+            bail!(
+                "{} ({}): {}",
+                jc.cmd[0],
+                o.status,
+                String::from_utf8_lossy(&o.stderr)
+                    .trim()
+                    .chars()
+                    .take(300)
+                    .collect::<String>()
+            );
         }
-        std::fs::read_to_string(&out).with_context(|| format!("plugin exited 0 but wrote no {}", out.display()))
+        std::fs::read_to_string(&out)
+            .with_context(|| format!("plugin exited 0 but wrote no {}", out.display()))
     };
     let r = run().map_err(|e| format!("{e:#}"));
     (r, t0.elapsed().as_millis() as u64)
@@ -179,34 +216,60 @@ fn call(dir: &Path, jc: &JudgeConfig, stem: &str, input: &Value) -> (Result<Stri
 /// The plugin's command with its script kept in the run (`autoplay/plugins/<sha>-<name>`), named in place of its path: what a plugin asks its model is made from the
 /// recorded state by this code, so the run can answer "what was the model asked" when the plugin has changed. Only scripts are copied, never another file the command names.
 fn keep_plugin(dir: &Path, jc: &JudgeConfig) -> Result<Vec<String>> {
-    jc.cmd.iter().map(|arg| {
-        let p = dir.join(arg); // where the plugin runs
-        if !p.is_file() || !matches!(p.extension().and_then(|e| e.to_str()), Some("py" | "js" | "mjs" | "ts" | "sh" | "rb")) {
-            return Ok(arg.clone());
-        }
-        let bytes = std::fs::read(&p).with_context(|| p.display().to_string())?;
-        let name = format!("plugins/{}-{}", &crate::notebook::sha_hex(&bytes)[..12], p.file_name().unwrap_or_default().to_string_lossy());
-        let to = dir.join("autoplay").join(&name);
-        std::fs::create_dir_all(dir.join("autoplay/plugins"))?;
-        std::fs::write(&to, &bytes).with_context(|| to.display().to_string())?;
-        Ok(name)
-    }).collect()
+    jc.cmd
+        .iter()
+        .map(|arg| {
+            let p = dir.join(arg); // where the plugin runs
+            if !p.is_file()
+                || !matches!(
+                    p.extension().and_then(|e| e.to_str()),
+                    Some("py" | "js" | "mjs" | "ts" | "sh" | "rb")
+                )
+            {
+                return Ok(arg.clone());
+            }
+            let bytes = std::fs::read(&p).with_context(|| p.display().to_string())?;
+            let name = format!(
+                "plugins/{}-{}",
+                &crate::notebook::sha_hex(&bytes)[..12],
+                p.file_name().unwrap_or_default().to_string_lossy()
+            );
+            let to = dir.join("autoplay").join(&name);
+            std::fs::create_dir_all(dir.join("autoplay/plugins"))?;
+            std::fs::write(&to, &bytes).with_context(|| to.display().to_string())?;
+            Ok(name)
+        })
+        .collect()
 }
 
 /// Append one plugin reply to `autoplay/turns.jsonl`, the record the model turns are stored from (`crate::turns`). A plugin may
 /// add `usage` to its output: `{model, input_tokens, output_tokens, cost_usd}`, each optional and as its provider reported it.
 /// A call that returned nothing is no turn: its error is on the decision or goal. An
 /// unusable reply is recorded without its text, since it may hold the model's reasoning.
-fn record_turn(dir: &Path, role: &str, tick: u64, jc: &JudgeConfig, ms: u64, raw: &Result<String, String>, usable: bool) -> Result<()> {
+fn record_turn(
+    dir: &Path,
+    role: &str,
+    tick: u64,
+    jc: &JudgeConfig,
+    ms: u64,
+    raw: &Result<String, String>,
+    usable: bool,
+) -> Result<()> {
     let Ok(raw) = raw else { return Ok(()) };
     let mut v: Value = serde_json::from_str(raw).unwrap_or_default();
-    let usage = v.as_object_mut().and_then(|m| m.remove("usage")).unwrap_or_default();
+    let usage = v
+        .as_object_mut()
+        .and_then(|m| m.remove("usage"))
+        .unwrap_or_default();
     let mut line = json!({"role": role, "tick": tick, "t_wall": humantime::format_rfc3339_millis(std::time::SystemTime::now()).to_string(), "model_requested": jc.model, "latency_ms": ms, "usage": usage});
     if usable {
         line["reply"] = json!(v.to_string());
     }
     use std::io::Write;
-    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("autoplay/turns.jsonl"))?;
+    let mut f = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join("autoplay/turns.jsonl"))?;
     writeln!(f, "{line}")?;
     Ok(())
 }
@@ -229,11 +292,16 @@ const DPAD: [&str; 4] = ["up", "down", "left", "right"];
 
 /// The buttons the policy decides on: `hello.buttons` minus `--exclude-buttons` and (unless allowed) the menu buttons,
 /// in `hello.buttons` order.
-pub fn allowed_buttons(all: &[String], exclude: &[String], allow_menu: bool) -> Result<Vec<String>> {
+pub fn allowed_buttons(
+    all: &[String],
+    exclude: &[String],
+    allow_menu: bool,
+) -> Result<Vec<String>> {
     if let Some(x) = exclude.iter().find(|x| !all.contains(x)) {
         bail!("--exclude-buttons: {x:?} is not one of the game's buttons {all:?}");
     }
-    let masked = |b: &String| exclude.contains(b) || (!allow_menu && MENU_BUTTONS.contains(&b.as_str()));
+    let masked =
+        |b: &String| exclude.contains(b) || (!allow_menu && MENU_BUTTONS.contains(&b.as_str()));
     let out: Vec<String> = all.iter().filter(|b| !masked(b)).cloned().collect();
     if out.is_empty() {
         bail!("--exclude-buttons leaves no button to decide on");
@@ -260,12 +328,27 @@ fn parse_hold(v: &Value, allowed: &[String]) -> Option<Vec<String>> {
 /// Opposite directions cancel: left+right both dropped, up+down both dropped (games resolve them differently).
 pub fn cancel_opposites(held: &[String]) -> Vec<String> {
     let has = |b: &str| held.iter().any(|h| h == b);
-    held.iter().filter(|h| !matches!((h.as_str(), has("left") && has("right"), has("up") && has("down")), ("left" | "right", true, _) | ("up" | "down", _, true))).cloned().collect()
+    held.iter()
+        .filter(|h| {
+            !matches!(
+                (
+                    h.as_str(),
+                    has("left") && has("right"),
+                    has("up") && has("down")
+                ),
+                ("left" | "right", true, _) | ("up" | "down", _, true)
+            )
+        })
+        .cloned()
+        .collect()
 }
 
 /// After an invalid or failed answer only the d-pad buttons of the last hold carry on; jump, attack etc. are released.
 pub fn dpad_only(held: &[String], allowed: &[String]) -> Vec<String> {
-    held.iter().filter(|b| DPAD.contains(&b.as_str()) && allowed.contains(b)).cloned().collect()
+    held.iter()
+        .filter(|b| DPAD.contains(&b.as_str()) && allowed.contains(b))
+        .cloned()
+        .collect()
 }
 
 /// `{button: p_hold}` over exactly the allowed buttons, each a finite number in 0..=1.
@@ -274,14 +357,25 @@ fn valid_hold_probabilities(p: &Value, allowed: &[String]) -> Option<BTreeMap<St
     if m.len() != allowed.len() {
         return None;
     }
-    allowed.iter().map(|b| Some((b.clone(), m.get(b)?.as_f64().filter(|x| (0.0..=1.0).contains(x))?))).collect()
+    allowed
+        .iter()
+        .map(|b| {
+            Some((
+                b.clone(),
+                m.get(b)?.as_f64().filter(|x| (0.0..=1.0).contains(x))?,
+            ))
+        })
+        .collect()
 }
 
 /// MIN over buttons of p(chosen answer): p_hold if held, else 1 - p_hold. It flags the least certain
 /// button and, unlike the product, does not shrink with the number of buttons; the full vector is
 /// stored so the product or entropy can be derived later.
 pub fn hold_confidence(probs: &BTreeMap<String, f64>, held: &[String]) -> f64 {
-    probs.iter().map(|(b, p)| if held.contains(b) { *p } else { 1.0 - p }).fold(1.0, f64::min)
+    probs
+        .iter()
+        .map(|(b, p)| if held.contains(b) { *p } else { 1.0 - p })
+        .fold(1.0, f64::min)
 }
 
 /// An object of finite numbers in 0..=1 keyed by allowed actions, summing to 1 +/- 0.05.
@@ -299,7 +393,11 @@ fn valid_probabilities(p: &Value, actions: &[String]) -> Option<BTreeMap<String,
 }
 
 pub(crate) fn short(s: &str, n: usize) -> String {
-    if s.chars().count() > n { s.chars().take(n - 3).collect::<String>() + "..." } else { s.to_string() }
+    if s.chars().count() > n {
+        s.chars().take(n - 3).collect::<String>() + "..."
+    } else {
+        s.to_string()
+    }
 }
 
 /// What changed between two observations plus the game events in between, compactly.
@@ -321,30 +419,60 @@ pub(crate) fn delta(prev: &Perception, cur: &Perception, events: Vec<String>) ->
         .iter()
         .filter_map(|e| {
             let before = prev.entities.iter().find(|p| p.id == e.id)?;
-            let ((x0, y0), (x1, y1)) = (center(before.screen.as_ref()?), center(e.screen.as_ref()?));
+            let ((x0, y0), (x1, y1)) =
+                (center(before.screen.as_ref()?), center(e.screen.as_ref()?));
             let (dx, dy) = (x1 - x0, y1 - y0);
             if dx.hypot(dy) <= 8.0 {
                 return None;
             }
-            let (dir, n) = if dx.abs() >= dy.abs() { (if dx < 0.0 { "left" } else { "right" }, dx.abs()) } else { (if dy < 0.0 { "up" } else { "down" }, dy.abs()) };
+            let (dir, n) = if dx.abs() >= dy.abs() {
+                (if dx < 0.0 { "left" } else { "right" }, dx.abs())
+            } else {
+                (if dy < 0.0 { "up" } else { "down" }, dy.abs())
+            };
             Some(format!("{} moved {dir} {}px", name_of(e), n.round()))
         })
         .collect();
     if !appeared.is_empty() || !gone.is_empty() || !moved.is_empty() {
-        d.insert("entities".into(), json!({"appeared": appeared, "disappeared": gone, "moved": moved}));
+        d.insert(
+            "entities".into(),
+            json!({"appeared": appeared, "disappeared": gone, "moved": moved}),
+        );
     }
     let mut ui = vec![];
     if prev.ui.objective != cur.ui.objective {
-        ui.push(format!("objective: {}", cur.ui.objective.as_deref().unwrap_or("(none)")));
+        ui.push(format!(
+            "objective: {}",
+            cur.ui.objective.as_deref().unwrap_or("(none)")
+        ));
     }
     if prev.ui.dialogue != cur.ui.dialogue {
         ui.push(match &cur.ui.dialogue {
-            Some(dl) => format!("dialogue: {}{}", dl.speaker.as_ref().map(|s| format!("{s}: ")).unwrap_or_default(), dl.line),
+            Some(dl) => format!(
+                "dialogue: {}{}",
+                dl.speaker
+                    .as_ref()
+                    .map(|s| format!("{s}: "))
+                    .unwrap_or_default(),
+                dl.line
+            ),
             None => "dialogue closed".into(),
         });
     }
-    ui.extend(cur.ui.prompts.iter().filter(|p| !prev.ui.prompts.contains(p)).map(|p| format!("prompt: {p}")));
-    ui.extend(prev.ui.prompts.iter().filter(|p| !cur.ui.prompts.contains(p)).map(|p| format!("prompt gone: {p}")));
+    ui.extend(
+        cur.ui
+            .prompts
+            .iter()
+            .filter(|p| !prev.ui.prompts.contains(p))
+            .map(|p| format!("prompt: {p}")),
+    );
+    ui.extend(
+        prev.ui
+            .prompts
+            .iter()
+            .filter(|p| !cur.ui.prompts.contains(p))
+            .map(|p| format!("prompt gone: {p}")),
+    );
     if !ui.is_empty() {
         d.insert("ui".into(), json!(ui));
     }
@@ -360,16 +488,31 @@ pub(crate) fn observation(p: &Perception, v: &View, exp: &[String]) -> Value {
 }
 
 /// One game event as the delta lists it: "kind data", strict-filtered, at most 100 chars.
-pub(crate) fn event_note(kind: &str, data: &Value, sources: &Option<Sources>, strict: bool) -> String {
-    let data = if strict { provenance::strict_data(data, sources) } else { data.clone() };
+pub(crate) fn event_note(
+    kind: &str,
+    data: &Value,
+    sources: &Option<Sources>,
+    strict: bool,
+) -> String {
+    let data = if strict {
+        provenance::strict_data(data, sources)
+    } else {
+        data.clone()
+    };
     short(&format!("{kind} {data}"), 100)
 }
 
 /// The action-space part of a policy input.
 pub(crate) enum PolicyActions<'a> {
-    Combos { actions: &'a [String], last_action: &'a str },
+    Combos {
+        actions: &'a [String],
+        last_action: &'a str,
+    },
     /// `buttons`: the allowed list; `held`: the set held during the previous interval.
-    Buttons { buttons: &'a [String], held: &'a [String] },
+    Buttons {
+        buttons: &'a [String],
+        held: &'a [String],
+    },
 }
 
 /// What the policy is given at one decision. The one place this shape is built: `autoplay` calls
@@ -399,7 +542,10 @@ pub(crate) fn policy_input<'a>(
         v["notes"] = json!(n);
     }
     match space {
-        PolicyActions::Combos { actions, last_action } => {
+        PolicyActions::Combos {
+            actions,
+            last_action,
+        } => {
             v["actions"] = json!(actions);
             v["last_action"] = json!(last_action);
         }
@@ -430,7 +576,9 @@ fn dialogue_open(run: &mut Run, p: &Perception) -> bool {
 
 /// The last `controls` event of the trace says locked (games without such a kind are never locked).
 fn controls_locked(dir: &Path) -> bool {
-    let Ok(t) = std::fs::read_to_string(dir.join(crate::run::TRACE)) else { return false };
+    let Ok(t) = std::fs::read_to_string(dir.join(crate::run::TRACE)) else {
+        return false;
+    };
     t.lines()
         .rev()
         .filter(|l| l.contains("\"kind\":\"controls\""))
@@ -459,7 +607,18 @@ fn advance(run: &mut Run, button: &str) -> Result<u32> {
             if !dialogue_open(run, &p) {
                 break;
             }
-            let out = tap_loop(run, &TapSpec { button, until: unlock.as_ref(), max: 1, press: 1, release: 1, paced: true, wait })?;
+            let out = tap_loop(
+                run,
+                &TapSpec {
+                    button,
+                    until: unlock.as_ref(),
+                    max: 1,
+                    press: 1,
+                    release: 1,
+                    paced: true,
+                    wait,
+                },
+            )?;
             presses += out.taps;
             if out.hit.is_some() || run.closed {
                 break; // a choice event: the policy picks (or a step spent the budget: nothing more runs)
@@ -475,7 +634,10 @@ pub fn run(run: &mut Run, game: &Game, o: &Opts) -> Result<()> {
     // Each step autoplay makes is its own step in the run store; its `decision` and `goal` rows ride with the next one.
     run.autocommit = true;
     let (policy_jc, planner_jc) = plugins(game, o)?;
-    let (stuck_s, stuck_px) = (game.cfg.checks.stuck_s, game.cfg.checks.stuck_bucket_px.max(1.0));
+    let (stuck_s, stuck_px) = (
+        game.cfg.checks.stuck_s,
+        game.cfg.checks.stuck_bucket_px.max(1.0),
+    );
     let wall = Instant::now();
     let hz = u64::from(run.header.tick_rate);
     let ticks = |s: f64| (s * hz as f64).round() as u64;
@@ -487,17 +649,50 @@ pub fn run(run: &mut Run, game: &Game, o: &Opts) -> Result<()> {
     let dir = std::path::absolute(&run.dir)?;
     std::fs::create_dir_all(dir.join("autoplay"))?;
     let buttons_mode = o.space == Space::Buttons;
-    let allowed = if buttons_mode { allowed_buttons(&run.hello.buttons, &o.exclude_buttons, o.allow_menu_buttons)? } else { run.hello.buttons.clone() };
-    let actions = if buttons_mode { vec![] } else { action_space(&run.hello.buttons, o.combo) };
-    let std_kinds: BTreeMap<String, StandardKind> = run.hello.event_kinds.iter().filter_map(|k| k.standard.map(|s| (k.kind.clone(), s))).collect();
+    let allowed = if buttons_mode {
+        allowed_buttons(&run.hello.buttons, &o.exclude_buttons, o.allow_menu_buttons)?
+    } else {
+        run.hello.buttons.clone()
+    };
+    let actions = if buttons_mode {
+        vec![]
+    } else {
+        action_space(&run.hello.buttons, o.combo)
+    };
+    let std_kinds: BTreeMap<String, StandardKind> = run
+        .hello
+        .event_kinds
+        .iter()
+        .filter_map(|k| k.standard.map(|s| (k.kind.clone(), s)))
+        .collect();
     // what the agent sees: the invocation's `--facts`, else the run's recorded channels (hints are `told:` tagged or authored)
     // a `--told-file` run keeps its told lines off when `--facts` overrides the channels (as `View::of_run` does)
-    let facts = o.facts.map_or_else(|| Facts::of(&run.header), |f| Facts { told_lines: run.header.told_override.is_none(), ..f });
+    let facts = o.facts.map_or_else(
+        || Facts::of(&run.header),
+        |f| Facts {
+            told_lines: run.header.told_override.is_none(),
+            ..f
+        },
+    );
     let view = View::new(o.strict, facts);
-    let hints: Vec<String> = facts::visible_hints(facts::run_hints(&run.header, &run.hello), &view).into_iter().cloned().collect();
+    let hints: Vec<String> = facts::visible_hints(facts::run_hints(&run.header, &run.hello), &view)
+        .into_iter()
+        .cloned()
+        .collect();
     let primer = facts::primer(&run.header);
-    let advance_button = o.auto_advance.as_deref().map(|b| resolve_advance_button(b, &run.hello.buttons)).transpose()?;
-    let reader = o.notes.on().then(|| notebook::Reader::new(notebook::path_for(game, o.notebook.as_deref()), game.runs_dir(), &run.header).strict(o.strict));
+    let advance_button = o
+        .auto_advance
+        .as_deref()
+        .map(|b| resolve_advance_button(b, &run.hello.buttons))
+        .transpose()?;
+    let reader = o.notes.on().then(|| {
+        notebook::Reader::new(
+            notebook::path_for(game, o.notebook.as_deref()),
+            game.runs_dir(),
+            &run.header,
+        )
+        .strict(o.strict)
+    });
 
     let mut start = run.tick;
     let mut st = Stats::default();
@@ -506,15 +701,37 @@ pub fn run(run: &mut Run, game: &Game, o: &Opts) -> Result<()> {
     // One pass of 'inv is one invocation segment. Auto-advance ends a segment like a resume would: the
     // stretch's presses are not decisions, so goal, window and held buttons start afresh after it.
     'inv: loop {
-        let seg = Segment { interval, reaction, advance: advance_button.as_deref(), facts };
+        let seg = Segment {
+            interval,
+            reaction,
+            advance: advance_button.as_deref(),
+            facts,
+        };
         // the notebook as it stands now, frozen for this segment (planner appends show from the next one)
         let notes_meta = reader.as_ref().map(|r| r.snapshot(&dir)).transpose()?;
         let notes_block: Option<String> = match (&reader, &notes_meta) {
-            (Some(r), Some((n, sha))) => notebook::snapshot_lines(&dir, sha, *n).and_then(|l| r.block(&l)).map(crate::player_text::PlayerText::into_string),
+            (Some(r), Some((n, sha))) => notebook::snapshot_lines(&dir, sha, *n)
+                .and_then(|l| r.block(&l))
+                .map(crate::player_text::PlayerText::into_string),
             _ => None,
         };
-        write_config(&dir, run.tick, o, &seg, &actions, &allowed, &policy_jc, planner_jc.as_ref(), notes_meta.as_ref().map(|(n, s)| (*n, s.as_str())))?;
-        let notes_tag = |on: bool| notes_meta.as_ref().filter(|_| on).map(|(n, sha)| json!({"n": n, "sha256": sha}));
+        write_config(
+            &dir,
+            run.tick,
+            o,
+            &seg,
+            &actions,
+            &allowed,
+            &policy_jc,
+            planner_jc.as_ref(),
+            notes_meta.as_ref().map(|(n, s)| (*n, s.as_str())),
+        )?;
+        let notes_tag = |on: bool| {
+            notes_meta
+                .as_ref()
+                .filter(|_| on)
+                .map(|(n, sha)| json!({"n": n, "sha256": sha}))
+        };
 
         let (mut goal, mut summary) = (String::new(), String::new());
         let mut window: VecDeque<Value> = VecDeque::new();
@@ -553,19 +770,30 @@ pub fn run(run: &mut Run, game: &Game, o: &Opts) -> Result<()> {
             }
             if policy_fails >= MAX_FAILS || planner_fails >= MAX_FAILS {
                 print_stats(run, &st, start, wall);
-                let (what, n) = if policy_fails >= MAX_FAILS { ("policy", policy_fails) } else { ("planner", planner_fails) };
-                bail!("autoplay aborted at tick {t}: {n} consecutive {what} failures (see the last error in the trace)");
+                let (what, n) = if policy_fails >= MAX_FAILS {
+                    ("policy", policy_fails)
+                } else {
+                    ("planner", planner_fails)
+                };
+                bail!(
+                    "autoplay aborted at tick {t}: {n} consecutive {what} failures (see the last error in the trace)"
+                );
             }
             if let (Some(pjc), Some(pname)) = (&planner_jc, o.planner.as_deref()) {
                 let fresh = run.perceive()?;
-                let objective_changed = planner_at.as_ref().is_some_and(|(_, old)| *old != fresh.ui.objective);
+                let objective_changed = planner_at
+                    .as_ref()
+                    .is_some_and(|(_, old)| *old != fresh.ui.objective);
                 // Stuck: the player stays in one bucket with no standard event for stuck_s game seconds.
                 let fv = provenance::seen(&fresh, &view);
                 let mut stuck_fired = false;
                 match (player(&fv.entities), &fv.ui.dialogue) {
                     (Some(p), None) => {
                         let (cx, cy) = center(&p.world);
-                        let bucket = ((cx / stuck_px).floor() as i64, (cy / stuck_px).floor() as i64);
+                        let bucket = (
+                            (cx / stuck_px).floor() as i64,
+                            (cy / stuck_px).floor() as i64,
+                        );
                         let since = match stuck {
                             Some((b, t0)) if b == bucket && !std_since_check => t0,
                             _ => t,
@@ -608,16 +836,33 @@ pub fn run(run: &mut Run, game: &Game, o: &Opts) -> Result<()> {
                     }
                     let (res, ms) = call(&dir, pjc, "planner", &input);
                     let parsed = res.clone().and_then(|raw| {
-                        let v: Value = serde_json::from_str(&raw).map_err(|e| format!("planner output is not JSON: {e}"))?;
-                        let g = v["goal"].as_str().ok_or("planner output has no string `goal`")?.to_string();
+                        let v: Value = serde_json::from_str(&raw)
+                            .map_err(|e| format!("planner output is not JSON: {e}"))?;
+                        let g = v["goal"]
+                            .as_str()
+                            .ok_or("planner output has no string `goal`")?
+                            .to_string();
                         let count = |key: &str| -> Result<Option<u64>, String> {
-                            v.get(key).filter(|x| !x.is_null()).map(|x| x.as_u64().ok_or_else(|| format!("planner {key} must be a non-negative integer"))).transpose()
+                            v.get(key)
+                                .filter(|x| !x.is_null())
+                                .map(|x| {
+                                    x.as_u64().ok_or_else(|| {
+                                        format!("planner {key} must be a non-negative integer")
+                                    })
+                                })
+                                .transpose()
                         };
                         let after = count("review_after_ticks")?;
                         if after == Some(0) {
                             return Err("planner review_after_ticks must be positive".into());
                         }
-                        Ok((g, v["summary"].as_str().map(String::from), v["note"].as_str().map(String::from), after, count("controller_instructions")?))
+                        Ok((
+                            g,
+                            v["summary"].as_str().map(String::from),
+                            v["note"].as_str().map(String::from),
+                            after,
+                            count("controller_instructions")?,
+                        ))
                     });
                     record_turn(&dir, "planner", t, pjc, ms, &res, parsed.is_ok())?;
                     review_at = None;
@@ -641,8 +886,22 @@ pub fn run(run: &mut Run, game: &Game, o: &Opts) -> Result<()> {
                             }
                             // The planner may append a note at its summary points, only with notes on and only
                             // at its own choice. It goes to the game notebook; this segment's snapshot stays as is.
-                            if let (Some(r), Some(text)) = (&reader, note.filter(|n| !n.trim().is_empty())) {
-                                match crate::player_text::read_knobs_or_default(&dir, None).and_then(|k| notebook::build_entry(&dir, &text, "planner", None, k.note_limit, None)).and_then(|e| notebook::append_for(&dir, None, &r.path, &e)) {
+                            if let (Some(r), Some(text)) =
+                                (&reader, note.filter(|n| !n.trim().is_empty()))
+                            {
+                                match crate::player_text::read_knobs_or_default(&dir, None)
+                                    .and_then(|k| {
+                                        notebook::build_entry(
+                                            &dir,
+                                            &text,
+                                            "planner",
+                                            None,
+                                            k.note_limit,
+                                            None,
+                                        )
+                                    })
+                                    .and_then(|e| notebook::append_for(&dir, None, &r.path, &e))
+                                {
                                     Ok(_) => data["note"] = json!(true),
                                     Err(e) => eprintln!("warning: planner note not written: {e:#}"),
                                 }
@@ -668,10 +927,29 @@ pub fn run(run: &mut Run, game: &Game, o: &Opts) -> Result<()> {
 
             // The policy sees the observation from T - reaction (the first decision: from T).
             let last_action = joined(&held);
-            let pa = if buttons_mode { PolicyActions::Buttons { buttons: &allowed, held: &held } } else { PolicyActions::Combos { actions: &actions, last_action: &last_action } };
-            let policy_notes = if o.notes == Notes::Both { notes_block.as_deref() } else { None };
-            let extras = Extras { primer, notes: policy_notes };
-            let input = policy_input(t, hz, &goal, &summary, &window, &obs, &view, &obs_exp, &extras, pa);
+            let pa = if buttons_mode {
+                PolicyActions::Buttons {
+                    buttons: &allowed,
+                    held: &held,
+                }
+            } else {
+                PolicyActions::Combos {
+                    actions: &actions,
+                    last_action: &last_action,
+                }
+            };
+            let policy_notes = if o.notes == Notes::Both {
+                notes_block.as_deref()
+            } else {
+                None
+            };
+            let extras = Extras {
+                primer,
+                notes: policy_notes,
+            };
+            let input = policy_input(
+                t, hz, &goal, &summary, &window, &obs, &view, &obs_exp, &extras, pa,
+            );
             let (res, ms) = call(&dir, &policy_jc, "policy", &input);
             let mut data = json!({"latency_ms": ms, "policy": o.policy});
             if let Some(n) = notes_tag(o.notes == Notes::Both) {
@@ -684,13 +962,23 @@ pub fn run(run: &mut Run, game: &Game, o: &Opts) -> Result<()> {
                 Ok(raw) => {
                     let v = serde_json::from_str::<Value>(raw).ok();
                     // Optional `confidence` in 0..=1; anything else is ignored with a warning and never invalidates the action.
-                    if let Some(c) = v.as_ref().and_then(|v| v.get("confidence")).filter(|c| !c.is_null()) {
+                    if let Some(c) = v
+                        .as_ref()
+                        .and_then(|v| v.get("confidence"))
+                        .filter(|c| !c.is_null())
+                    {
                         match c.as_f64().filter(|c| (0.0..=1.0).contains(c)) {
                             Some(c) => data["confidence"] = json!(c),
-                            None => eprintln!("warning: policy {} at tick {t}: confidence {c} is not a number in 0..=1; ignored", o.policy),
+                            None => eprintln!(
+                                "warning: policy {} at tick {t}: confidence {c} is not a number in 0..=1; ignored",
+                                o.policy
+                            ),
                         }
                     }
-                    let raw_probs = v.as_ref().and_then(|v| v.get("probabilities")).filter(|p| !p.is_null());
+                    let raw_probs = v
+                        .as_ref()
+                        .and_then(|v| v.get("probabilities"))
+                        .filter(|p| !p.is_null());
                     let ok = if buttons_mode {
                         let probs = raw_probs.and_then(|p| {
                             let ok = valid_hold_probabilities(p, &allowed);
@@ -699,17 +987,24 @@ pub fn run(run: &mut Run, game: &Game, o: &Opts) -> Result<()> {
                             }
                             ok
                         });
-                        v.as_ref().and_then(|v| parse_hold(v, &allowed)).inspect(|h| {
-                            // With a valid vector the confidence is the least certain button's p(chosen answer).
-                            if let Some(p) = probs {
-                                data["confidence"] = json!(hold_confidence(&p, h));
-                                data["probabilities"] = json!(p);
-                            }
-                            data["hold"] = json!(allowed.iter().map(|b| (b.clone(), h.contains(b))).collect::<BTreeMap<_, _>>());
-                            next_held = cancel_opposites(h);
-                            chosen = joined(&next_held);
-                        })
-                        .is_some()
+                        v.as_ref()
+                            .and_then(|v| parse_hold(v, &allowed))
+                            .inspect(|h| {
+                                // With a valid vector the confidence is the least certain button's p(chosen answer).
+                                if let Some(p) = probs {
+                                    data["confidence"] = json!(hold_confidence(&p, h));
+                                    data["probabilities"] = json!(p);
+                                }
+                                data["hold"] = json!(
+                                    allowed
+                                        .iter()
+                                        .map(|b| (b.clone(), h.contains(b)))
+                                        .collect::<BTreeMap<_, _>>()
+                                );
+                                next_held = cancel_opposites(h);
+                                chosen = joined(&next_held);
+                            })
+                            .is_some()
                     } else {
                         let probs = raw_probs.and_then(|p| {
                             let ok = valid_probabilities(p, &actions);
@@ -796,7 +1091,11 @@ pub fn run(run: &mut Run, game: &Game, o: &Opts) -> Result<()> {
             note(&evs, &mut events);
             let next = run.perceive()?;
             let next_exp = experience::lines(&dir, &run.header, facts, run.tick)?;
-            let d = delta(&provenance::seen(&obs, &view), &provenance::seen(&next, &view), events);
+            let d = delta(
+                &provenance::seen(&obs, &view),
+                &provenance::seen(&next, &view),
+                events,
+            );
             chars_since_summary += d.to_string().len();
             window.push_back(d);
             if window.len() > o.window {
@@ -815,7 +1114,11 @@ pub fn run(run: &mut Run, game: &Game, o: &Opts) -> Result<()> {
     }
     print_stats(run, &st, start, wall);
     if run.closed {
-        let why = match run.store_ref().and_then(|(c, id)| crate::store::runs::read_run(c, id).ok().flatten()).and_then(|r| r.end_reason) {
+        let why = match run
+            .store_ref()
+            .and_then(|(c, id)| crate::store::runs::read_run(c, id).ok().flatten())
+            .and_then(|r| r.end_reason)
+        {
             Some(crate::store::runs::EndReason::GoalReached) => "the goal",
             Some(crate::store::runs::EndReason::Lost) => "the losing event",
             Some(crate::store::runs::EndReason::TickBudget) => "the tick budget",
@@ -828,7 +1131,11 @@ pub fn run(run: &mut Run, game: &Game, o: &Opts) -> Result<()> {
 
 /// "none" or the buttons joined with "+".
 pub(crate) fn joined(b: &[String]) -> String {
-    if b.is_empty() { "none".to_string() } else { b.join("+") }
+    if b.is_empty() {
+        "none".to_string()
+    } else {
+        b.join("+")
+    }
 }
 
 /// What one segment records beyond the plugin options.
@@ -843,10 +1150,26 @@ struct Segment<'a> {
 /// an `--auto-advance` stretch), so `export-imitation` can recover the reaction and action enum each
 /// decision was made under.
 #[allow(clippy::too_many_arguments)]
-fn write_config(dir: &Path, from_tick: u64, o: &Opts, seg: &Segment, actions: &[String], allowed: &[String], policy: &JudgeConfig, planner: Option<&JudgeConfig>, notes: Option<(usize, &str)>) -> Result<()> {
+fn write_config(
+    dir: &Path,
+    from_tick: u64,
+    o: &Opts,
+    seg: &Segment,
+    actions: &[String],
+    allowed: &[String],
+    policy: &JudgeConfig,
+    planner: Option<&JudgeConfig>,
+    notes: Option<(usize, &str)>,
+) -> Result<()> {
     let path = dir.join("autoplay").join(CONFIG);
-    let mut segments = match std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
-        Some(Value::Object(m)) => m.get("segments").and_then(|s| s.as_array().cloned()).unwrap_or_default(),
+    let mut segments = match std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+    {
+        Some(Value::Object(m)) => m
+            .get("segments")
+            .and_then(|s| s.as_array().cloned())
+            .unwrap_or_default(),
         _ => vec![],
     };
     // Segments without `action_space` (older runs) are combos.
@@ -869,7 +1192,10 @@ fn write_config(dir: &Path, from_tick: u64, o: &Opts, seg: &Segment, actions: &[
         s["notes_snapshot"] = json!({"n": n, "sha256": sha});
     }
     segments.push(s);
-    std::fs::write(&path, serde_json::to_string_pretty(&json!({"segments": segments}))?)?;
+    std::fs::write(
+        &path,
+        serde_json::to_string_pretty(&json!({"segments": segments}))?,
+    )?;
     Ok(())
 }
 
@@ -879,15 +1205,35 @@ fn print_stats(run: &Run, st: &Stats, start: u64, wall: Instant) {
     let hz = f64::from(run.header.tick_rate);
     let mean = |ms: u64, n: u32| if n == 0 { 0 } else { ms / u64::from(n) };
     let calls: u32 = st.planner_calls.values().sum();
-    let by: Vec<String> = st.planner_calls.iter().map(|(k, v)| format!("{k} {v}")).collect();
+    let by: Vec<String> = st
+        .planner_calls
+        .iter()
+        .map(|(k, v)| format!("{k} {v}"))
+        .collect();
     println!(
         "autoplay: {} decisions ({} invalid, {} policy errors); game time {:.2} s (ticks {start}..{})",
-        st.decisions, st.invalid, st.policy_errors, (run.tick - start) as f64 / hz, run.tick
+        st.decisions,
+        st.invalid,
+        st.policy_errors,
+        (run.tick - start) as f64 / hz,
+        run.tick
     );
-    println!("policy: mean latency {} ms", mean(st.policy_ms, st.decisions));
-    println!("planner: {calls} calls ({}), {} errors, mean latency {} ms", by.join(", "), st.planner_errors, mean(st.planner_ms, calls));
+    println!(
+        "policy: mean latency {} ms",
+        mean(st.policy_ms, st.decisions)
+    );
+    println!(
+        "planner: {calls} calls ({}), {} errors, mean latency {} ms",
+        by.join(", "),
+        st.planner_errors,
+        mean(st.planner_ms, calls)
+    );
     if st.advance_presses > 0 {
-        println!("auto-advance: {} harness presses over {:.1} s of game time (not decisions)", st.advance_presses, st.advance_ticks as f64 / hz);
+        println!(
+            "auto-advance: {} harness presses over {:.1} s of game time (not decisions)",
+            st.advance_presses,
+            st.advance_ticks as f64 / hz
+        );
     }
     println!("wall time {:.1} s", wall.elapsed().as_secs_f64());
 }
@@ -907,22 +1253,50 @@ mod tests {
     #[test]
     fn buttons_helpers() {
         let v = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        let all = v(&["up", "down", "left", "right", "jump", "start", "select", "pause", "menu", "confirm", "interact"]);
-        assert_eq!(allowed_buttons(&all, &[], false).unwrap(), v(&["up", "down", "left", "right", "jump", "confirm", "interact"]));
-        assert_eq!(allowed_buttons(&all, &v(&["jump"]), true).unwrap().len(), 10);
-        assert_eq!(allowed_buttons(&all, &v(&["jump", "up"]), false).unwrap().len(), 5);
+        let all = v(&[
+            "up", "down", "left", "right", "jump", "start", "select", "pause", "menu", "confirm",
+            "interact",
+        ]);
+        assert_eq!(
+            allowed_buttons(&all, &[], false).unwrap(),
+            v(&["up", "down", "left", "right", "jump", "confirm", "interact"])
+        );
+        assert_eq!(
+            allowed_buttons(&all, &v(&["jump"]), true).unwrap().len(),
+            10
+        );
+        assert_eq!(
+            allowed_buttons(&all, &v(&["jump", "up"]), false)
+                .unwrap()
+                .len(),
+            5
+        );
         assert!(allowed_buttons(&all, &v(&["fly"]), false).is_err());
         assert!(allowed_buttons(&v(&["start"]), &[], false).is_err());
-        assert_eq!(cancel_opposites(&v(&["left", "right", "jump"])), v(&["jump"]));
+        assert_eq!(
+            cancel_opposites(&v(&["left", "right", "jump"])),
+            v(&["jump"])
+        );
         assert_eq!(cancel_opposites(&v(&["up", "down", "left"])), v(&["left"]));
-        assert_eq!(cancel_opposites(&v(&["up", "down", "left", "right"])), Vec::<String>::new());
-        assert_eq!(cancel_opposites(&v(&["left", "jump"])), v(&["left", "jump"]));
-        assert_eq!(dpad_only(&v(&["right", "jump", "up"]), &v(&["right", "jump"])), v(&["right"]));
+        assert_eq!(
+            cancel_opposites(&v(&["up", "down", "left", "right"])),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            cancel_opposites(&v(&["left", "jump"])),
+            v(&["left", "jump"])
+        );
+        assert_eq!(
+            dpad_only(&v(&["right", "jump", "up"]), &v(&["right", "jump"])),
+            v(&["right"])
+        );
     }
 
     #[test]
     fn hold_confidence_is_the_min_over_buttons() {
-        let p: BTreeMap<String, f64> = [("a", 0.9), ("b", 0.2), ("c", 0.6)].map(|(k, v)| (k.to_string(), v)).into();
+        let p: BTreeMap<String, f64> = [("a", 0.9), ("b", 0.2), ("c", 0.6)]
+            .map(|(k, v)| (k.to_string(), v))
+            .into();
         // a held (0.9), b not (0.8), c held (0.6)
         assert!((hold_confidence(&p, &["a".into(), "c".into()]) - 0.6).abs() < 1e-12);
         // c not held: 0.4
@@ -932,8 +1306,23 @@ mod tests {
     #[test]
     fn action_enum() {
         let b: Vec<String> = ["left", "right", "jump"].map(String::from).into();
-        assert_eq!(action_space(&b, 1), ["none", "keep", "left", "right", "jump"]);
-        assert_eq!(action_space(&b, 2), ["none", "keep", "left", "right", "jump", "left+right", "left+jump", "right+jump"]);
+        assert_eq!(
+            action_space(&b, 1),
+            ["none", "keep", "left", "right", "jump"]
+        );
+        assert_eq!(
+            action_space(&b, 2),
+            [
+                "none",
+                "keep",
+                "left",
+                "right",
+                "jump",
+                "left+right",
+                "left+jump",
+                "right+jump"
+            ]
+        );
         assert_eq!(action_space(&b, 3).len(), 2 + 3 + 3 + 1);
     }
 }

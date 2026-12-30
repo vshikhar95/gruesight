@@ -8,12 +8,27 @@ use std::process::{Command, Output, Stdio};
 const BIN: &str = env!("CARGO_BIN_EXE_playtrace");
 
 fn git(dir: &Path, args: &[&str]) {
-    let out = Command::new("git").arg("-C").arg(dir).args(["-c", "user.name=t", "-c", "user.email=t@example.com"]).args(args).output().unwrap();
-    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 fn head(dir: &Path) -> String {
-    let out = Command::new("git").arg("-C").arg(dir).args(["rev-parse", "HEAD"]).output().unwrap();
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .unwrap();
     String::from_utf8(out.stdout).unwrap().trim().to_string()
 }
 
@@ -22,13 +37,24 @@ fn repo(name: &str) -> (PathBuf, PathBuf) {
     let base = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     if base.exists() {
         // snapshots are read-only
-        let _ = Command::new("chmod").args(["-R", "u+w"]).arg(&base).status();
+        let _ = Command::new("chmod")
+            .args(["-R", "u+w"])
+            .arg(&base)
+            .status();
     }
     let _ = fs::remove_dir_all(&base);
     let dir = base.join("game");
     fs::create_dir_all(&dir).unwrap();
-    fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/mock_adapter.py"), dir.join("adapter.py")).unwrap();
-    fs::write(dir.join("playtrace.toml"), "adapter = [\"python3\", \"adapter.py\"]\nhash_interval = 30\n").unwrap();
+    fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/mock_adapter.py"),
+        dir.join("adapter.py"),
+    )
+    .unwrap();
+    fs::write(
+        dir.join("playtrace.toml"),
+        "adapter = [\"python3\", \"adapter.py\"]\nhash_interval = 30\n",
+    )
+    .unwrap();
     fs::write(dir.join(".gitignore"), "runs/\n").unwrap();
     git(&dir, &["init", "-q"]);
     git(&dir, &["add", "."]);
@@ -51,21 +77,36 @@ fn pt(cache: &Path, args: &[&str]) -> Output {
 
 fn ok(cache: &Path, args: &[&str]) -> (String, String) {
     let out = pt(cache, args);
-    assert!(out.status.success(), "{args:?} failed: {}", String::from_utf8_lossy(&out.stderr));
-    (String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap())
+    assert!(
+        out.status.success(),
+        "{args:?} failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    (
+        String::from_utf8(out.stdout).unwrap(),
+        String::from_utf8(out.stderr).unwrap(),
+    )
 }
 
 fn fails(cache: &Path, args: &[&str]) -> (String, String) {
     let out = pt(cache, args);
     assert_eq!(out.status.code(), Some(1), "{args:?}");
-    (String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap())
+    (
+        String::from_utf8(out.stdout).unwrap(),
+        String::from_utf8(out.stderr).unwrap(),
+    )
 }
 
 fn new_run(cache: &Path, dir: &Path, extra: &[&str]) -> String {
     let mut args = vec!["new", dir.to_str().unwrap()];
     args.extend(extra);
     let (out, _) = ok(cache, &args);
-    out.lines().next().unwrap().strip_prefix("run ").unwrap().to_string()
+    out.lines()
+        .next()
+        .unwrap()
+        .strip_prefix("run ")
+        .unwrap()
+        .to_string()
 }
 
 fn header(run: &str) -> serde_json::Value {
@@ -126,8 +167,14 @@ fn dirty_tree_is_refused_unless_allowed_then_snapshotted_in_the_run() {
     let out = pt(&cache, &["new", dir.to_str().unwrap()]);
     assert!(!out.status.success());
     let err = String::from_utf8_lossy(&out.stderr);
-    assert!(err.contains("adapter.py") && err.contains("--allow-dirty"), "{err}");
-    assert!(!dir.join("runs").exists() || fs::read_dir(dir.join("runs")).unwrap().next().is_none(), "no half-made run left behind");
+    assert!(
+        err.contains("adapter.py") && err.contains("--allow-dirty"),
+        "{err}"
+    );
+    assert!(
+        !dir.join("runs").exists() || fs::read_dir(dir.join("runs")).unwrap().next().is_none(),
+        "no half-made run left behind"
+    );
 
     let run = new_run(&cache, &dir, &["--allow-dirty"]);
     let h = header(&run);
@@ -158,7 +205,11 @@ fn untracked_file_counts_as_dirty() {
 #[test]
 fn pinned_run_keeps_its_recorded_adapter_prepare_and_renderer_argv() {
     let (dir, cache) = repo("pin_argv");
-    fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/mock_renderer.py"), dir.join("render.py")).unwrap();
+    fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/mock_renderer.py"),
+        dir.join("render.py"),
+    )
+    .unwrap();
     let toml = "adapter = [\"python3\", \"adapter.py\"]\nhash_interval = 30\nprepare = [\"true\"]\n\n[renderer]\nframes = [\"python3\", \"render.py\", \"--frames\"]\n";
     fs::write(dir.join("playtrace.toml"), toml).unwrap();
     git(&dir, &["add", "."]);
@@ -168,7 +219,10 @@ fn pinned_run_keeps_its_recorded_adapter_prepare_and_renderer_argv() {
     let b = &header(&run)["build"];
     assert_eq!(b["adapter"], serde_json::json!(["python3", "adapter.py"]));
     assert_eq!(b["prepare"], serde_json::json!(["true"]));
-    assert_eq!(b["renderer"]["frames"], serde_json::json!(["python3", "render.py", "--frames"]));
+    assert_eq!(
+        b["renderer"]["frames"],
+        serde_json::json!(["python3", "render.py", "--frames"])
+    );
 
     // break all three in the live config (uncommitted): the old run must not notice
     let broken = "adapter = [\"false\"]\nhash_interval = 30\nprepare = [\"false\"]\n\n[renderer]\nframes = [\"python3\", \"render.py\", \"--broken\"]\n";
@@ -189,8 +243,13 @@ fn header_carries_protocol_one_and_core_stamp_and_old_headers_still_replay() {
     let h = header(&run);
     assert_eq!(h["protocol"], "playtrace/1");
     assert_eq!(h["core"]["version"], env!("CARGO_PKG_VERSION"));
-    let sha = h["core"]["sha"].as_str().expect("tests run from a git checkout of the core");
-    assert!(sha.len() >= 40 && sha[..40].bytes().all(|b| b.is_ascii_hexdigit()), "{sha}");
+    let sha = h["core"]["sha"]
+        .as_str()
+        .expect("tests run from a git checkout of the core");
+    assert!(
+        sha.len() >= 40 && sha[..40].bytes().all(|b| b.is_ascii_hexdigit()),
+        "{sha}"
+    );
 
     // a run recorded before the freeze: protocol/0 and no core stamp
     let trace = Path::new(&run).join("trace.jsonl");

@@ -10,21 +10,31 @@ use std::path::Path;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-pub(super) fn start(dir: &Path, game: Option<&Path>, idle_secs: u64, ready_secs: Option<u64>) -> Result<()> {
+pub(super) fn start(
+    dir: &Path,
+    game: Option<&Path>,
+    idle_secs: u64,
+    ready_secs: Option<u64>,
+) -> Result<()> {
     // A directory this command will refuse (a legacy run, a run of another workspace) is refused before `daemon.log` is created in it.
-    crate::workspace::workspace_of(dir, game).and_then(|ws| crate::run_store::open_stored(dir, &ws))?;
+    crate::workspace::workspace_of(dir, game)
+        .and_then(|ws| crate::run_store::open_stored(dir, &ws))?;
     if call(dir, game, &Request::Ping).is_some() {
         println!("already running");
         return Ok(());
     }
     // The daemon's replay has its own budget (`rebuild_secs`), not the step deadline's and not a short ready timeout.
-    let wait = Duration::from_secs(ready_secs.unwrap_or_else(|| crate::settings::daemon_timing(dir).1));
+    let wait =
+        Duration::from_secs(ready_secs.unwrap_or_else(|| crate::settings::daemon_timing(dir).1));
     let t = Instant::now();
     loop {
         // One budget for all attempts: each gets what is left of it.
         let left = wait.saturating_sub(t.elapsed());
         if left.is_zero() {
-            bail!("the run's lock keeps changing hands and no daemon answers within {}s", wait.as_secs());
+            bail!(
+                "the run's lock keeps changing hands and no daemon answers within {}s",
+                wait.as_secs()
+            );
         }
         // The holder that made our daemon exit 75 may be on its way out (a daemon that just finished, a one-shot
         // call): then its lock is free again and we try to serve ourselves.
@@ -35,12 +45,25 @@ pub(super) fn start(dir: &Path, game: Option<&Path>, idle_secs: u64, ready_secs:
 }
 
 /// One attempt to start a daemon. `Ok(false)`: the run was held by a process that let go before it answered.
-pub(super) fn start_once(dir: &Path, game: Option<&Path>, idle_secs: u64, wait: Duration, ready_secs: Option<u64>) -> Result<bool> {
+pub(super) fn start_once(
+    dir: &Path,
+    game: Option<&Path>,
+    idle_secs: u64,
+    wait: Duration,
+    ready_secs: Option<u64>,
+) -> Result<bool> {
     let log_path = dir.join("daemon.log");
     // Appended, never truncated: an earlier daemon of this run may still be writing its log.
-    let log = std::fs::OpenOptions::new().create(true).append(true).open(&log_path).with_context(|| format!("creating {}", log_path.display()))?;
+    let log = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&log_path)
+        .with_context(|| format!("creating {}", log_path.display()))?;
     let mut c = std::process::Command::new(std::env::current_exe()?);
-    c.args(["daemon", "serve"]).arg(dir).arg("--idle-secs").arg(idle_secs.to_string());
+    c.args(["daemon", "serve"])
+        .arg(dir)
+        .arg("--idle-secs")
+        .arg(idle_secs.to_string());
     if let Some(g) = game {
         c.arg("--game").arg(g);
     }
@@ -49,7 +72,12 @@ pub(super) fn start_once(dir: &Path, game: Option<&Path>, idle_secs: u64, wait: 
     }
     // The daemon's stdout is a readiness pipe: it writes one `ready <tick>` line once bound.
     let (reader, writer) = std::io::pipe()?;
-    let mut child = c.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::from(writer)).stderr(log).process_group(0).spawn()?;
+    let mut child = c
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::from(writer))
+        .stderr(log)
+        .process_group(0)
+        .spawn()?;
     drop(c); // releases the parent's copy of the writer so a dead child gives EOF
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
@@ -70,10 +98,18 @@ pub(super) fn start_once(dir: &Path, game: Option<&Path>, idle_secs: u64, wait: 
                     // after its replay) and become its client.
                     return join_holder(dir, game, wait);
                 }
-                bail!("daemon exited ({status}) before serving:\n{}", log_tail(&log_path))
+                bail!(
+                    "daemon exited ({status}) before serving:\n{}",
+                    log_tail(&log_path)
+                )
             }
         },
-        Err(_) => bail!("daemon not answering after {}s (pid {}); log tail:\n{}", wait.as_secs(), child.id(), log_tail(&log_path)),
+        Err(_) => bail!(
+            "daemon not answering after {}s (pid {}); log tail:\n{}",
+            wait.as_secs(),
+            child.id(),
+            log_tail(&log_path)
+        ),
     }
 }
 
@@ -82,7 +118,13 @@ pub(super) fn start_once(dir: &Path, game: Option<&Path>, idle_secs: u64, wait: 
 pub(super) fn join_holder(dir: &Path, game: Option<&Path>, wait: Duration) -> Result<bool> {
     let t = Instant::now();
     // Operator-side only: the connector that starts daemons for a player discards this command's stderr.
-    eprintln!("daemon start: the run is held by another process; waiting up to {}s for its socket {}", wait.as_secs(), super::socket_for(dir, game).map(|p| p.display().to_string()).unwrap_or_default());
+    eprintln!(
+        "daemon start: the run is held by another process; waiting up to {}s for its socket {}",
+        wait.as_secs(),
+        super::socket_for(dir, game)
+            .map(|p| p.display().to_string())
+            .unwrap_or_default()
+    );
     loop {
         if let Some(v) = call(dir, game, &Request::Ping) {
             println!("daemon serving {} at tick {}", dir.display(), v["tick"]);
@@ -94,7 +136,9 @@ pub(super) fn join_holder(dir: &Path, game: Option<&Path>, wait: Duration) -> Re
         if t.elapsed() >= wait {
             bail!(
                 "the run is held by another process that did not answer as a daemon on {} within {}s. Find the holder with `playtrace daemon status {}`; if it is a daemon of this run, `playtrace daemon stop {}` stops it",
-                super::socket_for(dir, game).map(|p| p.display().to_string()).unwrap_or_default(),
+                super::socket_for(dir, game)
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_default(),
                 wait.as_secs(),
                 dir.display(),
                 dir.display()
@@ -106,7 +150,9 @@ pub(super) fn join_holder(dir: &Path, game: Option<&Path>, wait: Duration) -> Re
 
 /// Whether nobody holds the run's lock right now (taken and given back at once).
 pub(super) fn lock_is_free(dir: &Path, game: Option<&Path>) -> bool {
-    let Ok((workspace, id)) = crate::workspace::locate(dir, game) else { return false };
+    let Ok((workspace, id)) = crate::workspace::locate(dir, game) else {
+        return false;
+    };
     crate::store::lock::RunLock::acquire(&workspace, &id, None).is_ok()
 }
 

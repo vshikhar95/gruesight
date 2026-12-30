@@ -64,8 +64,9 @@ pub fn import_dir(legacy: &Path, out: Option<&Path>, game: Option<&Path>) -> Res
     };
     if workspace.join(crate::store::DB_FILE).exists() {
         let conn = crate::store::open(&workspace)?;
-        if let Some((id, label)) =
-            find_imported(&conn, &l, &serde_json::to_string(&l.header)?)?.into_iter().next()
+        if let Some((id, label)) = find_imported(&conn, &l, &serde_json::to_string(&l.header)?)?
+            .into_iter()
+            .next()
         {
             if read_run_id(&dir).ok().flatten().as_deref() == Some(id.as_str()) {
                 bail!("this legacy run is already imported at {}", dir.display());
@@ -76,7 +77,10 @@ pub fn import_dir(legacy: &Path, out: Option<&Path>, game: Option<&Path>) -> Res
                 );
             }
             write_dir(&conn, &legacy, &l.header, &id, &dir).with_context(|| {
-                format!("completing the interrupted import of run {id} into {}", dir.display())
+                format!(
+                    "completing the interrupted import of run {id} into {}",
+                    dir.display()
+                )
             })?;
             eprintln!(
                 "note: an interrupted import of this legacy run was completed: run {id} now has its directory {}",

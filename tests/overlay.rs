@@ -6,11 +6,31 @@ use std::process::Command;
 
 fn run(cmd: &mut Command) -> (bool, String) {
     let o = cmd.output().unwrap();
-    (o.status.success(), format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)))
+    (
+        o.status.success(),
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&o.stdout),
+            String::from_utf8_lossy(&o.stderr)
+        ),
+    )
 }
 
 fn git(dir: &Path, args: &[&str]) -> String {
-    let (ok, text) = run(Command::new("git").arg("-C").arg(dir).args(["-c", "user.name=t", "-c", "user.email=t@localhost", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"]).args(args));
+    let (ok, text) = run(Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@localhost",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+        ])
+        .args(args));
     assert!(ok, "git {args:?}: {text}");
     text.trim().to_string()
 }
@@ -29,16 +49,27 @@ fn setup(name: &str) -> PathBuf {
     git(&up, &["commit", "-q", "-m", "game"]);
     let commit = git(&up, &["rev-parse", "HEAD"]);
     let mock = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/mock_adapter.py");
-    fs::write(dir.join("adapters/mock/playtrace.toml"), format!("adapter = [\"python3\", {:?}]\n", mock.to_str().unwrap())).unwrap();
+    fs::write(
+        dir.join("adapters/mock/playtrace.toml"),
+        format!("adapter = [\"python3\", {:?}]\n", mock.to_str().unwrap()),
+    )
+    .unwrap();
     fs::write(dir.join("adapters/mock/addon/ours.txt"), "ours\n").unwrap();
-    fs::write(dir.join("adapters/mock/move-checks.json"), "{\"checks\": []}\n").unwrap();
+    fs::write(
+        dir.join("adapters/mock/move-checks.json"),
+        "{\"checks\": []}\n",
+    )
+    .unwrap();
     fs::write(dir.join("sdk/demo/helper.txt"), "sdk\n").unwrap();
     fs::write(dir.join("adapters/mock/adapter.toml"), format!("upstream = {:?}\ncommit = \"{commit}\"\ntree = \"unpinned\"\n[sdk]\ndemo = \"addon/sdk\"\n", up.to_str().unwrap())).unwrap();
     dir
 }
 
 fn fetch(dir: &Path, out: &str, flags: &[&str]) -> (bool, String) {
-    run(Command::new(env!("CARGO_BIN_EXE_playtrace")).current_dir(dir).args(["adapter", "fetch", "mock", "--out", out]).args(flags))
+    run(Command::new(env!("CARGO_BIN_EXE_playtrace"))
+        .current_dir(dir)
+        .args(["adapter", "fetch", "mock", "--out", out])
+        .args(flags))
 }
 
 #[test]
@@ -48,14 +79,27 @@ fn fetch_pins_the_combined_tree() {
     let (ok, text) = fetch(&dir, "a", &[]);
     assert!(!ok && text.contains("build pin mismatch"), "{text}");
     assert!(!dir.join("a").exists());
-    assert_eq!(fs::read_dir(&dir).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with(".fetch-")).count(), 0);
+    assert_eq!(
+        fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with(".fetch-"))
+            .count(),
+        0
+    );
 
     let (ok, text) = fetch(&dir, "a", &["--repin"]);
     assert!(ok, "{text}");
     let manifest = fs::read_to_string(dir.join("adapters/mock/adapter.toml")).unwrap();
     let tree = git(&dir.join("a"), &["rev-parse", "HEAD^{tree}"]);
-    assert!(manifest.contains(&format!("tree = \"{tree}\"")), "{manifest}");
-    assert_eq!(git(&dir.join("a"), &["ls-tree", "-r", "--name-only", "HEAD"]), "addon/ours.txt\naddon/sdk/helper.txt\ngame.txt\nplaytrace.toml");
+    assert!(
+        manifest.contains(&format!("tree = \"{tree}\"")),
+        "{manifest}"
+    );
+    assert_eq!(
+        git(&dir.join("a"), &["ls-tree", "-r", "--name-only", "HEAD"]),
+        "addon/ours.txt\naddon/sdk/helper.txt\ngame.txt\nplaytrace.toml"
+    );
     // move checks are copied beside the game but are not part of the build, and runs do not dirty it
     assert!(dir.join("a/move-checks.json").is_file());
     fs::create_dir_all(dir.join("a/runs/x")).unwrap();
@@ -65,7 +109,10 @@ fn fetch_pins_the_combined_tree() {
     // same inputs, same commit: a run recorded on one machine names a build another can make
     let (ok, text) = fetch(&dir, "b", &[]);
     assert!(ok, "{text}");
-    assert_eq!(git(&dir.join("a"), &["rev-parse", "HEAD"]), git(&dir.join("b"), &["rev-parse", "HEAD"]));
+    assert_eq!(
+        git(&dir.join("a"), &["rev-parse", "HEAD"]),
+        git(&dir.join("b"), &["rev-parse", "HEAD"])
+    );
     let (ok, text) = fetch(&dir, "a", &[]);
     assert!(ok && text.contains("already fetched"), "{text}");
 
@@ -79,7 +126,9 @@ fn fetch_pins_the_combined_tree() {
 }
 
 fn check(dir: &Path) -> (bool, String) {
-    run(Command::new(env!("CARGO_BIN_EXE_playtrace")).current_dir(dir).args(["adapter", "check"]))
+    run(Command::new(env!("CARGO_BIN_EXE_playtrace"))
+        .current_dir(dir)
+        .args(["adapter", "check"]))
 }
 
 #[test]

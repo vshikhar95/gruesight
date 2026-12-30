@@ -6,11 +6,11 @@ pub mod counts;
 pub mod export;
 pub mod import;
 pub mod lock;
+pub mod notes;
 #[cfg(test)]
 pub(crate) mod real_run;
 pub mod runs;
 pub mod turns;
-pub mod notes;
 
 use anyhow::{Context, Result, bail, ensure};
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
@@ -35,10 +35,18 @@ pub fn workspace() -> Result<PathBuf> {
 
 pub fn workspace_for(runs_dir: &Path) -> Result<PathBuf> {
     let home = std::env::var_os("HOME").context("HOME is not set")?;
-    workspace_for_with(std::env::var_os("PLAYTRACE_WORKSPACE"), runs_dir, Path::new(&home))
+    workspace_for_with(
+        std::env::var_os("PLAYTRACE_WORKSPACE"),
+        runs_dir,
+        Path::new(&home),
+    )
 }
 
-fn workspace_for_with(var: Option<std::ffi::OsString>, runs_dir: &Path, home: &Path) -> Result<PathBuf> {
+fn workspace_for_with(
+    var: Option<std::ffi::OsString>,
+    runs_dir: &Path,
+    home: &Path,
+) -> Result<PathBuf> {
     let real = match var.filter(|v| !v.is_empty()) {
         Some(v) => realpath(&std::env::current_dir()?.join(v))?,
         None => realpath(&std::env::current_dir()?.join(runs_dir))?,
@@ -49,9 +57,14 @@ fn workspace_for_with(var: Option<std::ffi::OsString>, runs_dir: &Path, home: &P
 }
 
 fn workspace_from(var: Option<std::ffi::OsString>) -> Result<PathBuf> {
-    let v = var.filter(|v| !v.is_empty()).context("PLAYTRACE_WORKSPACE is not set")?;
+    let v = var
+        .filter(|v| !v.is_empty())
+        .context("PLAYTRACE_WORKSPACE is not set")?;
     let real = realpath(&std::env::current_dir()?.join(v))?;
-    check_not_vacuous(&real, Path::new(&std::env::var_os("HOME").context("HOME is not set")?))?;
+    check_not_vacuous(
+        &real,
+        Path::new(&std::env::var_os("HOME").context("HOME is not set")?),
+    )?;
     Ok(real)
 }
 
@@ -68,7 +81,9 @@ fn check_not_vacuous(real: &Path, home: &Path) -> Result<()> {
 pub fn confinement_root(var: &Path) -> Option<PathBuf> {
     let home = std::env::var_os("HOME")?;
     let real = realpath(&std::env::current_dir().ok()?.join(var)).ok()?;
-    check_not_vacuous(&real, Path::new(&home)).is_ok().then_some(real)
+    check_not_vacuous(&real, Path::new(&home))
+        .is_ok()
+        .then_some(real)
 }
 
 /// Realpath of the deepest existing ancestor, plus the components that do not exist yet.
@@ -97,7 +112,13 @@ fn realpath(p: &Path) -> Result<PathBuf> {
 
 fn check_not_synced(real: &Path, home: &Path) -> Result<()> {
     let home = realpath(home)?;
-    for d in ["Desktop", "Documents", "Library/Mobile Documents", "Library/CloudStorage", "Dropbox"] {
+    for d in [
+        "Desktop",
+        "Documents",
+        "Library/Mobile Documents",
+        "Library/CloudStorage",
+        "Dropbox",
+    ] {
         let d = realpath(&home.join(d))?;
         ensure!(
             !real.starts_with(&d),
@@ -118,8 +139,15 @@ fn check_local_filesystem(real: &Path) -> Result<()> {
     }
     let c = std::ffi::CString::new(probe.as_os_str().as_bytes())?;
     let mut st: libc::statfs = unsafe { std::mem::zeroed() };
-    ensure!(unsafe { libc::statfs(c.as_ptr(), &mut st) } == 0, "statfs {}: {}", probe.display(), std::io::Error::last_os_error());
-    let name = unsafe { std::ffi::CStr::from_ptr(st.f_fstypename.as_ptr()) }.to_string_lossy().into_owned();
+    ensure!(
+        unsafe { libc::statfs(c.as_ptr(), &mut st) } == 0,
+        "statfs {}: {}",
+        probe.display(),
+        std::io::Error::last_os_error()
+    );
+    let name = unsafe { std::ffi::CStr::from_ptr(st.f_fstypename.as_ptr()) }
+        .to_string_lossy()
+        .into_owned();
     ensure!(
         !["nfs", "smbfs", "afpfs", "webdav", "macfuse"].contains(&name.as_str()),
         "refusing {}: it is on a network filesystem ({name}); SQLite's WAL needs one local host",
@@ -143,8 +171,15 @@ pub fn open(workspace: &Path) -> Result<Connection> {
 /// Open an existing workspace database read-only (the viewer): never creates, migrates, locks or sets a pragma.
 pub fn open_ro(workspace: &Path) -> Result<Connection> {
     let path = realpath(&std::env::current_dir()?.join(workspace))?.join(DB_FILE);
-    ensure!(path.exists(), "no workspace database in {}", workspace.display());
-    let c = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+    ensure!(
+        path.exists(),
+        "no workspace database in {}",
+        workspace.display()
+    );
+    let c = Connection::open_with_flags(
+        &path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
     c.busy_timeout(Duration::from_millis(BUSY_TIMEOUT_MS))?;
     let (app, ver) = ids(&c)?;
     check_ids(app, ver)?;
@@ -154,7 +189,11 @@ pub fn open_ro(workspace: &Path) -> Result<Connection> {
 /// Open the workspace database for `run-counts` and `export`: it must already exist (reading never creates one).
 pub fn open_existing() -> Result<Connection> {
     let ws = workspace()?;
-    ensure!(ws.join(DB_FILE).exists(), "no workspace database at {}; run `playtrace workspace init` first", ws.join(DB_FILE).display());
+    ensure!(
+        ws.join(DB_FILE).exists(),
+        "no workspace database at {}; run `playtrace workspace init` first",
+        ws.join(DB_FILE).display()
+    );
     open(&ws)
 }
 
@@ -169,13 +208,17 @@ fn open_with(workspace: &Path, home: &Path, sqlite_version: i32) -> Result<Conne
     // SQLite then opens the resolved path, so its -wal and -shm files sit beside the real file.
     let mut path = real.join(DB_FILE);
     if path.symlink_metadata().is_ok() {
-        path = path.canonicalize().with_context(|| format!("{} is a link that does not resolve", path.display()))?;
+        path = path
+            .canonicalize()
+            .with_context(|| format!("{} is a link that does not resolve", path.display()))?;
         check_not_synced(&path, home)?;
     }
     std::fs::create_dir_all(&real).with_context(|| format!("creating {}", real.display()))?;
     let mut c = Connection::open_with_flags(
         &path,
-        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        OpenFlags::SQLITE_OPEN_READ_WRITE
+            | OpenFlags::SQLITE_OPEN_CREATE
+            | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
     .with_context(|| crate::player_text::opening(&path))?;
     c.busy_timeout(Duration::from_millis(BUSY_TIMEOUT_MS))?;
@@ -186,8 +229,13 @@ fn open_with(workspace: &Path, home: &Path, sqlite_version: i32) -> Result<Conne
         let tx = c.transaction()?;
         let (app, ver) = ids(&tx)?;
         if (app, ver) == (0, 0) {
-            let objects: i64 = tx.query_row("SELECT count(*) FROM sqlite_schema", [], |r| r.get(0))?;
-            ensure!(objects == 0, "{} already holds tables that are not a Playtrace workspace", path.display());
+            let objects: i64 =
+                tx.query_row("SELECT count(*) FROM sqlite_schema", [], |r| r.get(0))?;
+            ensure!(
+                objects == 0,
+                "{} already holds tables that are not a Playtrace workspace",
+                path.display()
+            );
         } else {
             check_ids(app, ver)?;
         }
@@ -204,7 +252,11 @@ fn open_with(workspace: &Path, home: &Path, sqlite_version: i32) -> Result<Conne
             Err(e) => return Err(e.into()),
         }
     }
-    ensure!(mode == "wal", "could not switch {} to WAL (got {mode})", path.display());
+    ensure!(
+        mode == "wal",
+        "could not switch {} to WAL (got {mode})",
+        path.display()
+    );
 
     // Durability settings first, so the schema-creating commit is durable too.
     c.pragma_update(None, "synchronous", "FULL")?;
@@ -216,8 +268,13 @@ fn open_with(workspace: &Path, home: &Path, sqlite_version: i32) -> Result<Conne
     write_tx(&mut c, |tx| {
         let (app, ver) = ids(tx)?;
         if (app, ver) == (0, 0) {
-            let objects: i64 = tx.query_row("SELECT count(*) FROM sqlite_schema", [], |r| r.get(0))?;
-            ensure!(objects == 0, "{} already holds tables that are not a Playtrace workspace", path.display());
+            let objects: i64 =
+                tx.query_row("SELECT count(*) FROM sqlite_schema", [], |r| r.get(0))?;
+            ensure!(
+                objects == 0,
+                "{} already holds tables that are not a Playtrace workspace",
+                path.display()
+            );
             tx.execute_batch(SCHEMA_SQL)?;
             tx.pragma_update(None, "application_id", APPLICATION_ID)?;
             tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
@@ -236,8 +293,12 @@ fn open_with(workspace: &Path, home: &Path, sqlite_version: i32) -> Result<Conne
 
 /// The parts of the schema file, version 1 first: each later part is what a migration to that version runs.
 fn schema_parts() -> [&'static str; SCHEMA_VERSION as usize] {
-    let (v1, rest) = SCHEMA_SQL.split_once("\n-- ==== schema version 2 ====\n").expect("schema/workspace.sql has the version 2 line");
-    let (v2, v3) = rest.split_once("\n-- ==== schema version 3 ====\n").expect("schema/workspace.sql has the version 3 line");
+    let (v1, rest) = SCHEMA_SQL
+        .split_once("\n-- ==== schema version 2 ====\n")
+        .expect("schema/workspace.sql has the version 2 line");
+    let (v2, v3) = rest
+        .split_once("\n-- ==== schema version 3 ====\n")
+        .expect("schema/workspace.sql has the version 3 line");
     [v1, v2, v3]
 }
 
@@ -245,7 +306,9 @@ fn schema_parts() -> [&'static str; SCHEMA_VERSION as usize] {
 #[derive(Debug, PartialEq)]
 pub enum Migrated {
     /// The database is this build's version now; the copy of it as it was before.
-    Done { backup: PathBuf },
+    Done {
+        backup: PathBuf,
+    },
     Already,
 }
 
@@ -255,12 +318,18 @@ pub enum Migrated {
 pub fn migrate(workspace: &Path) -> Result<Migrated> {
     let path = realpath(&std::env::current_dir()?.join(workspace))?.join(DB_FILE);
     ensure!(path.exists(), "no workspace database at {}", path.display());
-    let mut c = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+    let mut c = Connection::open_with_flags(
+        &path,
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
     c.busy_timeout(Duration::from_millis(BUSY_TIMEOUT_MS))?;
     let version = |c: &Connection| -> Result<i64> {
         let (app, ver) = ids(c)?;
         ensure!(app == APPLICATION_ID, "not a Playtrace workspace database");
-        ensure!((1..=SCHEMA_VERSION).contains(&ver), "unsupported Playtrace workspace schema version {ver} (this build knows {SCHEMA_VERSION})");
+        ensure!(
+            (1..=SCHEMA_VERSION).contains(&ver),
+            "unsupported Playtrace workspace schema version {ver} (this build knows {SCHEMA_VERSION})"
+        );
         Ok(ver)
     };
     let from = version(&c)?;
@@ -268,17 +337,27 @@ pub fn migrate(workspace: &Path) -> Result<Migrated> {
         return Ok(Migrated::Already);
     }
     let backup = path.with_file_name(format!("playtrace.v{from}.db"));
-    ensure!(!backup.exists(), "{} already exists (an earlier migration's copy): move it away first", backup.display());
+    ensure!(
+        !backup.exists(),
+        "{} already exists (an earlier migration's copy): move it away first",
+        backup.display()
+    );
     c.pragma_update(None, "synchronous", "FULL")?;
     c.pragma_update(None, "fullfsync", true)?;
     c.pragma_update(None, "foreign_keys", false)?; // version 3 rebuilds `runs`; checked below, before the commit
-    c.execute("VACUUM INTO ?1", [backup.to_str().context("the workspace path is not UTF-8")?])?;
+    c.execute(
+        "VACUUM INTO ?1",
+        [backup.to_str().context("the workspace path is not UTF-8")?],
+    )?;
     std::fs::set_permissions(&backup, std::fs::metadata(&path)?.permissions())?;
     write_tx(&mut c, |tx| {
         for part in &schema_parts()[usize::try_from(version(tx)?)?..] {
             tx.execute_batch(part)?;
         }
-        ensure!(!tx.prepare("PRAGMA foreign_key_check")?.exists([])?, "the migrated database would hold a row that points at nothing; nothing was changed");
+        ensure!(
+            !tx.prepare("PRAGMA foreign_key_check")?.exists([])?,
+            "the migrated database would hold a row that points at nothing; nothing was changed"
+        );
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         Ok(())
     })?;
@@ -286,18 +365,30 @@ pub fn migrate(workspace: &Path) -> Result<Migrated> {
 }
 
 fn is_busy(e: &rusqlite::Error) -> bool {
-    matches!(e.sqlite_error_code(), Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked))
+    matches!(
+        e.sqlite_error_code(),
+        Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
+    )
 }
 
 fn ids(c: &Connection) -> Result<(i64, i64)> {
-    Ok((c.pragma_query_value(None, "application_id", |r| r.get(0))?, c.pragma_query_value(None, "user_version", |r| r.get(0))?))
+    Ok((
+        c.pragma_query_value(None, "application_id", |r| r.get(0))?,
+        c.pragma_query_value(None, "user_version", |r| r.get(0))?,
+    ))
 }
 
 /// Adapted from Codex's `workspace::open` (codex/local-workflow).
 fn check_ids(app: i64, ver: i64) -> Result<()> {
     ensure!(app == APPLICATION_ID, "not a Playtrace workspace database");
-    ensure!(!(1..SCHEMA_VERSION).contains(&ver), "this workspace database is schema version {ver} and this build needs {SCHEMA_VERSION}: run `playtrace workspace migrate` (when no experiment is running)");
-    ensure!(ver == SCHEMA_VERSION, "unsupported Playtrace workspace schema version {ver} (this build knows {SCHEMA_VERSION})");
+    ensure!(
+        !(1..SCHEMA_VERSION).contains(&ver),
+        "this workspace database is schema version {ver} and this build needs {SCHEMA_VERSION}: run `playtrace workspace migrate` (when no experiment is running)"
+    );
+    ensure!(
+        ver == SCHEMA_VERSION,
+        "unsupported Playtrace workspace schema version {ver} (this build knows {SCHEMA_VERSION})"
+    );
     Ok(())
 }
 
@@ -321,29 +412,71 @@ pub(crate) mod testkit {
 
     pub fn open_tmp() -> (tempfile::TempDir, Connection) {
         let d = tempfile::tempdir().unwrap();
-        let c = open_with(d.path(), Path::new("/nonexistent-home"), rusqlite::version_number()).unwrap();
+        let c = open_with(
+            d.path(),
+            Path::new("/nonexistent-home"),
+            rusqlite::version_number(),
+        )
+        .unwrap();
         (d, c)
     }
 
     pub fn new_run(c: &mut Connection, r: NewRun) -> String {
-        create_run(c, &NewRun { header_json: HEADER.into(), ..r }).unwrap()
+        create_run(
+            c,
+            &NewRun {
+                header_json: HEADER.into(),
+                ..r
+            },
+        )
+        .unwrap()
     }
 
     pub fn ev(tick: u64, standard_kind: Option<&str>) -> EventRow {
-        EventRow { tick, kind: standard_kind.unwrap_or("note").into(), standard_kind: standard_kind.map(str::to_owned), span: None, data: "{}".into(), sources: None }
+        EventRow {
+            tick,
+            kind: standard_kind.unwrap_or("note").into(),
+            standard_kind: standard_kind.map(str::to_owned),
+            span: None,
+            data: "{}".into(),
+            sources: None,
+        }
     }
 
     /// One step of one input of `ticks` ticks from `from`, with `events`; returns the new tick.
-    pub fn step(c: &mut Connection, run: &str, prior: u64, from: u64, ticks: u64, events: Vec<EventRow>) -> u64 {
+    pub fn step(
+        c: &mut Connection,
+        run: &str,
+        prior: u64,
+        from: u64,
+        ticks: u64,
+        events: Vec<EventRow>,
+    ) -> u64 {
         let o = StepOutcome {
-            inputs: if ticks > 0 { vec![InputRow { start_tick: from, ticks, buttons: r#"["right"]"#.into() }] } else { vec![] },
+            inputs: if ticks > 0 {
+                vec![InputRow {
+                    start_tick: from,
+                    ticks,
+                    buttons: r#"["right"]"#.into(),
+                }]
+            } else {
+                vec![]
+            },
             events,
             hashes: vec![],
             tick_after: from + ticks,
             text: format!("at tick {}", from + ticks),
             dropped_inputs: 0,
         };
-        commit_step(c, run, prior, "tap right", StepWall::new("2026-11-30T10:00:00.000Z", "2026-11-30T10:00:00.250Z"), o).unwrap();
+        commit_step(
+            c,
+            run,
+            prior,
+            "tap right",
+            StepWall::new("2026-11-30T10:00:00.000Z", "2026-11-30T10:00:00.250Z"),
+            o,
+        )
+        .unwrap();
         from + ticks
     }
 }
@@ -352,10 +485,20 @@ pub(crate) mod testkit {
 mod tests {
     use super::*;
 
-    const HOME_SYNCED: [&str; 5] = ["Desktop", "Documents", "Library/Mobile Documents", "Library/CloudStorage", "Dropbox"];
+    const HOME_SYNCED: [&str; 5] = [
+        "Desktop",
+        "Documents",
+        "Library/Mobile Documents",
+        "Library/CloudStorage",
+        "Dropbox",
+    ];
 
     fn open_in(dir: &Path) -> Result<Connection> {
-        open_with(dir, Path::new("/nonexistent-home"), rusqlite::version_number())
+        open_with(
+            dir,
+            Path::new("/nonexistent-home"),
+            rusqlite::version_number(),
+        )
     }
 
     fn pragma(c: &Connection, name: &str) -> i64 {
@@ -366,7 +509,11 @@ mod tests {
     fn openers_set_pragmas() {
         let d = tempfile::tempdir().unwrap();
         let c = open_in(d.path()).unwrap();
-        assert_eq!(c.query_row("PRAGMA journal_mode", [], |r| r.get::<_, String>(0)).unwrap(), "wal");
+        assert_eq!(
+            c.query_row("PRAGMA journal_mode", [], |r| r.get::<_, String>(0))
+                .unwrap(),
+            "wal"
+        );
         assert_eq!(pragma(&c, "synchronous"), 2);
         assert_eq!(pragma(&c, "fullfsync"), 1);
         assert_eq!(pragma(&c, "checkpoint_fullfsync"), 1);
@@ -382,11 +529,18 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         for d in HOME_SYNCED {
             let ws = home.path().join(d).join("ws");
-            let err = open_with(&ws, home.path(), rusqlite::version_number()).unwrap_err().to_string();
+            let err = open_with(&ws, home.path(), rusqlite::version_number())
+                .unwrap_err()
+                .to_string();
             assert!(err.contains("sync tool"), "{d}: {err}");
             assert!(!ws.exists(), "{d}: created a folder before refusing");
         }
-        open_with(&home.path().join("elsewhere/ws"), home.path(), rusqlite::version_number()).unwrap();
+        open_with(
+            &home.path().join("elsewhere/ws"),
+            home.path(),
+            rusqlite::version_number(),
+        )
+        .unwrap();
     }
 
     #[test]
@@ -397,10 +551,21 @@ mod tests {
         std::fs::create_dir_all(&ws).unwrap();
         std::fs::create_dir_all(&synced).unwrap();
         // A real database inside the synced folder, reached through the link.
-        open_with(&home.path().join("elsewhere"), home.path(), rusqlite::version_number()).unwrap();
-        std::fs::rename(home.path().join("elsewhere").join(DB_FILE), synced.join(DB_FILE)).unwrap();
+        open_with(
+            &home.path().join("elsewhere"),
+            home.path(),
+            rusqlite::version_number(),
+        )
+        .unwrap();
+        std::fs::rename(
+            home.path().join("elsewhere").join(DB_FILE),
+            synced.join(DB_FILE),
+        )
+        .unwrap();
         std::os::unix::fs::symlink(synced.join(DB_FILE), ws.join(DB_FILE)).unwrap();
-        let err = open_with(&ws, home.path(), rusqlite::version_number()).unwrap_err().to_string();
+        let err = open_with(&ws, home.path(), rusqlite::version_number())
+            .unwrap_err()
+            .to_string();
         assert!(err.contains("sync tool"), "{err}");
         // A dangling link is refused too, and nothing is created through it.
         std::fs::remove_file(ws.join(DB_FILE)).unwrap();
@@ -419,7 +584,9 @@ mod tests {
     #[test]
     fn refuses_old_sqlite() {
         let d = tempfile::tempdir().unwrap();
-        let err = open_with(d.path(), Path::new("/nonexistent-home"), 3_051_002).unwrap_err().to_string();
+        let err = open_with(d.path(), Path::new("/nonexistent-home"), 3_051_002)
+            .unwrap_err()
+            .to_string();
         assert!(err.contains("older than 3.51.3"), "{err}");
         assert!(!d.path().join(DB_FILE).exists());
     }
@@ -427,14 +594,22 @@ mod tests {
     #[test]
     fn refuses_unknown_schema_version() {
         let d = tempfile::tempdir().unwrap();
-        open_in(d.path()).unwrap().pragma_update(None, "user_version", 999).unwrap();
+        open_in(d.path())
+            .unwrap()
+            .pragma_update(None, "user_version", 999)
+            .unwrap();
         let err = open_in(d.path()).unwrap_err().to_string();
         assert!(err.contains("999"), "{err}");
     }
 
     /// Every object of a database, as SQLite stores it.
     fn objects(c: &Connection) -> Vec<(String, String, Option<String>)> {
-        c.prepare("SELECT type, name, sql FROM sqlite_schema ORDER BY type, name").unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap().collect::<rusqlite::Result<_>>().unwrap()
+        c.prepare("SELECT type, name, sql FROM sqlite_schema ORDER BY type, name")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
     }
 
     #[test]
@@ -457,42 +632,106 @@ mod tests {
         for part in &schema_parts()[..usize::try_from(from).unwrap()] {
             old.execute_batch(part).unwrap();
         }
-        old.pragma_update(None, "application_id", APPLICATION_ID).unwrap();
+        old.pragma_update(None, "application_id", APPLICATION_ID)
+            .unwrap();
         old.pragma_update(None, "user_version", from).unwrap();
-        old.execute("ATTACH ?1 AS now", [now.path().unwrap()]).unwrap();
-        for t in ["games", "game_builds", "runs", "steps", "inputs", "events", "hashes", "observations"] {
-            let cols: Vec<String> = old.prepare(&format!("SELECT name FROM pragma_table_info('{t}', 'main')")).unwrap().query_map([], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap();
+        old.execute("ATTACH ?1 AS now", [now.path().unwrap()])
+            .unwrap();
+        for t in [
+            "games",
+            "game_builds",
+            "runs",
+            "steps",
+            "inputs",
+            "events",
+            "hashes",
+            "observations",
+        ] {
+            let cols: Vec<String> = old
+                .prepare(&format!(
+                    "SELECT name FROM pragma_table_info('{t}', 'main')"
+                ))
+                .unwrap()
+                .query_map([], |r| r.get(0))
+                .unwrap()
+                .collect::<rusqlite::Result<_>>()
+                .unwrap();
             // the rows of a closed run go in while it is open
             let pick = cols.join(", ");
-            let from_cols = if t == "runs" { pick.replace(", closed, end_reason", ", 0, NULL") } else { pick.clone() };
-            old.execute_batch(&format!("INSERT INTO main.{t} ({pick}) SELECT {from_cols} FROM now.{t}")).unwrap();
+            let from_cols = if t == "runs" {
+                pick.replace(", closed, end_reason", ", 0, NULL")
+            } else {
+                pick.clone()
+            };
+            old.execute_batch(&format!(
+                "INSERT INTO main.{t} ({pick}) SELECT {from_cols} FROM now.{t}"
+            ))
+            .unwrap();
         }
-        old.execute_batch("UPDATE main.runs SET closed = 1, end_reason = 'quit'; DETACH now").unwrap();
+        old.execute_batch("UPDATE main.runs SET closed = 1, end_reason = 'quit'; DETACH now")
+            .unwrap();
         drop(old);
 
         let e = open_in(d.path()).unwrap_err().to_string();
         assert!(e.contains("workspace migrate"), "{e}");
-        let Migrated::Done { backup } = migrate(d.path()).unwrap() else { panic!("not migrated") };
+        let Migrated::Done { backup } = migrate(d.path()).unwrap() else {
+            panic!("not migrated")
+        };
         assert_eq!(migrate(d.path()).unwrap(), Migrated::Already);
         let c = open_in(d.path()).unwrap();
         let fresh = tempfile::tempdir().unwrap();
         assert_eq!(objects(&c), objects(&open_in(fresh.path()).unwrap()));
-        assert_eq!(export::read_export(&c, &run).unwrap().run_sha256, sha, "a run's export is what it was");
+        assert_eq!(
+            export::read_export(&c, &run).unwrap().run_sha256,
+            sha,
+            "a run's export is what it was"
+        );
         // the copy is the database as it was
         let old = Connection::open(&backup).unwrap();
-        assert_eq!(backup.file_name().unwrap().to_str().unwrap(), format!("playtrace.v{from}.db"));
-        assert_eq!((ids(&old).unwrap(), old.query_row("SELECT count(*) FROM steps", [], |r| r.get::<_, i64>(0)).unwrap()), ((APPLICATION_ID, from), 1));
+        assert_eq!(
+            backup.file_name().unwrap().to_str().unwrap(),
+            format!("playtrace.v{from}.db")
+        );
+        assert_eq!(
+            (
+                ids(&old).unwrap(),
+                old.query_row("SELECT count(*) FROM steps", [], |r| r.get::<_, i64>(0))
+                    .unwrap()
+            ),
+            ((APPLICATION_ID, from), 1)
+        );
         // the rules of a closed run hold after the rebuild
-        assert!(c.execute("UPDATE runs SET label = 'x'", []).unwrap_err().to_string().contains("closed_run_is_frozen"));
-        assert!(c.execute("DELETE FROM steps", []).unwrap_err().to_string().contains("closed_run_is_immutable"));
+        assert!(
+            c.execute("UPDATE runs SET label = 'x'", [])
+                .unwrap_err()
+                .to_string()
+                .contains("closed_run_is_frozen")
+        );
+        assert!(
+            c.execute("DELETE FROM steps", [])
+                .unwrap_err()
+                .to_string()
+                .contains("closed_run_is_immutable")
+        );
     }
 
     #[test]
     fn refuses_a_foreign_database() {
         let d = tempfile::tempdir().unwrap();
-        Connection::open(d.path().join(DB_FILE)).unwrap().execute_batch("CREATE TABLE t(x)").unwrap();
-        assert!(open_in(d.path()).unwrap_err().to_string().contains("not a Playtrace"));
-        let mode: String = Connection::open(d.path().join(DB_FILE)).unwrap().query_row("PRAGMA journal_mode", [], |r| r.get(0)).unwrap();
+        Connection::open(d.path().join(DB_FILE))
+            .unwrap()
+            .execute_batch("CREATE TABLE t(x)")
+            .unwrap();
+        assert!(
+            open_in(d.path())
+                .unwrap_err()
+                .to_string()
+                .contains("not a Playtrace")
+        );
+        let mode: String = Connection::open(d.path().join(DB_FILE))
+            .unwrap()
+            .query_row("PRAGMA journal_mode", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(mode, "delete", "a refused file must not be switched to WAL");
     }
 
@@ -520,15 +759,37 @@ mod tests {
         // The variable wins; an empty one counts as unset; with none, the game's runs folder is the workspace.
         assert_eq!(workspace_for_with(var(&ws), &runs, &home).unwrap(), ws);
         assert_eq!(workspace_for_with(None, &runs, &home).unwrap(), runs);
-        assert_eq!(workspace_for_with(Some("".into()), &runs, &home).unwrap(), runs);
+        assert_eq!(
+            workspace_for_with(Some("".into()), &runs, &home).unwrap(),
+            runs
+        );
         // Both are resolved to their realpath; a runs folder that does not exist yet still resolves.
-        assert_eq!(workspace_for_with(None, &real.join("link"), &home).unwrap(), runs);
-        assert_eq!(workspace_for_with(None, &real.join("link/../later/runs"), &home).unwrap(), real.join("game/later/runs"));
-        assert_eq!(workspace_for_with(var(&real.join("link/../../ws")), &runs, &home).unwrap(), ws);
+        assert_eq!(
+            workspace_for_with(None, &real.join("link"), &home).unwrap(),
+            runs
+        );
+        assert_eq!(
+            workspace_for_with(None, &real.join("link/../later/runs"), &home).unwrap(),
+            real.join("game/later/runs")
+        );
+        assert_eq!(
+            workspace_for_with(var(&real.join("link/../../ws")), &runs, &home).unwrap(),
+            ws
+        );
         // The refusals apply to whichever is chosen, and only to that one.
         let synced = home.join("Documents/x");
-        assert!(workspace_for_with(var(&synced), &runs, &home).unwrap_err().to_string().contains("sync tool"));
-        assert!(workspace_for_with(None, &synced, &home).unwrap_err().to_string().contains("sync tool"));
+        assert!(
+            workspace_for_with(var(&synced), &runs, &home)
+                .unwrap_err()
+                .to_string()
+                .contains("sync tool")
+        );
+        assert!(
+            workspace_for_with(None, &synced, &home)
+                .unwrap_err()
+                .to_string()
+                .contains("sync tool")
+        );
         assert_eq!(workspace_for_with(var(&ws), &synced, &home).unwrap(), ws);
         assert_eq!(workspace_for_with(None, &runs, &home).unwrap(), runs);
         // `workspace()` itself still wants the variable.
@@ -539,16 +800,33 @@ mod tests {
     fn a_workspace_that_makes_confinement_vacuous_is_refused() {
         let d = tempfile::tempdir().unwrap();
         let real = d.path().canonicalize().unwrap();
-        let (home, runs, ws) = (real.join("home"), real.join("game/runs"), real.join("home/ws"));
+        let (home, runs, ws) = (
+            real.join("home"),
+            real.join("game/runs"),
+            real.join("home/ws"),
+        );
         std::fs::create_dir_all(&ws).unwrap();
         std::fs::create_dir_all(&runs).unwrap();
         let var = |p: &Path| Some(p.as_os_str().to_owned());
         for bad in [Path::new("/"), real.as_path(), home.as_path()] {
-            let e = workspace_for_with(var(bad), &runs, &home).unwrap_err().to_string();
-            assert!(e.contains("home folder or a folder that contains it"), "{bad:?}: {e}");
+            let e = workspace_for_with(var(bad), &runs, &home)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                e.contains("home folder or a folder that contains it"),
+                "{bad:?}: {e}"
+            );
         }
-        assert_eq!(workspace_for_with(var(&ws), &runs, &home).unwrap(), ws, "a folder under the home folder is fine");
-        assert_eq!(workspace_for_with(None, &runs, &home).unwrap(), runs, "the runs folder as the fallback workspace is not under the home folder here");
+        assert_eq!(
+            workspace_for_with(var(&ws), &runs, &home).unwrap(),
+            ws,
+            "a folder under the home folder is fine"
+        );
+        assert_eq!(
+            workspace_for_with(None, &runs, &home).unwrap(),
+            runs,
+            "the runs folder as the fallback workspace is not under the home folder here"
+        );
         assert!(workspace_from(Some("/".into())).is_err());
     }
 
@@ -570,13 +848,26 @@ mod tests {
             h.join().unwrap().unwrap();
         }
         let c = open_in(d.path()).unwrap();
-        let tables: i64 = c.query_row("SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='runs'", [], |r| r.get(0)).unwrap();
+        let tables: i64 = c
+            .query_row(
+                "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='runs'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
         assert_eq!(tables, 1);
-        assert_eq!(c.query_row("PRAGMA journal_mode", [], |r| r.get::<_, String>(0)).unwrap(), "wal");
+        assert_eq!(
+            c.query_row("PRAGMA journal_mode", [], |r| r.get::<_, String>(0))
+                .unwrap(),
+            "wal"
+        );
     }
 
     fn err_of(c: &mut Connection, sql: &str) -> String {
-        write_tx(c, |tx| Ok(tx.execute_batch(sql))).unwrap().unwrap_err().to_string()
+        write_tx(c, |tx| Ok(tx.execute_batch(sql)))
+            .unwrap()
+            .unwrap_err()
+            .to_string()
     }
 
     #[test]
@@ -595,7 +886,8 @@ mod tests {
              UPDATE runs SET head_seq=1, tick=1;",
         )
         .unwrap();
-        c.execute_batch("UPDATE runs SET closed=1, end_reason='quit'").unwrap();
+        c.execute_batch("UPDATE runs SET closed=1, end_reason='quit'")
+            .unwrap();
         let r = "'00000000000000000000000000000001'";
         for (what, sql) in [
             ("insert step", format!("INSERT INTO steps VALUES ({r},2,'x',1,1,NULL,NULL,0,NULL)")),
@@ -638,17 +930,52 @@ mod tests {
              INSERT INTO experiment_runs (experiment,row_json) VALUES ('g/e',{row});"
         ))
         .unwrap();
-        c.execute_batch("INSERT INTO experiments VALUES ('g/f','m','p',NULL,'c',1)").unwrap();
+        c.execute_batch("INSERT INTO experiments VALUES ('g/f','m','p',NULL,'c',1)")
+            .unwrap();
         // The first event must be a seal.
-        assert!(err_of(&mut c, "INSERT INTO seal_events VALUES ('g/f',1,'unseal',NULL,'r','t',NULL)").contains("seal_events_alternate"));
+        assert!(
+            err_of(
+                &mut c,
+                "INSERT INTO seal_events VALUES ('g/f',1,'unseal',NULL,'r','t',NULL)"
+            )
+            .contains("seal_events_alternate")
+        );
         // Sealed or not, an experiments row is never edited, and a seal must cover every row.
-        assert!(err_of(&mut c, "UPDATE experiments SET git_commit='d'").contains("experiment_records_are_append_only"));
-        assert!(err_of(&mut c, "UPDATE experiment_runs SET row_json=row_json").contains("experiment_records_are_append_only"));
-        assert!(err_of(&mut c, "DELETE FROM experiment_runs").contains("experiment_records_are_append_only"));
-        assert!(err_of(&mut c, "INSERT INTO seal_events VALUES ('g/e',1,'seal','sha',NULL,'t',0)").contains("seal_covers_all_rows"));
-        assert!(err_of(&mut c, "INSERT INTO seal_events VALUES ('g/e',1,'seal','sha',NULL,'t',NULL)").contains("seal_covers_all_rows"));
-        assert!(err_of(&mut c, "INSERT INTO seal_events VALUES ('g/e',1,'seal','sha',NULL,'t',2)").contains("seal_covers_all_rows"));
-        c.execute_batch("INSERT INTO seal_events VALUES ('g/e',1,'seal','sha',NULL,'t',1)").unwrap();
+        assert!(
+            err_of(&mut c, "UPDATE experiments SET git_commit='d'")
+                .contains("experiment_records_are_append_only")
+        );
+        assert!(
+            err_of(&mut c, "UPDATE experiment_runs SET row_json=row_json")
+                .contains("experiment_records_are_append_only")
+        );
+        assert!(
+            err_of(&mut c, "DELETE FROM experiment_runs")
+                .contains("experiment_records_are_append_only")
+        );
+        assert!(
+            err_of(
+                &mut c,
+                "INSERT INTO seal_events VALUES ('g/e',1,'seal','sha',NULL,'t',0)"
+            )
+            .contains("seal_covers_all_rows")
+        );
+        assert!(
+            err_of(
+                &mut c,
+                "INSERT INTO seal_events VALUES ('g/e',1,'seal','sha',NULL,'t',NULL)"
+            )
+            .contains("seal_covers_all_rows")
+        );
+        assert!(
+            err_of(
+                &mut c,
+                "INSERT INTO seal_events VALUES ('g/e',1,'seal','sha',NULL,'t',2)"
+            )
+            .contains("seal_covers_all_rows")
+        );
+        c.execute_batch("INSERT INTO seal_events VALUES ('g/e',1,'seal','sha',NULL,'t',1)")
+            .unwrap();
         for (what, sql) in [
             ("insert row", "INSERT INTO experiment_runs (experiment,row_json) VALUES ('g/e','{\"idx\":2,\"arm\":\"a\",\"role\":\"r\",\"status\":\"ok\"}')".into()),
             ("replace row", format!("INSERT OR REPLACE INTO experiment_runs (experiment,row_json) VALUES ('g/e',{row})")),
@@ -660,12 +987,36 @@ mod tests {
             assert!(e.contains("sealed_experiment_is_immutable") || e.contains("experiment_records_are_append_only"), "{what}: {e}");
         }
         for (what, sql, rule) in [
-            ("update seal", "UPDATE seal_events SET reason='x'", "seal_events_are_append_only"),
-            ("delete seal", "DELETE FROM seal_events", "seal_events_are_append_only"),
-            ("replace seal", "INSERT OR REPLACE INTO seal_events VALUES ('g/e',1,'seal','sha',NULL,'t',1)", "seal_"),
-            ("gap", "INSERT INTO seal_events VALUES ('g/e',3,'unseal',NULL,'r','t',NULL)", "seal_event_n_is_next"),
-            ("repeat", "INSERT INTO seal_events VALUES ('g/e',1,'unseal',NULL,'r','t',NULL)", "seal_"),
-            ("double seal", "INSERT INTO seal_events VALUES ('g/e',2,'seal','sha',NULL,'t',1)", "seal_events_alternate"),
+            (
+                "update seal",
+                "UPDATE seal_events SET reason='x'",
+                "seal_events_are_append_only",
+            ),
+            (
+                "delete seal",
+                "DELETE FROM seal_events",
+                "seal_events_are_append_only",
+            ),
+            (
+                "replace seal",
+                "INSERT OR REPLACE INTO seal_events VALUES ('g/e',1,'seal','sha',NULL,'t',1)",
+                "seal_",
+            ),
+            (
+                "gap",
+                "INSERT INTO seal_events VALUES ('g/e',3,'unseal',NULL,'r','t',NULL)",
+                "seal_event_n_is_next",
+            ),
+            (
+                "repeat",
+                "INSERT INTO seal_events VALUES ('g/e',1,'unseal',NULL,'r','t',NULL)",
+                "seal_",
+            ),
+            (
+                "double seal",
+                "INSERT INTO seal_events VALUES ('g/e',2,'seal','sha',NULL,'t',1)",
+                "seal_events_alternate",
+            ),
         ] {
             let e = err_of(&mut c, sql);
             assert!(e.contains(rule), "{what}: {e}");
@@ -673,18 +1024,32 @@ mod tests {
         // With recursive_triggers off the same cross-experiment replace slips through: the pragma does work.
         c.execute_batch("PRAGMA recursive_triggers=OFF; INSERT OR REPLACE INTO experiment_runs (row_no,experiment,row_json) VALUES (1,'g/f','{\"idx\":1,\"arm\":\"a\",\"role\":\"r\",\"status\":\"ok\"}'); PRAGMA recursive_triggers=ON").unwrap();
         // Unseal, then rows can be added again (never edited); n counts per experiment.
-        c.execute_batch("INSERT INTO seal_events VALUES ('g/e',2,'unseal',NULL,'reason','t',NULL)").unwrap();
+        c.execute_batch("INSERT INTO seal_events VALUES ('g/e',2,'unseal',NULL,'reason','t',NULL)")
+            .unwrap();
         c.execute_batch("INSERT INTO experiment_runs (experiment,row_json) VALUES ('g/e','{\"idx\":2,\"arm\":\"a\",\"role\":\"r\",\"status\":\"ok\"}')").unwrap();
-        assert!(err_of(&mut c, "UPDATE experiment_runs SET row_json=row_json").contains("experiment_records_are_append_only"));
-        c.execute_batch("INSERT INTO seal_events VALUES ('g/f',1,'seal','sha',NULL,'t',1)").unwrap();
+        assert!(
+            err_of(&mut c, "UPDATE experiment_runs SET row_json=row_json")
+                .contains("experiment_records_are_append_only")
+        );
+        c.execute_batch("INSERT INTO seal_events VALUES ('g/f',1,'seal','sha',NULL,'t',1)")
+            .unwrap();
     }
 
     #[test]
     fn ledger_row_types_are_checked() {
         let d = tempfile::tempdir().unwrap();
         let mut c = open_in(d.path()).unwrap();
-        c.execute_batch("INSERT INTO experiments VALUES ('g/e','m','p',NULL,'c',1)").unwrap();
-        let ins = |c: &mut Connection, j: &str| write_tx(c, |tx| Ok(tx.execute("INSERT INTO experiment_runs (experiment,row_json) VALUES ('g/e',?1)", [j]))).unwrap();
+        c.execute_batch("INSERT INTO experiments VALUES ('g/e','m','p',NULL,'c',1)")
+            .unwrap();
+        let ins = |c: &mut Connection, j: &str| {
+            write_tx(c, |tx| {
+                Ok(tx.execute(
+                    "INSERT INTO experiment_runs (experiment,row_json) VALUES ('g/e',?1)",
+                    [j],
+                ))
+            })
+            .unwrap()
+        };
         let base = r#""idx":1,"arm":"a","role":"w","status":"ok""#;
         ins(&mut c, &format!("{{{base}}}")).unwrap();
         let ok = r#"{"idx":2,"arm":"a","role":"w","status":"ok","replaces":null,"note_cost":null,"cost":3}"#;

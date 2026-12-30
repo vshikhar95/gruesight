@@ -415,26 +415,39 @@ fn one_legacy_run_is_one_stored_run() {
     // (c) another name, anywhere: refused, and the message says which name restores the directory.
     let e = run(args(&elsewhere.path().join("another")));
     assert!(
-        e.contains("already stored as run") && e.contains("under the directory name kept") && e.contains("--out <a parent>/kept"),
+        e.contains("already stored as run")
+            && e.contains("under the directory name kept")
+            && e.contains("--out <a parent>/kept"),
         "{e}"
     );
     // The default form (a sibling of the legacy directory, another name) is refused the same way.
     let e = err(
         ws.path(),
-        &["import", old.to_str().unwrap(), "--game", g.to_str().unwrap()],
+        &[
+            "import",
+            old.to_str().unwrap(),
+            "--game",
+            g.to_str().unwrap(),
+        ],
     );
     assert!(e.contains("already stored as run"), "{e}");
     assert_eq!(rows(ws.path()), 1, "never a second row");
     // (b) the stored name in another parent restores a lost directory there.
     let moved = tempfile::tempdir().unwrap();
     let again = moved.path().join("kept");
-    let o = pt(ws.path(), &args(&again).iter().map(String::as_str).collect::<Vec<_>>());
+    let o = pt(
+        ws.path(),
+        &args(&again).iter().map(String::as_str).collect::<Vec<_>>(),
+    );
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     assert_eq!(run_id(&again), run_id(&first));
     assert_eq!(rows(ws.path()), 1);
     // `run.id` is what marks a directory complete: without it the same target is repaired, never refused.
     fs::remove_file(again.join("run.id")).unwrap();
-    let o = pt(ws.path(), &args(&again).iter().map(String::as_str).collect::<Vec<_>>());
+    let o = pt(
+        ws.path(),
+        &args(&again).iter().map(String::as_str).collect::<Vec<_>>(),
+    );
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     assert_eq!(run_id(&again), run_id(&first));
 }
@@ -449,17 +462,33 @@ fn a_default_import_that_fails_after_the_commit_is_completed_by_the_same_command
     fs::set_permissions(&runs, fs::Permissions::from_mode(0o555)).unwrap();
     let e = err(
         ws.path(),
-        &["import", old.to_str().unwrap(), "--game", g.to_str().unwrap()],
+        &[
+            "import",
+            old.to_str().unwrap(),
+            "--game",
+            g.to_str().unwrap(),
+        ],
     );
     fs::set_permissions(&runs, fs::Permissions::from_mode(0o755)).unwrap();
-    assert!(e.contains("was stored but its directory could not be written"), "{e}");
+    assert!(
+        e.contains("was stored but its directory could not be written"),
+        "{e}"
+    );
     assert_eq!(rows(ws.path()), 1);
     let new = imported(ws.path(), &g, &old, &[]);
     assert_eq!(rows(ws.path()), 1, "repaired, not imported twice");
     assert!(new.join("run.id").exists());
     assert!(
-        ok(ws.path(), &["replay", new.to_str().unwrap(), "--game", g.to_str().unwrap()])
-            .starts_with("ok: replayed")
+        ok(
+            ws.path(),
+            &[
+                "replay",
+                new.to_str().unwrap(),
+                "--game",
+                g.to_str().unwrap()
+            ]
+        )
+        .starts_with("ok: replayed")
     );
 }
 
@@ -562,7 +591,12 @@ fn an_import_that_fails_after_the_commit_is_completed_by_running_it_again() {
     // The default form is another directory name: refused, never a second directory for the stored run.
     let e = err(
         ws.path(),
-        &["import", old.to_str().unwrap(), "--game", g.to_str().unwrap()],
+        &[
+            "import",
+            old.to_str().unwrap(),
+            "--game",
+            g.to_str().unwrap(),
+        ],
     );
     assert!(e.contains("already stored as run"), "{e}");
     assert_eq!(rows(ws.path()), 1);

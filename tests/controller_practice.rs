@@ -72,11 +72,7 @@ fn score_counts_verified_child_play_and_inclusive_deadline_only() {
     let child = child_dir.to_str().unwrap();
     ok(&["fork", parent, "--at", "16", "--out", child]);
     assert_eq!(score(child, "collected", "16")["status"], "in_progress");
-    ok(&[
-        "act",
-        child,
-        "hold left 9; hold left jump 5; hold left 2",
-    ]);
+    ok(&["act", child, "hold left 9; hold left jump 5; hold left 2"]);
     ok(&["act", child, "quit"]);
     assert_eq!(score(child, "lit", "15")["status"], "budget_exhausted");
     let win = score(child, "success[challenge=light the beacon]", "16");
@@ -184,7 +180,13 @@ fn planner_can_choose_its_next_review_and_account_for_controller_instructions() 
     // A step budget closes the run mid-autoplay: score still counts every stored goal row.
     fs::write(tmp.path().join("budget.toml"), "[store]\nstep_budget = 3\n").unwrap();
     let budget = tmp.path().join("budget.toml");
-    let new = ok(&["new", game, "--strict", "--config", budget.to_str().unwrap()]);
+    let new = ok(&[
+        "new",
+        game,
+        "--strict",
+        "--config",
+        budget.to_str().unwrap(),
+    ]);
     let capped = new.lines().next().unwrap().strip_prefix("run ").unwrap();
     autoplay(capped);
     let rows = trace_lines(capped);

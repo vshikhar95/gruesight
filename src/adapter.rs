@@ -3,8 +3,8 @@ use anyhow::{Context, Result, anyhow, bail};
 use serde::de::DeserializeOwned;
 use std::collections::HashSet;
 use std::io::{BufRead, BufReader, Write};
-use std::path::{Path, PathBuf};
 use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicUsize, Ordering};
@@ -73,8 +73,18 @@ impl Adapter {
 
     pub fn spawn_raw(argv: &[String], cwd: &Path) -> Result<Adapter> {
         let (prog, args) = argv.split_first().context("adapter command is empty")?;
-        let stderr = match std::env::var_os("PLAYTRACE_ADAPTER_STDERR").filter(|p| !p.is_empty()).map(PathBuf::from).or_else(crate::lexicon::adapter_stderr_default) {
-            Some(p) => Stdio::from(std::fs::OpenOptions::new().create(true).append(true).open(&p).with_context(|| crate::player_text::opening(&p))?),
+        let stderr = match std::env::var_os("PLAYTRACE_ADAPTER_STDERR")
+            .filter(|p| !p.is_empty())
+            .map(PathBuf::from)
+            .or_else(crate::lexicon::adapter_stderr_default)
+        {
+            Some(p) => Stdio::from(
+                std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(&p)
+                    .with_context(|| crate::player_text::opening(&p))?,
+            ),
             None => Stdio::inherit(), // never piped: an undrained stderr pipe deadlocks
         };
         let mut cmd = Command::new(prog);
@@ -82,7 +92,9 @@ impl Adapter {
         if own {
             if LIVE_OWN.fetch_add(1, Ordering::SeqCst) > 0 {
                 LIVE_OWN.fetch_sub(1, Ordering::SeqCst);
-                bail!("a second adapter was spawned in the daemon while one is alive: only one adapter is under the step deadline");
+                bail!(
+                    "a second adapter was spawned in the daemon while one is alive: only one adapter is under the step deadline"
+                );
             }
             cmd.process_group(0);
         }
@@ -108,7 +120,15 @@ impl Adapter {
         }
         let stdin = child.stdin.take().expect("piped stdin");
         let stdout = BufReader::new(child.stdout.take().expect("piped stdout"));
-        Ok(Adapter { child, stdin, stdout, next_id: 1, hello: None, watch: None, own })
+        Ok(Adapter {
+            child,
+            stdin,
+            stdout,
+            next_id: 1,
+            hello: None,
+            watch: None,
+            own,
+        })
     }
 
     pub fn raw(&mut self, op: Op) -> Result<serde_json::Value> {
@@ -120,7 +140,10 @@ impl Adapter {
         let id = self.next_id;
         self.next_id += 1;
         let line = serde_json::to_string(&Request { id, op })?;
-        if writeln!(self.stdin, "{line}").and_then(|_| self.stdin.flush()).is_err() {
+        if writeln!(self.stdin, "{line}")
+            .and_then(|_| self.stdin.flush())
+            .is_err()
+        {
             return Err(self.died(name));
         }
         let mut buf = String::new();
@@ -128,18 +151,31 @@ impl Adapter {
             Ok(0) | Err(_) => return Err(self.died(name)),
             Ok(_) => {}
         }
-        let resp: Response = serde_json::from_str(&buf)
-            .with_context(|| format!("adapter sent an invalid response to {name}: {}", buf.trim_end()))?;
+        let resp: Response = serde_json::from_str(&buf).with_context(|| {
+            format!(
+                "adapter sent an invalid response to {name}: {}",
+                buf.trim_end()
+            )
+        })?;
         let is_err = matches!(resp.outcome, Outcome::Error(_));
         if resp.id != Some(id) && !(resp.id.is_none() && is_err) {
-            bail!("adapter answered request {id} ({name}) with id {:?}", resp.id);
+            bail!(
+                "adapter answered request {id} ({name}) with id {:?}",
+                resp.id
+            );
         }
         match resp.outcome {
             Outcome::Error(e) => {
                 let code = serde_json::to_value(e.code)?;
-                Err(Refused(format!("adapter error on {name} ({}): {}", code.as_str().unwrap_or("?"), e.message)).into())
+                Err(Refused(format!(
+                    "adapter error on {name} ({}): {}",
+                    code.as_str().unwrap_or("?"),
+                    e.message
+                ))
+                .into())
             }
-            Outcome::Ok(v) => serde_json::from_value(v).with_context(|| format!("adapter sent an invalid {name} payload")),
+            Outcome::Ok(v) => serde_json::from_value(v)
+                .with_context(|| format!("adapter sent an invalid {name} payload")),
         }
     }
 
@@ -162,9 +198,13 @@ impl Adapter {
         let killed = self.watch.as_ref().is_some_and(|w| w.fired());
         self.retire();
         match self.reap() {
-            Ok(Some(status)) if killed => anyhow!("adapter killed by the step deadline during {during} ({status})"),
+            Ok(Some(status)) if killed => {
+                anyhow!("adapter killed by the step deadline during {during} ({status})")
+            }
             Ok(Some(status)) => anyhow!("adapter exited unexpectedly during {during} ({status})"),
-            Ok(None) => anyhow!("adapter closed its pipe during {during} but did not exit within 2 s; killed"),
+            Ok(None) => anyhow!(
+                "adapter closed its pipe during {during} but did not exit within 2 s; killed"
+            ),
             Err(e) => anyhow!("adapter died during {during}: {e}"),
         }
     }
@@ -188,7 +228,11 @@ impl Adapter {
     }
 
     pub fn reset(&mut self, seed: u32, start: &str, settings: &Object) -> Result<Vec<Event>> {
-        let r: ResetResponse = self.call(Op::Reset { seed, start: start.into(), settings: settings.clone() })?;
+        let r: ResetResponse = self.call(Op::Reset {
+            seed,
+            start: start.into(),
+            settings: settings.clone(),
+        })?;
         if r.tick != 0 {
             bail!("adapter reset to tick {}, expected 0", r.tick);
         }
@@ -198,11 +242,23 @@ impl Adapter {
         Ok(r.events)
     }
 
-    pub fn step(&mut self, hello: &Hello, buttons: &[String], frames: u32, prev: u64) -> Result<Vec<Event>> {
-        let r: StepResponse = self.call(Op::Step { buttons: buttons.to_vec(), frames })?;
+    pub fn step(
+        &mut self,
+        hello: &Hello,
+        buttons: &[String],
+        frames: u32,
+        prev: u64,
+    ) -> Result<Vec<Event>> {
+        let r: StepResponse = self.call(Op::Step {
+            buttons: buttons.to_vec(),
+            frames,
+        })?;
         let end = prev + u64::from(frames);
         if r.tick != end {
-            bail!("adapter stepped to tick {} from {prev} with {frames} frames, expected {end}", r.tick);
+            bail!(
+                "adapter stepped to tick {} from {prev} with {frames} frames, expected {end}",
+                r.tick
+            );
         }
         check_events(hello, &r.events, prev + 1, end)?;
         Ok(r.events)
@@ -211,9 +267,13 @@ impl Adapter {
     pub fn perceive(&mut self, mode: Mode) -> Result<Perception> {
         let p: Perception = self.call(Op::Perceive { mode })?;
         if crate::provenance::text_mismatch(&p) {
-            static WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+            static WARNED: std::sync::atomic::AtomicBool =
+                std::sync::atomic::AtomicBool::new(false);
             if !WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
-                crate::lexicon::warn(&format!("warning: perception.text at tick {} is not the join of perception.lines with \"\\n\"; the core reads text", p.tick));
+                crate::lexicon::warn(&format!(
+                    "warning: perception.text at tick {} is not the join of perception.lines with \"\\n\"; the core reads text",
+                    p.tick
+                ));
             }
         }
         Ok(p)
@@ -302,17 +362,30 @@ pub fn check_events(hello: &Hello, events: &[Event], lo: u64, hi: u64) -> Result
     let mut last = lo;
     for e in events {
         if e.tick < last || e.tick > hi {
-            bail!("adapter emitted {:?} at tick {} outside {lo}..={hi} or out of order", e.kind, e.tick);
+            bail!(
+                "adapter emitted {:?} at tick {} outside {lo}..={hi} or out of order",
+                e.kind,
+                e.tick
+            );
         }
         last = e.tick;
         let Some(decl) = hello.event_kinds.iter().find(|k| k.kind == e.kind) else {
-            bail!("adapter emitted undeclared event kind {:?} at tick {}", e.kind, e.tick);
+            bail!(
+                "adapter emitted undeclared event kind {:?} at tick {}",
+                e.kind,
+                e.tick
+            );
         };
         if let Some(std) = decl.standard
             && let Err(err) = StandardEvent::parse(std, &e.data)
         {
             let std = serde_json::to_value(std)?;
-            bail!("adapter emitted {:?} (standard {std}) at tick {} with invalid data {}: {err}", e.kind, e.tick, e.data);
+            bail!(
+                "adapter emitted {:?} (standard {std}) at tick {} with invalid data {}: {err}",
+                e.kind,
+                e.tick,
+                e.data
+            );
         }
     }
     Ok(())

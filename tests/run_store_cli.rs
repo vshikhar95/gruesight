@@ -11,7 +11,11 @@ const CLOSED: &str = "0000000000000000000000000000000a";
 const OPEN: &str = "0000000000000000000000000000000b";
 
 fn cli(ws: &Path, args: &[&str]) -> Output {
-    Command::new(BIN).args(args).env("PLAYTRACE_WORKSPACE", ws).output().unwrap()
+    Command::new(BIN)
+        .args(args)
+        .env("PLAYTRACE_WORKSPACE", ws)
+        .output()
+        .unwrap()
 }
 
 fn workspace() -> tempfile::TempDir {
@@ -36,7 +40,11 @@ fn workspace() -> tempfile::TempDir {
 fn run_counts_and_export_agree_through_the_binary() {
     let ws = workspace();
     let out = cli(ws.path(), &["run-counts", CLOSED, "--json"]);
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let counts: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(counts["steps"], 2);
     assert_eq!(counts["ticks"], 7);
@@ -44,56 +52,114 @@ fn run_counts_and_export_agree_through_the_binary() {
     assert_eq!(counts["first_death_step"], 1);
     assert_eq!(counts["end_reason"], "step_budget");
     assert_eq!(counts["transport"], "mcp");
-    assert_eq!(counts["episodes"][0], serde_json::json!({"steps": 1, "ticks": 4, "end": "terminated", "outcome": "death"}));
-    assert_eq!(counts["episodes"][1], serde_json::json!({"steps": 1, "ticks": 3, "end": "truncated", "outcome": null}));
+    assert_eq!(
+        counts["episodes"][0],
+        serde_json::json!({"steps": 1, "ticks": 4, "end": "terminated", "outcome": "death"})
+    );
+    assert_eq!(
+        counts["episodes"][1],
+        serde_json::json!({"steps": 1, "ticks": 3, "end": "truncated", "outcome": null})
+    );
     assert!(counts.get("measures").is_none());
 
     let target = tempfile::tempdir().unwrap();
     let dir = target.path().join("export");
     let out = cli(ws.path(), &["export", CLOSED, dir.to_str().unwrap()]);
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let printed = String::from_utf8(out.stdout).unwrap().trim().to_string();
     assert_eq!(printed, counts["run_sha256"].as_str().unwrap());
 
     // The documented rule, recomputed here independently from the written files.
     let mut h = Sha256::new();
-    for name in ["header.json", "inputs.jsonl", "trace.jsonl", "hashes.jsonl", "steps.jsonl"] {
+    for name in [
+        "header.json",
+        "inputs.jsonl",
+        "trace.jsonl",
+        "hashes.jsonl",
+        "steps.jsonl",
+    ] {
         let bytes = std::fs::read(dir.join(name)).unwrap();
         h.update(format!("{name}\n{}\n", bytes.len()).as_bytes());
         h.update(&bytes);
     }
-    assert_eq!(h.finalize().iter().map(|b| format!("{b:02x}")).collect::<String>(), printed);
+    assert_eq!(
+        h.finalize()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>(),
+        printed
+    );
 }
 
 #[test]
 fn export_of_an_open_run_warns_that_the_sha_is_not_final() {
     let ws = workspace();
     let target = tempfile::tempdir().unwrap();
-    let out = cli(ws.path(), &["export", OPEN, target.path().join("open").to_str().unwrap()]);
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let out = cli(
+        ws.path(),
+        &["export", OPEN, target.path().join("open").to_str().unwrap()],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     assert_eq!(String::from_utf8(out.stdout).unwrap().trim().len(), 64);
     let warn = String::from_utf8_lossy(&out.stderr);
-    assert!(warn.contains("still open") && warn.contains("not final"), "{warn}");
+    assert!(
+        warn.contains("still open") && warn.contains("not final"),
+        "{warn}"
+    );
     // A closed run exports silently.
-    let out = cli(ws.path(), &["export", CLOSED, target.path().join("closed").to_str().unwrap()]);
-    assert!(out.status.success() && out.stderr.is_empty(), "{}", String::from_utf8_lossy(&out.stderr));
+    let out = cli(
+        ws.path(),
+        &[
+            "export",
+            CLOSED,
+            target.path().join("closed").to_str().unwrap(),
+        ],
+    );
+    assert!(
+        out.status.success() && out.stderr.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 #[test]
 fn run_counts_and_export_refuse_what_they_must() {
     let ws = workspace();
     let out = cli(ws.path(), &["run-counts", OPEN, "--json"]);
-    assert_eq!(out.status.code(), Some(3), "a run that is still open has its own exit status");
-    assert!(String::from_utf8_lossy(&out.stderr).contains("still open"), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        out.status.code(),
+        Some(3),
+        "a run that is still open has its own exit status"
+    );
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("still open"),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let out = cli(ws.path(), &["run-counts", &"0".repeat(32)]);
     assert_eq!(out.status.code(), Some(1), "any other failure exits 1");
     assert!(String::from_utf8_lossy(&out.stderr).contains("no such run"));
 
     let repo = tempfile::tempdir().unwrap();
     std::fs::create_dir(repo.path().join(".git")).unwrap();
-    let out = cli(ws.path(), &["export", CLOSED, repo.path().join("out").to_str().unwrap()]);
+    let out = cli(
+        ws.path(),
+        &["export", CLOSED, repo.path().join("out").to_str().unwrap()],
+    );
     assert!(!out.status.success());
-    assert!(String::from_utf8_lossy(&out.stderr).contains("git work tree"), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("git work tree"),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     assert!(!repo.path().join("out").exists());
 
     // No workspace database: nothing is created.
@@ -110,11 +176,28 @@ fn a_foreign_database_refusal_shows_a_player_no_path_and_no_advice() {
     let c = Connection::open(ws.path().join("playtrace.db")).unwrap();
     c.pragma_update(None, "application_id", 12345).unwrap();
     drop(c);
-    let o = Command::new(BIN).args(["run-counts", CLOSED]).env("PLAYTRACE_WORKSPACE", ws.path()).env("PLAYTRACE_ROLE", "player").output().unwrap();
+    let o = Command::new(BIN)
+        .args(["run-counts", CLOSED])
+        .env("PLAYTRACE_WORKSPACE", ws.path())
+        .env("PLAYTRACE_ROLE", "player")
+        .output()
+        .unwrap();
     assert!(!o.status.success());
-    let text = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
-    assert!(text.contains("not a Playtrace workspace database"), "{text}");
-    assert!(!text.contains(ws.path().to_str().unwrap()) && !text.contains("playtrace.db") && !text.contains("PLAYTRACE_WORKSPACE"), "{text}");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&o.stdout),
+        String::from_utf8_lossy(&o.stderr)
+    );
+    assert!(
+        text.contains("not a Playtrace workspace database"),
+        "{text}"
+    );
+    assert!(
+        !text.contains(ws.path().to_str().unwrap())
+            && !text.contains("playtrace.db")
+            && !text.contains("PLAYTRACE_WORKSPACE"),
+        "{text}"
+    );
 }
 
 /// A workspace of the version before: refused with the command that updates it, updated once, with the old file kept.
@@ -129,15 +212,38 @@ fn an_older_workspace_is_migrated_by_command_only() {
         .unwrap();
     let err = |o: &Output| String::from_utf8_lossy(&o.stderr).into_owned();
     let out = cli(ws.path(), &["run-counts", CLOSED, "--json"]);
-    assert!(!out.status.success() && err(&out).contains("workspace migrate"), "{}", err(&out));
+    assert!(
+        !out.status.success() && err(&out).contains("workspace migrate"),
+        "{}",
+        err(&out)
+    );
     let out = cli(ws.path(), &["workspace", "migrate"]);
-    assert!(!out.status.success() && err(&out).contains("not sealed: g/e"), "{}", err(&out));
-    assert_eq!(Connection::open(&db).unwrap().query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap(), 2, "a refusal changes nothing");
+    assert!(
+        !out.status.success() && err(&out).contains("not sealed: g/e"),
+        "{}",
+        err(&out)
+    );
+    assert_eq!(
+        Connection::open(&db)
+            .unwrap()
+            .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        2,
+        "a refusal changes nothing"
+    );
     let out = cli(ws.path(), &["workspace", "migrate", "--allow-unsealed"]);
     assert!(out.status.success(), "{}", err(&out));
     let old = Connection::open(ws.path().join("playtrace.v2.db")).unwrap();
-    assert_eq!(old.query_row("SELECT count(*) FROM steps", [], |r| r.get::<_, i64>(0)).unwrap(), 2);
-    assert!(cli(ws.path(), &["run-counts", CLOSED, "--json"]).status.success());
+    assert_eq!(
+        old.query_row("SELECT count(*) FROM steps", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        2
+    );
+    assert!(
+        cli(ws.path(), &["run-counts", CLOSED, "--json"])
+            .status
+            .success()
+    );
     let out = cli(ws.path(), &["workspace", "migrate"]);
     assert!(String::from_utf8_lossy(&out.stdout).contains("already up to date"));
 }

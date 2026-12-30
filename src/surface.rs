@@ -36,7 +36,10 @@ pub fn field(v: Value) -> Value {
 pub fn build(s: &Surface) -> Value {
     let mut tools: Vec<&ToolDef> = s.tools.iter().collect();
     tools.sort_by_key(|t| t.name);
-    let tools: Vec<Value> = tools.iter().map(|t| json!({"name": t.name, "description": t.description, "inputSchema": t.schema})).collect();
+    let tools: Vec<Value> = tools
+        .iter()
+        .map(|t| json!({"name": t.name, "description": t.description, "inputSchema": t.schema}))
+        .collect();
     let p = |k: &str| s.prompt.map_or(Value::Null, |p| p[k].clone());
     json!({
         "tools": field(Value::Array(tools)),
@@ -72,17 +75,32 @@ pub fn write(run: &Path, surface: &Value) -> Result<PathBuf> {
 }
 
 /// `playtrace surface-fill`: set `tool_names_seen` (sorted) and optionally merge extra `client` fields, recomputing their hashes.
-pub fn fill(path: &Path, names: &str, source: Option<&str>, client_json: Option<&str>) -> Result<()> {
+pub fn fill(
+    path: &Path,
+    names: &str,
+    source: Option<&str>,
+    client_json: Option<&str>,
+) -> Result<()> {
     let mut v: Value = serde_json::from_str(&std::fs::read_to_string(path)?)?;
-    anyhow::ensure!(v.get("tool_names_seen").is_some() && v.get("tools").is_some() && v.get("client").is_some(), "{} is not a surface.json", path.display());
-    let mut names: Vec<&str> = names.split(',').map(str::trim).filter(|n| !n.is_empty()).collect();
+    anyhow::ensure!(
+        v.get("tool_names_seen").is_some() && v.get("tools").is_some() && v.get("client").is_some(),
+        "{} is not a surface.json",
+        path.display()
+    );
+    let mut names: Vec<&str> = names
+        .split(',')
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .collect();
     names.sort_unstable();
     names.dedup();
     let mut seen = field(json!(names));
     seen["source"] = json!(source);
     v["tool_names_seen"] = seen;
     if let Some(extra) = client_json {
-        let Value::Object(extra) = serde_json::from_str(extra)? else { anyhow::bail!("--client-json must be a JSON object") };
+        let Value::Object(extra) = serde_json::from_str(extra)? else {
+            anyhow::bail!("--client-json must be a JSON object")
+        };
         let mut client = v["client"]["value"].clone();
         if !client.is_object() {
             client = json!({});

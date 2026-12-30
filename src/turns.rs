@@ -51,8 +51,19 @@ pub enum Cmd {
 
 pub fn run(cmd: Cmd) -> Result<()> {
     match cmd {
-        Cmd::Ingest { run, model_requested, session } => {
-            let (n, sha) = ingest(&run, &Opts { model_requested, sessions: session, backfill: false })?;
+        Cmd::Ingest {
+            run,
+            model_requested,
+            session,
+        } => {
+            let (n, sha) = ingest(
+                &run,
+                &Opts {
+                    model_requested,
+                    sessions: session,
+                    backfill: false,
+                },
+            )?;
             println!("{}", json!({"turns": n, "turns_sha256": sha}));
             Ok(())
         }
@@ -64,7 +75,13 @@ pub fn run(cmd: Cmd) -> Result<()> {
                     println!("{}: skipped, {why}", r.display());
                     continue;
                 }
-                match ingest(r, &Opts { backfill: true, ..Opts::default() }) {
+                match ingest(
+                    r,
+                    &Opts {
+                        backfill: true,
+                        ..Opts::default()
+                    },
+                ) {
                     Ok((0, _)) => {
                         none += 1;
                         println!("{}: no player files, no turns", r.display());
@@ -76,8 +93,15 @@ pub fn run(cmd: Cmd) -> Result<()> {
                     }
                 }
             }
-            println!("{} imported, {none} without player files, {skipped} skipped, {failed} failed", runs.len() - skipped - failed - none);
-            ensure!(failed == 0, "{failed} of {} run(s) not imported", runs.len());
+            println!(
+                "{} imported, {none} without player files, {skipped} skipped, {failed} failed",
+                runs.len() - skipped - failed - none
+            );
+            ensure!(
+                failed == 0,
+                "{failed} of {} run(s) not imported",
+                runs.len()
+            );
             Ok(())
         }
     }
@@ -94,8 +118,12 @@ fn not_to_import(dir: &Path) -> Option<String> {
     };
     match crate::store::runs::read_run(&conn, &id) {
         Ok(None) => Some(format!("run {id} is not in this workspace's database")),
-        Ok(Some(r)) if !r.closed => Some(format!("run {id} is still open: its turns are stored after it closes")),
-        Ok(Some(_)) if !crate::store::turns::read(&conn, &id).ok()?.is_empty() => Some("its turns are already stored".into()),
+        Ok(Some(r)) if !r.closed => Some(format!(
+            "run {id} is still open: its turns are stored after it closes"
+        )),
+        Ok(Some(_)) if !crate::store::turns::read(&conn, &id).ok()?.is_empty() => {
+            Some("its turns are already stored".into())
+        }
         _ => None,
     }
 }
@@ -142,7 +170,10 @@ pub fn ingest(dir: &Path, o: &Opts) -> Result<(usize, String)> {
         turns.extend(autoplay(&f, &steps)?);
     }
     for t in &mut turns {
-        t.model_requested = t.model_requested.take().or_else(|| o.model_requested.clone());
+        t.model_requested = t
+            .model_requested
+            .take()
+            .or_else(|| o.model_requested.clone());
     }
     for (d, role) in [("cycle/note", "note_writer"), ("cycle/probe", "probe")] {
         if dir.join(d).join("log.jsonl").is_file() {
@@ -151,7 +182,10 @@ pub fn ingest(dir: &Path, o: &Opts) -> Result<(usize, String)> {
             turns.extend(codex(&dir.join(d), role, &[])?);
         }
     }
-    for (f, role) in [("cycle/note-otel.jsonl", "note_writer"), ("cycle/probe-otel.jsonl", "probe")] {
+    for (f, role) in [
+        ("cycle/note-otel.jsonl", "note_writer"),
+        ("cycle/probe-otel.jsonl", "probe"),
+    ] {
         if let Some(f) = file(f) {
             turns.extend(claude(&f, role, &BTreeSet::new(), &[])?);
         }
@@ -168,11 +202,21 @@ pub fn ingest(dir: &Path, o: &Opts) -> Result<(usize, String)> {
 /// After any command that may have closed a run: store the turns of the players this binary itself runs (`play`, `autoplay`). A run still open has none
 /// yet; a failure is a warning, since the raw files stay and `turns ingest` repeats it.
 pub fn ingest_own(dir: &Path) {
-    if !["play/log.jsonl", "autoplay/turns.jsonl"].iter().any(|f| dir.join(f).is_file()) {
+    if !["play/log.jsonl", "autoplay/turns.jsonl"]
+        .iter()
+        .any(|f| dir.join(f).is_file())
+    {
         return;
     }
-    let closed = crate::workspace::open_by_arg(&dir.to_string_lossy()).and_then(|(c, id)| Ok(crate::store::runs::read_run(&c, &id)?.is_some_and(|r| r.closed)));
-    if let Err(e) = closed.and_then(|c| if c { ingest(dir, &Opts::default()).map(drop) } else { Ok(()) }) {
+    let closed = crate::workspace::open_by_arg(&dir.to_string_lossy())
+        .and_then(|(c, id)| Ok(crate::store::runs::read_run(&c, &id)?.is_some_and(|r| r.closed)));
+    if let Err(e) = closed.and_then(|c| {
+        if c {
+            ingest(dir, &Opts::default()).map(drop)
+        } else {
+            Ok(())
+        }
+    }) {
         crate::lexicon::warn(&format!("warning: the model turns were not stored: {e:#}"));
     }
 }
@@ -182,17 +226,40 @@ fn steps(c: &Connection, run: &str) -> Result<Vec<Step>> {
     let mut rows = q.query([run])?;
     let mut out = vec![];
     while let Some(r) = rows.next()? {
-        let ms = |i: usize| -> Result<Option<i64>> { r.get::<_, Option<String>>(i)?.map(|t| wall_ms(&t)).transpose() };
-        let inv: crate::run::Invocation = r.get::<_, Option<String>>(5)?.map(|j| serde_json::from_str(&j)).transpose()?.unwrap_or_default();
-        out.push(Step { seq: r.get(0)?, before: r.get(1)?, after: r.get(2)?, start: ms(3)?, end: ms(4)?, tool_use_id: inv.tool_use_id, session: inv.agent_session });
+        let ms = |i: usize| -> Result<Option<i64>> {
+            r.get::<_, Option<String>>(i)?
+                .map(|t| wall_ms(&t))
+                .transpose()
+        };
+        let inv: crate::run::Invocation = r
+            .get::<_, Option<String>>(5)?
+            .map(|j| serde_json::from_str(&j))
+            .transpose()?
+            .unwrap_or_default();
+        out.push(Step {
+            seq: r.get(0)?,
+            before: r.get(1)?,
+            after: r.get(2)?,
+            start: ms(3)?,
+            end: ms(4)?,
+            tool_use_id: inv.tool_use_id,
+            session: inv.agent_session,
+        });
     }
     Ok(out)
 }
 
 /// Every line of a file as JSON; a line that is not JSON is an error.
 fn lines(path: &Path) -> Result<Vec<Value>> {
-    let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-    text.lines().enumerate().filter(|(_, l)| !l.trim().is_empty()).map(|(i, l)| serde_json::from_str(l).with_context(|| format!("{}, line {}", path.display(), i + 1))).collect()
+    let text =
+        std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+    text.lines()
+        .enumerate()
+        .filter(|(_, l)| !l.trim().is_empty())
+        .map(|(i, l)| {
+            serde_json::from_str(l).with_context(|| format!("{}, line {}", path.display(), i + 1))
+        })
+        .collect()
 }
 
 fn text(v: &Value) -> Option<String> {
@@ -204,10 +271,20 @@ fn envelope_step(tool: &str, env: &Value, steps: &[Step]) -> Result<Option<(u64,
     if tool != "step" || env["ok"] != true {
         return Ok(None);
     }
-    let Some(seq) = env["seq"].as_u64() else { return Ok(None) };
-    let s = steps.iter().find(|s| s.seq == seq).with_context(|| format!("a call reports step {seq}, which this run did not play"))?;
+    let Some(seq) = env["seq"].as_u64() else {
+        return Ok(None);
+    };
+    let s = steps
+        .iter()
+        .find(|s| s.seq == seq)
+        .with_context(|| format!("a call reports step {seq}, which this run did not play"))?;
     let (b, a) = (env["tick_before"].as_u64(), env["tick_after"].as_u64());
-    ensure!((b, a) == (Some(s.before), Some(s.after)), "a call reports step {seq} over ticks {b:?}..{a:?}, the run has {}..{}", s.before, s.after);
+    ensure!(
+        (b, a) == (Some(s.before), Some(s.after)),
+        "a call reports step {seq} over ticks {b:?}..{a:?}, the run has {}..{}",
+        s.before,
+        s.after
+    );
     Ok(Some((seq, Link::Envelope)))
 }
 
@@ -218,20 +295,46 @@ fn envelope_step(tool: &str, env: &Value, steps: &[Step]) -> Result<Option<(u64,
 fn tool_loop(dir: &Path, role: &str, steps: &[Step]) -> Result<Vec<Turn>> {
     let log = lines(&dir.join("log.jsonl"))?;
     let tr = lines(&dir.join("transcript.jsonl"))?;
-    let ids = |v: &Value| -> Vec<String> { v["calls"].as_array().into_iter().flatten().map(|c| c["id"].as_str().unwrap_or_default().to_owned()).collect() };
+    let ids = |v: &Value| -> Vec<String> {
+        v["calls"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|c| c["id"].as_str().unwrap_or_default().to_owned())
+            .collect()
+    };
     let mut at = 0;
     let mut out = vec![];
     for l in log.iter().filter(|l| l["event"].is_null()) {
         let made = ids(l);
         // the loop may stop before a reply's last calls: the log then has the first ones
-        let said = tr[at..].iter().position(|m| m["role"] == "assistant" && { let i = ids(m); i.starts_with(&made) && (!made.is_empty() || i.is_empty()) }).map(|i| at + i);
+        let said = tr[at..]
+            .iter()
+            .position(|m| {
+                m["role"] == "assistant" && {
+                    let i = ids(m);
+                    i.starts_with(&made) && (!made.is_empty() || i.is_empty())
+                }
+            })
+            .map(|i| at + i);
         let results = said.map_or(at, |i| i + 1);
         let mut calls = vec![];
         for (i, c) in l["calls"].as_array().into_iter().flatten().enumerate() {
             let tool = text(&c["name"]).context("a call in log.jsonl has no name")?;
-            let result = tr[results..].iter().take(if said.is_some() { made.len() } else { tr.len() }).find(|m| m["role"] == "tool" && m["call_id"] == c["id"]);
-            let step = envelope_step(&tool, &c["envelope"], steps).with_context(|| format!("turn {}", l["turn"]))?;
-            calls.push(Call { call_id: text(&c["id"]), args: said.map(|s| tr[s]["calls"][i]["args"].clone()), result: result.and_then(|m| text(&m["text"])), is_error: c["is_error"].as_bool(), step, tool });
+            let result = tr[results..]
+                .iter()
+                .take(if said.is_some() { made.len() } else { tr.len() })
+                .find(|m| m["role"] == "tool" && m["call_id"] == c["id"]);
+            let step = envelope_step(&tool, &c["envelope"], steps)
+                .with_context(|| format!("turn {}", l["turn"]))?;
+            calls.push(Call {
+                call_id: text(&c["id"]),
+                args: said.map(|s| tr[s]["calls"][i]["args"].clone()),
+                result: result.and_then(|m| text(&m["text"])),
+                is_error: c["is_error"].as_bool(),
+                step,
+                tool,
+            });
         }
         if let Some(s) = said {
             at = s + 1;
@@ -283,48 +386,120 @@ struct Script {
 /// that script made; an `exec` that made none, and any other tool item, is stored under its own name. The records are written by several tasks at once: a call
 /// of a fast game is often finished before the usage of the response that made it is written, so a call goes to the response of its script, not to the last one counted.
 fn codex(dir: &Path, role: &str, steps: &[Step]) -> Result<Vec<Turn>> {
-    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)?.filter_map(|e| Some(e.ok()?.path())).filter(|p| p.file_name().is_some_and(|n| { let n = n.to_string_lossy(); n.starts_with("rollout-") && n.ends_with(".jsonl") })).collect();
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)?
+        .filter_map(|e| Some(e.ok()?.path()))
+        .filter(|p| {
+            p.file_name().is_some_and(|n| {
+                let n = n.to_string_lossy();
+                n.starts_with("rollout-") && n.ends_with(".jsonl")
+            })
+        })
+        .collect();
     files.sort();
-    ensure!(!files.is_empty(), "{}: no rollout-*.jsonl, so the Codex session's turns are not known", dir.display());
+    ensure!(
+        !files.is_empty(),
+        "{}: no rollout-*.jsonl, so the Codex session's turns are not known",
+        dir.display()
+    );
     let (mut out, mut seen): (Vec<Turn>, HashSet<String>) = (vec![], HashSet::new());
     for f in &files {
-        let (mut parser, mut model, mut said, mut made): (Option<String>, _, _, Vec<Call>) = (None, None, vec![], vec![]);
+        let (mut parser, mut model, mut said, mut made): (Option<String>, _, _, Vec<Call>) =
+            (None, None, vec![], vec![]);
         let mut scripts: Vec<Script> = vec![];
         let first = out.len();
-        let version = |p: &Option<String>| p.clone().with_context(|| format!("{}: a response before the session's version", f.display()));
+        let version = |p: &Option<String>| {
+            p.clone().with_context(|| {
+                format!("{}: a response before the session's version", f.display())
+            })
+        };
         for d in lines(f)? {
             let p = &d["payload"];
-            match (d["type"].as_str().unwrap_or_default(), p["type"].as_str().unwrap_or_default()) {
+            match (
+                d["type"].as_str().unwrap_or_default(),
+                p["type"].as_str().unwrap_or_default(),
+            ) {
                 ("session_meta", _) => {
                     let v = p["cli_version"].as_str().unwrap_or("unknown");
-                    ensure!(CODEX_VERSIONS.iter().any(|k| v.starts_with(k)), "{}: written by Codex {v}, whose format this build has not been tested on (it knows {}x)", f.display(), CODEX_VERSIONS.join("x, "));
+                    ensure!(
+                        CODEX_VERSIONS.iter().any(|k| v.starts_with(k)),
+                        "{}: written by Codex {v}, whose format this build has not been tested on (it knows {}x)",
+                        f.display(),
+                        CODEX_VERSIONS.join("x, ")
+                    );
                     parser = Some(format!("codex-rollout/2 codex-{v}"));
                 }
                 ("turn_context", _) => model = text(&p["model"]).or(model),
                 ("response_item", "message") if p["role"] == "assistant" => {
-                    said.extend(p["content"].as_array().into_iter().flatten().filter(|c| c["type"] == "output_text").filter_map(|c| text(&c["text"])));
+                    said.extend(
+                        p["content"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter(|c| c["type"] == "output_text")
+                            .filter_map(|c| text(&c["text"])),
+                    );
                 }
                 ("response_item", k) if k.ends_with("_call") => {
-                    let args = if p["input"].is_null() { &p["arguments"] } else { &p["input"] };
+                    let args = if p["input"].is_null() {
+                        &p["arguments"]
+                    } else {
+                        &p["input"]
+                    };
                     let tool = text(&p["name"]).unwrap_or_else(|| k.to_owned());
                     if tool == "exec" {
-                        scripts.push(Script { call_id: text(&p["call_id"]), src: args.as_str().unwrap_or_default().to_owned(), ended: false, at: At::Open, last: None });
+                        scripts.push(Script {
+                            call_id: text(&p["call_id"]),
+                            src: args.as_str().unwrap_or_default().to_owned(),
+                            ended: false,
+                            at: At::Open,
+                            last: None,
+                        });
                     }
-                    made.push(Call { call_id: text(&p["call_id"]), tool, args: (!args.is_null()).then(|| args.clone()), ..Call::default() });
+                    made.push(Call {
+                        call_id: text(&p["call_id"]),
+                        tool,
+                        args: (!args.is_null()).then(|| args.clone()),
+                        ..Call::default()
+                    });
                 }
                 ("response_item", k) if k.ends_with("_call_output") => {
                     let id = text(&p["call_id"]);
-                    let said = p["output"].as_array().map(|o| o.iter().filter_map(|c| c["text"].as_str()).collect::<Vec<_>>().join("\n")).or_else(|| text(&p["output"]));
-                    scripts.iter_mut().filter(|s| s.call_id == id).for_each(|s| s.ended = true);
-                    if let Some(c) = made.iter_mut().chain(out[first..].iter_mut().flat_map(|t| &mut t.calls)).find(|c| c.call_id.is_some() && c.call_id == id) {
+                    let said = p["output"]
+                        .as_array()
+                        .map(|o| {
+                            o.iter()
+                                .filter_map(|c| c["text"].as_str())
+                                .collect::<Vec<_>>()
+                                .join("\n")
+                        })
+                        .or_else(|| text(&p["output"]));
+                    scripts
+                        .iter_mut()
+                        .filter(|s| s.call_id == id)
+                        .for_each(|s| s.ended = true);
+                    if let Some(c) = made
+                        .iter_mut()
+                        .chain(out[first..].iter_mut().flat_map(|t| &mut t.calls))
+                        .find(|c| c.call_id.is_some() && c.call_id == id)
+                    {
                         c.result = said;
                     }
                 }
                 ("token_usage_record", _) => {
-                    let (reply, calls) = (std::mem::take(&mut said).join("\n"), std::mem::take(&mut made));
+                    let (reply, calls) = (
+                        std::mem::take(&mut said).join("\n"),
+                        std::mem::take(&mut made),
+                    );
                     let repeated = text(&p["response_id"]).is_some_and(|r| !seen.insert(r));
-                    let at = if repeated { At::Repeated } else { At::Turn(out.len()) };
-                    scripts.iter_mut().filter(|s| s.at == At::Open).for_each(|s| s.at = at);
+                    let at = if repeated {
+                        At::Repeated
+                    } else {
+                        At::Turn(out.len())
+                    };
+                    scripts
+                        .iter_mut()
+                        .filter(|s| s.at == At::Open)
+                        .for_each(|s| s.at = at);
                     if repeated {
                         continue;
                     }
@@ -345,25 +520,55 @@ fn codex(dir: &Path, role: &str, steps: &[Step]) -> Result<Vec<Turn>> {
                 }
                 ("event_msg", "item_completed") if p["item"]["type"] == "McpToolCall" => {
                     let i = &p["item"];
-                    let (server, name) = (i["server"].as_str().unwrap_or_default(), i["tool"].as_str().unwrap_or_default());
+                    let (server, name) = (
+                        i["server"].as_str().unwrap_or_default(),
+                        i["tool"].as_str().unwrap_or_default(),
+                    );
                     // the first script still running that names the tool; else the last one (a name it put together, or a script that went on after it had answered)
                     let full = format!("mcp__{server}__{name}");
-                    let s = scripts.iter().position(|s| !s.ended && s.src.contains(&full)).or(scripts.len().checked_sub(1)).with_context(|| format!("{}: a call of {full} that no script made", f.display()))?;
+                    let s = scripts
+                        .iter()
+                        .position(|s| !s.ended && s.src.contains(&full))
+                        .or(scripts.len().checked_sub(1))
+                        .with_context(|| {
+                            format!("{}: a call of {full} that no script made", f.display())
+                        })?;
                     let s = &mut scripts[s];
                     let calls = match s.at {
                         At::Open => &mut made,
                         At::Turn(t) => &mut out[t].calls,
                         At::Repeated => continue,
                     };
-                    let tool = if server == SERVER { name.to_owned() } else { full };
+                    let tool = if server == SERVER {
+                        name.to_owned()
+                    } else {
+                        full
+                    };
                     let r = &i["result"];
                     let step = envelope_step(&tool, &r["_meta"]["playtrace/envelope"], steps)?;
-                    let said: Vec<&str> = r["content"].as_array().into_iter().flatten().filter_map(|c| c["text"].as_str()).collect();
-                    let failed = r["isError"].as_bool().or_else(|| i["status"].as_str().map(|s| s != "completed"));
-                    let call = Call { call_id: text(&i["id"]), tool, args: Some(i["arguments"].clone()), result: (!r.is_null()).then(|| said.join("\n")), is_error: failed, step };
+                    let said: Vec<&str> = r["content"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|c| c["text"].as_str())
+                        .collect();
+                    let failed = r["isError"]
+                        .as_bool()
+                        .or_else(|| i["status"].as_str().map(|s| s != "completed"));
+                    let call = Call {
+                        call_id: text(&i["id"]),
+                        tool,
+                        args: Some(i["arguments"].clone()),
+                        result: (!r.is_null()).then(|| said.join("\n")),
+                        is_error: failed,
+                        step,
+                    };
                     // the script that made this call stands for its calls
                     let after = s.last.replace(call.call_id.clone().unwrap_or_default());
-                    match calls.iter().position(|c| c.call_id == after.clone().or(s.call_id.clone())) {
+                    match calls
+                        .iter()
+                        .position(|c| c.call_id == after.clone().or(s.call_id.clone()))
+                    {
                         Some(k) if after.is_none() => calls[k] = call,
                         Some(k) => calls.insert(k + 1, call),
                         None => calls.push(call),
@@ -373,9 +578,23 @@ fn codex(dir: &Path, role: &str, steps: &[Step]) -> Result<Vec<Turn>> {
             }
         }
         // a session stopped (its time was up) before the last response's usage was written: what it did is known, its tokens are not
-        let known = |c: &Call| c.call_id.is_some() && out.iter().flat_map(|t| &t.calls).any(|k| k.call_id == c.call_id);
+        let known = |c: &Call| {
+            c.call_id.is_some()
+                && out
+                    .iter()
+                    .flat_map(|t| &t.calls)
+                    .any(|k| k.call_id == c.call_id)
+        };
         if !made.is_empty() && !made.iter().all(known) {
-            out.push(Turn { role: role.into(), source: "codex_rollout".into(), parser: version(&parser)?, model_reported: model, reply: Some(said.join("\n")), calls: made, ..Turn::default() });
+            out.push(Turn {
+                role: role.into(),
+                source: "codex_rollout".into(),
+                parser: version(&parser)?,
+                model_reported: model,
+                reply: Some(said.join("\n")),
+                calls: made,
+                ..Turn::default()
+            });
         }
     }
     Ok(out)
@@ -386,16 +605,30 @@ fn codex(dir: &Path, role: &str, steps: &[Step]) -> Result<Vec<Turn>> {
 /// Turns from Claude Code's own OTLP log events: one per `api_request`, with its reply (`assistant_response`) and tool results by request id.
 /// `want`: the sessions to keep; empty keeps all, for files that hold one harness call's sessions only.
 fn claude(file: &Path, role: &str, want: &BTreeSet<String>, steps: &[Step]) -> Result<Vec<Turn>> {
-    let events: Vec<(String, i64, Attrs)> = otel_events(file)?.into_iter().filter(|(_, _, a)| want.is_empty() || a.s("session.id").is_some_and(|s| want.contains(&s))).collect();
-    let version = events.iter().find_map(|(_, _, a)| a.s("service.version")).unwrap_or_else(|| "unknown".into());
-    let mut reqs: Vec<&(String, i64, Attrs)> = events.iter().filter(|(n, ..)| n == "api_request").collect();
+    let events: Vec<(String, i64, Attrs)> = otel_events(file)?
+        .into_iter()
+        .filter(|(_, _, a)| want.is_empty() || a.s("session.id").is_some_and(|s| want.contains(&s)))
+        .collect();
+    let version = events
+        .iter()
+        .find_map(|(_, _, a)| a.s("service.version"))
+        .unwrap_or_else(|| "unknown".into());
+    let mut reqs: Vec<&(String, i64, Attrs)> =
+        events.iter().filter(|(n, ..)| n == "api_request").collect();
     reqs.sort_by_key(|(_, t, a)| (*t, a.u("event.sequence")));
     let mut by_id: HashMap<String, usize> = HashMap::new();
     let mut turns = vec![];
-    let stamp = |ms: i64| humantime::format_rfc3339_millis(std::time::UNIX_EPOCH + std::time::Duration::from_millis(ms.max(0) as u64)).to_string();
+    let stamp = |ms: i64| {
+        humantime::format_rfc3339_millis(
+            std::time::UNIX_EPOCH + std::time::Duration::from_millis(ms.max(0) as u64),
+        )
+        .to_string()
+    };
     // with reply capture off the client sends a placeholder: then no reply of the file is known, not even the empty ones
     let reply_of = |a: &Attrs| a.s("response").filter(|r| r != "<REDACTED>");
-    let captured = events.iter().any(|(n, _, a)| n == "assistant_response" && reply_of(a).is_some());
+    let captured = events
+        .iter()
+        .any(|(n, _, a)| n == "assistant_response" && reply_of(a).is_some());
     for (_, t, a) in &reqs {
         if let Some(r) = a.s("request_id") {
             by_id.insert(r, turns.len());
@@ -409,15 +642,25 @@ fn claude(file: &Path, role: &str, want: &BTreeSet<String>, steps: &[Step]) -> R
             input_tokens: a.u("input_tokens"),
             output_tokens: a.u("output_tokens"),
             cache_read_tokens: a.u("cache_read_tokens"),
-            cost_micro_usd: a.u("cost_usd_micros").or_else(|| a.f("cost_usd").and_then(micro_usd)),
+            cost_micro_usd: a
+                .u("cost_usd_micros")
+                .or_else(|| a.f("cost_usd").and_then(micro_usd)),
             latency_ms: a.u("duration_ms"),
             reply: captured.then(String::new),
             ..Turn::default()
         });
     }
     // an event without a request id (older clients) belongs to the last request before it
-    let owner = |t: i64, a: &Attrs| a.s("request_id").and_then(|r| by_id.get(&r).copied()).or_else(|| reqs.partition_point(|(_, rt, _)| *rt <= t).checked_sub(1));
-    let answered: HashSet<String> = events.iter().filter(|(n, ..)| n == "tool_result").filter_map(|(_, _, a)| a.s("tool_use_id")).collect();
+    let owner = |t: i64, a: &Attrs| {
+        a.s("request_id")
+            .and_then(|r| by_id.get(&r).copied())
+            .or_else(|| reqs.partition_point(|(_, rt, _)| *rt <= t).checked_sub(1))
+    };
+    let answered: HashSet<String> = events
+        .iter()
+        .filter(|(n, ..)| n == "tool_result")
+        .filter_map(|(_, _, a)| a.s("tool_use_id"))
+        .collect();
     let mut windows: Vec<Window> = vec![];
     for (name, t, a) in &events {
         match name.as_str() {
@@ -431,16 +674,42 @@ fn claude(file: &Path, role: &str, want: &BTreeSet<String>, steps: &[Step]) -> R
                 }
             }
             // a call the client refused has no result event
-            "tool_decision" if a.s("tool_use_id").is_some_and(|id| !answered.contains(&id)) && a.s("decision").as_deref() != Some("accept") => {
-                let Some(i) = owner(*t, a) else { bail!("{}: a tool call before any model request", file.display()) };
+            "tool_decision"
+                if a.s("tool_use_id").is_some_and(|id| !answered.contains(&id))
+                    && a.s("decision").as_deref() != Some("accept") =>
+            {
+                let Some(i) = owner(*t, a) else {
+                    bail!("{}: a tool call before any model request", file.display())
+                };
                 let (tool, args) = claude_tool(a);
-                turns[i].calls.push(Call { call_id: a.s("tool_use_id"), tool, args, is_error: Some(true), ..Call::default() });
+                turns[i].calls.push(Call {
+                    call_id: a.s("tool_use_id"),
+                    tool,
+                    args,
+                    is_error: Some(true),
+                    ..Call::default()
+                });
             }
             "tool_result" => {
-                let Some(i) = owner(*t, a) else { bail!("{}: a tool result before any model request", file.display()) };
+                let Some(i) = owner(*t, a) else {
+                    bail!("{}: a tool result before any model request", file.display())
+                };
                 let (tool, args) = claude_tool(a);
-                windows.push(Window { turn: i, call: turns[i].calls.len(), from: t - a.u("duration_ms").unwrap_or(0) as i64 - SLACK_MS, to: t + SLACK_MS, session: a.s("session.id"), game: matches!(tool.as_str(), "step" | "Bash") });
-                turns[i].calls.push(Call { call_id: a.s("tool_use_id"), tool, args, is_error: a.b("success").map(|s| !s), ..Call::default() });
+                windows.push(Window {
+                    turn: i,
+                    call: turns[i].calls.len(),
+                    from: t - a.u("duration_ms").unwrap_or(0) as i64 - SLACK_MS,
+                    to: t + SLACK_MS,
+                    session: a.s("session.id"),
+                    game: matches!(tool.as_str(), "step" | "Bash"),
+                });
+                turns[i].calls.push(Call {
+                    call_id: a.s("tool_use_id"),
+                    tool,
+                    args,
+                    is_error: a.b("success").map(|s| !s),
+                    ..Call::default()
+                });
             }
             _ => {}
         }
@@ -451,14 +720,24 @@ fn claude(file: &Path, role: &str, want: &BTreeSet<String>, steps: &[Step]) -> R
 
 /// A tool result's tool and arguments. An MCP tool is reported as `mcp_tool` with its name among the parameters (older clients: `mcp__server__tool`).
 fn claude_tool(a: &Attrs) -> (String, Option<Value>) {
-    let json = |k: &str| a.s(k).map(|s| serde_json::from_str::<Value>(&s).unwrap_or(Value::String(s)));
+    let json = |k: &str| {
+        a.s(k)
+            .map(|s| serde_json::from_str::<Value>(&s).unwrap_or(Value::String(s)))
+    };
     let name = a.s("tool_name").unwrap_or_else(|| "unknown".into());
     let p = json("tool_parameters").unwrap_or_default();
-    let full = match (name.as_str(), p["mcp_server_name"].as_str(), p["mcp_tool_name"].as_str()) {
+    let full = match (
+        name.as_str(),
+        p["mcp_server_name"].as_str(),
+        p["mcp_tool_name"].as_str(),
+    ) {
         ("mcp_tool", Some(s), Some(t)) => format!("mcp__{s}__{t}"),
         _ => name,
     };
-    let tool = full.strip_prefix(&format!("mcp__{SERVER}__")).map(str::to_owned).unwrap_or(full);
+    let tool = full
+        .strip_prefix(&format!("mcp__{SERVER}__"))
+        .map(str::to_owned)
+        .unwrap_or(full);
     (tool, json("tool_input"))
 }
 
@@ -479,16 +758,28 @@ fn link(turns: &mut [Turn], windows: &[Window], steps: &[Step]) {
     let mut found: HashMap<(usize, usize), Vec<(u64, Link)>> = HashMap::new();
     for s in steps {
         let hit = match (&s.tool_use_id, s.start, s.end) {
-            (Some(id), ..) => windows.iter().find(|w| turns[w.turn].calls[w.call].call_id.as_ref() == Some(id)).map(|w| (w, Link::ToolUseId)),
+            (Some(id), ..) => windows
+                .iter()
+                .find(|w| turns[w.turn].calls[w.call].call_id.as_ref() == Some(id))
+                .map(|w| (w, Link::ToolUseId)),
             (None, Some(a), Some(b)) => windows
                 .iter()
-                .filter(|w| w.game && w.from <= a && b <= w.to && turns[w.turn].calls[w.call].is_error != Some(true) && (s.session.is_none() || w.session == s.session))
+                .filter(|w| {
+                    w.game
+                        && w.from <= a
+                        && b <= w.to
+                        && turns[w.turn].calls[w.call].is_error != Some(true)
+                        && (s.session.is_none() || w.session == s.session)
+                })
                 .min_by_key(|w| w.to - w.from)
                 .map(|w| (w, Link::WallWindow)),
             _ => None,
         };
         if let Some((w, how)) = hit {
-            found.entry((w.turn, w.call)).or_default().push((s.seq, how));
+            found
+                .entry((w.turn, w.call))
+                .or_default()
+                .push((s.seq, how));
         }
     }
     for ((t, c), v) in found {
@@ -524,21 +815,55 @@ fn claude_events(file: &Path, steps: &[Step]) -> Result<Vec<Turn>> {
     }
     let mut windows = vec![];
     for e in &events {
-        let owner = || e.request_id.as_ref().and_then(|r| by_id.get(r).copied()).or_else(|| turns.partition_point(|t| t.t_wall.as_deref() <= Some(e.t_wall.as_str())).checked_sub(1));
+        let owner = || {
+            e.request_id
+                .as_ref()
+                .and_then(|r| by_id.get(r).copied())
+                .or_else(|| {
+                    turns
+                        .partition_point(|t| t.t_wall.as_deref() <= Some(e.t_wall.as_str()))
+                        .checked_sub(1)
+                })
+        };
         match e.kind {
             // stored replies were cut at 2000 characters: a cut one is not the reply
-            AgentKind::Reply if e.response.as_ref().is_some_and(|r| r.chars().count() <= 2000) => {
+            AgentKind::Reply
+                if e.response
+                    .as_ref()
+                    .is_some_and(|r| r.chars().count() <= 2000) =>
+            {
                 if let Some(i) = owner() {
                     turns[i].reply = e.response.clone();
                 }
             }
             AgentKind::ToolCall => {
-                let Some(i) = owner() else { bail!("{}: a tool call before any model request", file.display()) };
+                let Some(i) = owner() else {
+                    bail!("{}: a tool call before any model request", file.display())
+                };
                 let name = e.tool_name.clone().unwrap_or_else(|| "unknown".into());
-                let tool = if name == "mcp_tool" && !e.acts.is_empty() { "step".to_owned() } else { name.strip_prefix(&format!("mcp__{SERVER}__")).map(str::to_owned).unwrap_or(name) };
+                let tool = if name == "mcp_tool" && !e.acts.is_empty() {
+                    "step".to_owned()
+                } else {
+                    name.strip_prefix(&format!("mcp__{SERVER}__"))
+                        .map(str::to_owned)
+                        .unwrap_or(name)
+                };
                 let t = wall_ms(&e.t_wall)?;
-                windows.push(Window { turn: i, call: turns[i].calls.len(), from: t - e.duration_ms.unwrap_or(0) as i64 - SLACK_MS, to: t + SLACK_MS, session: Some(e.session.clone()), game: matches!(tool.as_str(), "step" | "Bash") });
-                turns[i].calls.push(Call { call_id: e.tool_use_id.clone(), tool, args: e.command.as_ref().map(|c| json!({"command": c})), is_error: e.success.map(|s| !s), ..Call::default() });
+                windows.push(Window {
+                    turn: i,
+                    call: turns[i].calls.len(),
+                    from: t - e.duration_ms.unwrap_or(0) as i64 - SLACK_MS,
+                    to: t + SLACK_MS,
+                    session: Some(e.session.clone()),
+                    game: matches!(tool.as_str(), "step" | "Bash"),
+                });
+                turns[i].calls.push(Call {
+                    call_id: e.tool_use_id.clone(),
+                    tool,
+                    args: e.command.as_ref().map(|c| json!({"command": c})),
+                    is_error: e.success.map(|s| !s),
+                    ..Call::default()
+                });
             }
             _ => {}
         }
@@ -554,7 +879,12 @@ fn autoplay(file: &Path, steps: &[Step]) -> Result<Vec<Turn>> {
     lines(file)?
         .into_iter()
         .map(|l| {
-            let role = l["role"].as_str().filter(|r| ["planner", "policy"].contains(r)).with_context(|| format!("{}: a line with no planner or policy role", file.display()))?;
+            let role = l["role"]
+                .as_str()
+                .filter(|r| ["planner", "policy"].contains(r))
+                .with_context(|| {
+                    format!("{}: a line with no planner or policy role", file.display())
+                })?;
             let tick = l["tick"].as_u64();
             let u = &l["usage"];
             Ok(Turn {
@@ -571,7 +901,10 @@ fn autoplay(file: &Path, steps: &[Step]) -> Result<Vec<Turn>> {
                 reply: text(&l["reply"]),
                 tick,
                 // a decision holds its buttons from its own tick on; a goal steps nothing
-                step_seq: steps.iter().find(|s| role == "policy" && Some(s.before) == tick && s.after > s.before).map(|s| s.seq),
+                step_seq: steps
+                    .iter()
+                    .find(|s| role == "policy" && Some(s.before) == tick && s.after > s.before)
+                    .map(|s| s.seq),
                 ..Turn::default()
             })
         })
@@ -585,7 +918,15 @@ mod tests {
     const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/turns");
 
     fn step(seq: u64, before: u64, after: u64) -> Step {
-        Step { seq, before, after, start: None, end: None, tool_use_id: None, session: None }
+        Step {
+            seq,
+            before,
+            after,
+            start: None,
+            end: None,
+            tool_use_id: None,
+            session: None,
+        }
     }
 
     fn tools(t: &Turn) -> Vec<(&str, Option<(u64, Link)>)> {
@@ -595,7 +936,8 @@ mod tests {
     /// Recorded from Codex 0.163.0 against a scripted model (scripts/probe_codex_isolation.py), then stripped of ids and prompts.
     fn rollout(edit: impl Fn(String) -> String) -> tempfile::TempDir {
         let d = tempfile::tempdir().unwrap();
-        let text = std::fs::read_to_string(Path::new(FIXTURES).join("codex-rollout.jsonl")).unwrap();
+        let text =
+            std::fs::read_to_string(Path::new(FIXTURES).join("codex-rollout.jsonl")).unwrap();
         std::fs::write(d.path().join("rollout-1.jsonl"), edit(text)).unwrap();
         d
     }
@@ -607,26 +949,84 @@ mod tests {
         let t = codex(d.path(), "player", &steps).unwrap();
         assert_eq!(t.len(), 5, "one per model response");
         assert_eq!(tools(&t[0]), [("look", None)]);
-        assert_eq!(tools(&t[1]), [("step", Some((1, Link::Envelope))), ("step", Some((2, Link::Envelope)))]);
-        assert_eq!((tools(&t[2]), t[2].calls[0].is_error), (vec![("step", None)], Some(true)), "a step that did not run has no step");
-        assert_eq!(tools(&t[3]), [("exec", None)], "a script that called no tool of ours");
-        assert!(t[3].calls[0].result.as_ref().unwrap().contains("patch rejected"));
+        assert_eq!(
+            tools(&t[1]),
+            [
+                ("step", Some((1, Link::Envelope))),
+                ("step", Some((2, Link::Envelope)))
+            ]
+        );
+        assert_eq!(
+            (tools(&t[2]), t[2].calls[0].is_error),
+            (vec![("step", None)], Some(true)),
+            "a step that did not run has no step"
+        );
+        assert_eq!(
+            tools(&t[3]),
+            [("exec", None)],
+            "a script that called no tool of ours"
+        );
+        assert!(
+            t[3].calls[0]
+                .result
+                .as_ref()
+                .unwrap()
+                .contains("patch rejected")
+        );
         assert!(t[4].calls.is_empty());
         assert_eq!(t[1].calls[0].args, Some(json!({"action": "hold right 10"})));
-        assert!(t[1].calls[0].result.as_ref().unwrap().starts_with("tick 10\nYou stand at x=20."));
-        assert_eq!((t[0].model_reported.as_deref(), t[0].input_tokens, t[0].output_tokens, t[0].cache_read_tokens), (Some("gpt-6-luna"), Some(100), Some(7), Some(10)));
-        assert_eq!((t[4].reply.as_deref(), t[4].cost_micro_usd, t[4].parser.as_str()), (Some("done"), None, "codex-rollout/2 codex-0.163.0"));
+        assert!(
+            t[1].calls[0]
+                .result
+                .as_ref()
+                .unwrap()
+                .starts_with("tick 10\nYou stand at x=20.")
+        );
+        assert_eq!(
+            (
+                t[0].model_reported.as_deref(),
+                t[0].input_tokens,
+                t[0].output_tokens,
+                t[0].cache_read_tokens
+            ),
+            (Some("gpt-6-luna"), Some(100), Some(7), Some(10))
+        );
+        assert_eq!(
+            (
+                t[4].reply.as_deref(),
+                t[4].cost_micro_usd,
+                t[4].parser.as_str()
+            ),
+            (Some("done"), None, "codex-rollout/2 codex-0.163.0")
+        );
         // a resumed session writes a second file that repeats the first: each response counts once
-        std::fs::copy(d.path().join("rollout-1.jsonl"), d.path().join("rollout-2.jsonl")).unwrap();
+        std::fs::copy(
+            d.path().join("rollout-1.jsonl"),
+            d.path().join("rollout-2.jsonl"),
+        )
+        .unwrap();
         assert_eq!(codex(d.path(), "player", &steps).unwrap(), t);
-        assert!(codex(d.path(), "note_writer", &steps).unwrap().iter().all(|t| t.role == "note_writer"));
+        assert!(
+            codex(d.path(), "note_writer", &steps)
+                .unwrap()
+                .iter()
+                .all(|t| t.role == "note_writer")
+        );
     }
 
     /// In a fast game most calls finish before the usage of their own response is written (seen in every real run).
     #[test]
     fn a_codex_call_belongs_to_the_response_whose_script_made_it() {
         let steps = [step(1, 0, 10), step(2, 10, 15)];
-        let kind = |l: &str| ["\"token_usage_record\"", "\"McpToolCall\"", "\"custom_tool_call_output\""].iter().position(|k| l.contains(k));
+        let kind = |l: &str| {
+            [
+                "\"token_usage_record\"",
+                "\"McpToolCall\"",
+                "\"custom_tool_call_output\"",
+            ]
+            .iter()
+            .position(|k| l.contains(k))
+        };
         // the same records, each response's usage behind the calls it made (`last` = behind their output too)
         let late = |last: bool| {
             move |t: String| {
@@ -634,7 +1034,10 @@ mod tests {
                 let mut i = 0;
                 while i < v.len() {
                     let mut j = i;
-                    while kind(v[j]) == Some(0) && j + 1 < v.len() && (kind(v[j + 1]) == Some(1) || last && kind(v[j + 1]) == Some(2)) {
+                    while kind(v[j]) == Some(0)
+                        && j + 1 < v.len()
+                        && (kind(v[j + 1]) == Some(1) || last && kind(v[j + 1]) == Some(2))
+                    {
                         v.swap(j, j + 1);
                         j += 1;
                     }
@@ -647,26 +1050,72 @@ mod tests {
         let want = codex(plain.path(), "player", &steps).unwrap();
         for last in [false, true] {
             let d = rollout(late(last));
-            assert_ne!(std::fs::read(d.path().join("rollout-1.jsonl")).unwrap(), std::fs::read(plain.path().join("rollout-1.jsonl")).unwrap());
+            assert_ne!(
+                std::fs::read(d.path().join("rollout-1.jsonl")).unwrap(),
+                std::fs::read(plain.path().join("rollout-1.jsonl")).unwrap()
+            );
             assert_eq!(codex(d.path(), "player", &steps).unwrap(), want);
-            std::fs::copy(d.path().join("rollout-1.jsonl"), d.path().join("rollout-2.jsonl")).unwrap();
-            assert_eq!(codex(d.path(), "player", &steps).unwrap(), want, "a resumed session's file repeats the first");
+            std::fs::copy(
+                d.path().join("rollout-1.jsonl"),
+                d.path().join("rollout-2.jsonl"),
+            )
+            .unwrap();
+            assert_eq!(
+                codex(d.path(), "player", &steps).unwrap(),
+                want,
+                "a resumed session's file repeats the first"
+            );
         }
         // two scripts in one response: the one that only listed the tools stays, before the calls of the other
         let list = r#"{"type":"response_item","payload":{"type":"custom_tool_call","name":"exec","input":"text(ALL_TOOLS)","call_id":"list"}}"#;
-        let d = rollout(|t| late(false)(t).lines().flat_map(|l| [if l.contains("\"call_1\"") && l.contains("\"exec\"") { format!("{list}\n") } else { String::new() }, format!("{l}\n")]).collect());
-        assert_eq!(tools(&codex(d.path(), "player", &steps).unwrap()[1]), [("exec", None), ("step", Some((1, Link::Envelope))), ("step", Some((2, Link::Envelope)))]);
+        let d = rollout(|t| {
+            late(false)(t)
+                .lines()
+                .flat_map(|l| {
+                    [
+                        if l.contains("\"call_1\"") && l.contains("\"exec\"") {
+                            format!("{list}\n")
+                        } else {
+                            String::new()
+                        },
+                        format!("{l}\n"),
+                    ]
+                })
+                .collect()
+        });
+        assert_eq!(
+            tools(&codex(d.path(), "player", &steps).unwrap()[1]),
+            [
+                ("exec", None),
+                ("step", Some((1, Link::Envelope))),
+                ("step", Some((2, Link::Envelope)))
+            ]
+        );
         // stopped before the usage of the second response: its steps are known all the same
-        let d = rollout(|t| late(true)(t).lines().take_while(|l| !l.contains("resp_0011")).map(|l| format!("{l}\n")).collect());
+        let d = rollout(|t| {
+            late(true)(t)
+                .lines()
+                .take_while(|l| !l.contains("resp_0011"))
+                .map(|l| format!("{l}\n"))
+                .collect()
+        });
         let t = codex(d.path(), "player", &steps).unwrap();
-        assert_eq!((t.len(), tools(&t[1]), t[1].input_tokens), (2, tools(&want[1]), None));
+        assert_eq!(
+            (t.len(), tools(&t[1]), t[1].input_tokens),
+            (2, tools(&want[1]), None)
+        );
     }
 
     #[test]
     fn a_codex_file_that_cannot_be_trusted_is_refused() {
         let steps = [step(1, 0, 10), step(2, 10, 15)];
-        let e = |d: tempfile::TempDir, s: &[Step]| format!("{:#}", codex(d.path(), "player", s).unwrap_err());
-        assert!(e(rollout(|t| t.replace("0.163.0", "0.164.0")), &steps).contains("has not been tested on"));
+        let e = |d: tempfile::TempDir, s: &[Step]| {
+            format!("{:#}", codex(d.path(), "player", s).unwrap_err())
+        };
+        assert!(
+            e(rollout(|t| t.replace("0.163.0", "0.164.0")), &steps)
+                .contains("has not been tested on")
+        );
         assert!(e(rollout(|t| t[..t.len() - 40].to_owned()), &steps).contains("line "));
         assert!(e(rollout(|t| t), &steps[..1]).contains("step 2, which this run did not play"));
         assert!(e(rollout(|t| t), &[step(1, 0, 10), step(2, 10, 16)]).contains("over ticks"));
@@ -680,23 +1129,88 @@ mod tests {
 
     #[test]
     fn claude_turns_join_to_steps_by_the_call_id() {
-        let steps: Vec<Step> = [(1, "toolu_0003"), (2, "toolu_0004"), (3, "toolu_0006")].map(|(n, id)| Step { tool_use_id: Some(id.into()), ..step(n, n, n + 1) }).into();
-        let t = claude(&otel(), "player", &BTreeSet::from(["session-1".into()]), &steps).unwrap();
+        let steps: Vec<Step> = [(1, "toolu_0003"), (2, "toolu_0004"), (3, "toolu_0006")]
+            .map(|(n, id)| Step {
+                tool_use_id: Some(id.into()),
+                ..step(n, n, n + 1)
+            })
+            .into();
+        let t = claude(
+            &otel(),
+            "player",
+            &BTreeSet::from(["session-1".into()]),
+            &steps,
+        )
+        .unwrap();
         let by = |n| Some((n, Link::ToolUseId));
-        assert_eq!(t.iter().map(tools).collect::<Vec<_>>(), [vec![("look", None), ("step", by(1))], vec![("step", by(2)), ("step", by(3))], vec![("step", None)], vec![]]);
-        assert_eq!(t.iter().map(|t| t.reply.as_deref().unwrap()).collect::<Vec<_>>(), ["I look, then go right.", "", "bad one", "All done."], "a reply that was only calls is empty, not unknown");
-        assert_eq!((t[2].calls[0].is_error, &t[2].calls[0].args), (Some(true), &Some(json!({"action": "nonsense zz"}))));
-        assert_eq!((t[0].input_tokens, t[0].output_tokens, t[0].cost_micro_usd, t[0].latency_ms), (Some(100), Some(20), Some(20), Some(14)));
-        assert_eq!((t[0].model_reported.as_deref(), t[0].parser.as_str()), (Some("claude-haiku-5-5"), "claude-otel/1 claude-code-2.1.358"));
-        assert!(claude(&otel(), "player", &BTreeSet::from(["another".into()]), &steps).unwrap().is_empty());
+        assert_eq!(
+            t.iter().map(tools).collect::<Vec<_>>(),
+            [
+                vec![("look", None), ("step", by(1))],
+                vec![("step", by(2)), ("step", by(3))],
+                vec![("step", None)],
+                vec![]
+            ]
+        );
+        assert_eq!(
+            t.iter()
+                .map(|t| t.reply.as_deref().unwrap())
+                .collect::<Vec<_>>(),
+            ["I look, then go right.", "", "bad one", "All done."],
+            "a reply that was only calls is empty, not unknown"
+        );
+        assert_eq!(
+            (t[2].calls[0].is_error, &t[2].calls[0].args),
+            (Some(true), &Some(json!({"action": "nonsense zz"})))
+        );
+        assert_eq!(
+            (
+                t[0].input_tokens,
+                t[0].output_tokens,
+                t[0].cost_micro_usd,
+                t[0].latency_ms
+            ),
+            (Some(100), Some(20), Some(20), Some(14))
+        );
+        assert_eq!(
+            (t[0].model_reported.as_deref(), t[0].parser.as_str()),
+            (
+                Some("claude-haiku-5-5"),
+                "claude-otel/1 claude-code-2.1.358"
+            )
+        );
+        assert!(
+            claude(
+                &otel(),
+                "player",
+                &BTreeSet::from(["another".into()]),
+                &steps
+            )
+            .unwrap()
+            .is_empty()
+        );
     }
 
     #[test]
     fn claude_steps_without_a_call_id_join_by_wall_time() {
         let at = |t: &str| Some(wall_ms(t).unwrap());
-        let mut s = Step { start: at("2026-12-28T14:34:40.501Z"), end: at("2026-12-28T14:34:40.503Z"), ..step(1, 0, 10) };
-        let t = claude(&otel(), "player", &BTreeSet::new(), std::slice::from_ref(&s)).unwrap();
-        let linked: Vec<_> = t.iter().flat_map(|t| &t.calls).filter_map(|c| c.step).collect();
+        let mut s = Step {
+            start: at("2026-12-28T14:34:40.501Z"),
+            end: at("2026-12-28T14:34:40.503Z"),
+            ..step(1, 0, 10)
+        };
+        let t = claude(
+            &otel(),
+            "player",
+            &BTreeSet::new(),
+            std::slice::from_ref(&s),
+        )
+        .unwrap();
+        let linked: Vec<_> = t
+            .iter()
+            .flat_map(|t| &t.calls)
+            .filter_map(|c| c.step)
+            .collect();
         assert_eq!(linked, [(1, Link::WallWindow)]);
         s.start = at("2026-12-28T14:30:00.000Z");
         let t = claude(&otel(), "player", &BTreeSet::new(), &[s]).unwrap();
@@ -707,11 +1221,16 @@ mod tests {
     fn with_reply_capture_off_no_claude_reply_is_known() {
         let d = tempfile::tempdir().unwrap();
         let text = std::fs::read_to_string(otel()).unwrap();
-        let text = ["I look, then go right.", "bad one", "All done."].iter().fold(text, |t, r| t.replace(r, "<REDACTED>"));
+        let text = ["I look, then go right.", "bad one", "All done."]
+            .iter()
+            .fold(text, |t, r| t.replace(r, "<REDACTED>"));
         std::fs::write(d.path().join("o.jsonl"), &text).unwrap();
         let t = claude(&d.path().join("o.jsonl"), "player", &BTreeSet::new(), &[]).unwrap();
         assert!(t.len() == 4 && t.iter().all(|t| t.reply.is_none()));
         std::fs::write(d.path().join("o.jsonl"), &text[..text.len() / 2]).unwrap();
-        assert!(claude(&d.path().join("o.jsonl"), "player", &BTreeSet::new(), &[]).is_err(), "a cut file is not a partial result");
+        assert!(
+            claude(&d.path().join("o.jsonl"), "player", &BTreeSet::new(), &[]).is_err(),
+            "a cut file is not a partial result"
+        );
     }
 }

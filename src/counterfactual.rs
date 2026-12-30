@@ -30,11 +30,21 @@ pub struct Outcome {
 impl Outcome {
     /// One line when the input made no difference, else None.
     pub fn verdict(&self) -> Option<String> {
-        let what = self.challenge.as_ref().map(|c| format!(" during {c}")).unwrap_or_default();
+        let what = self
+            .challenge
+            .as_ref()
+            .map(|c| format!(" during {c}"))
+            .unwrap_or_default();
         if self.same_state && self.same_events {
-            Some(format!("player input changed nothing{what} (ticks {}..{})", self.from, self.to))
+            Some(format!(
+                "player input changed nothing{what} (ticks {}..{})",
+                self.from, self.to
+            ))
         } else if self.same_outcome {
-            Some(format!("player input changed no outcome{what} (ticks {}..{}): the same story/gameplay events happen with no input", self.from, self.to))
+            Some(format!(
+                "player input changed no outcome{what} (ticks {}..{}): the same story/gameplay events happen with no input",
+                self.from, self.to
+            ))
         } else {
             None
         }
@@ -43,7 +53,9 @@ impl Outcome {
 
 /// Parse "A..B" into (A, B) with A < B.
 pub fn parse_range(s: &str) -> Result<(u64, u64)> {
-    let Some((a, b)) = s.split_once("..") else { bail!("tick range must look like 120..300, got {s:?}") };
+    let Some((a, b)) = s.split_once("..") else {
+        bail!("tick range must look like 120..300, got {s:?}")
+    };
     let (a, b): (u64, u64) = (a.trim().parse()?, b.trim().parse()?);
     if a >= b {
         bail!("tick range {s:?} is empty");
@@ -55,10 +67,14 @@ pub fn parse_range(s: &str) -> Result<(u64, u64)> {
 pub fn challenge_ranges(doc: &Doc) -> Vec<(u64, u64, String)> {
     let mut out = vec![];
     for (i, b) in doc.beats.iter().enumerate() {
-        let Some(StandardEvent::Attempt { challenge }) = &b.std else { continue };
+        let Some(StandardEvent::Attempt { challenge }) = &b.std else {
+            continue;
+        };
         let end = doc.beats[i + 1..].iter().find(|e| match &e.std {
             Some(StandardEvent::Success { challenge: c }) => c == challenge,
-            Some(StandardEvent::Fail { challenge: c, .. }) => c.as_ref().is_none_or(|c| c == challenge),
+            Some(StandardEvent::Fail { challenge: c, .. }) => {
+                c.as_ref().is_none_or(|c| c == challenge)
+            }
             _ => false,
         });
         if let Some(e) = end.filter(|e| e.ev.tick > b.ev.tick) {
@@ -68,12 +84,23 @@ pub fn challenge_ranges(doc: &Doc) -> Vec<(u64, u64, String)> {
     out
 }
 
-pub fn run(dir: &Path, game: &Game, doc: &Doc, ranges: &[(u64, u64, Option<String>)]) -> Result<Vec<Outcome>> {
-    let mapped: BTreeMap<&str, StandardKind> =
-        doc.header.event_kinds.iter().filter_map(|k| k.standard.map(|s| (k.kind.as_str(), s))).collect();
+pub fn run(
+    dir: &Path,
+    game: &Game,
+    doc: &Doc,
+    ranges: &[(u64, u64, Option<String>)],
+) -> Result<Vec<Outcome>> {
+    let mapped: BTreeMap<&str, StandardKind> = doc
+        .header
+        .event_kinds
+        .iter()
+        .filter_map(|k| k.standard.map(|s| (k.kind.as_str(), s)))
+        .collect();
     // The outcome: for a challenge, its own success/fail events; for a bare range, every standard event.
     let outcome = |e: &Event, challenge: &Option<String>| -> bool {
-        let Some(kind) = mapped.get(e.kind.as_str()) else { return false };
+        let Some(kind) = mapped.get(e.kind.as_str()) else {
+            return false;
+        };
         let Some(c) = challenge else { return true };
         match StandardEvent::parse(*kind, &e.data) {
             Ok(StandardEvent::Success { challenge: x }) => &x == c,
@@ -82,7 +109,11 @@ pub fn run(dir: &Path, game: &Game, doc: &Doc, ranges: &[(u64, u64, Option<Strin
         }
     };
     let canon = |evs: &[Event], keep: &dyn Fn(&Event) -> bool| -> Vec<String> {
-        let mut v: Vec<String> = evs.iter().filter(|e| keep(e)).map(|e| json!([e.tick, e.kind, e.data]).to_string()).collect();
+        let mut v: Vec<String> = evs
+            .iter()
+            .filter(|e| keep(e))
+            .map(|e| json!([e.tick, e.kind, e.data]).to_string())
+            .collect();
         v.sort();
         v
     };
@@ -105,7 +136,8 @@ pub fn run(dir: &Path, game: &Game, doc: &Doc, ranges: &[(u64, u64, Option<Strin
             challenge: challenge.clone(),
             same_state: rec_hash == null_hash,
             same_events: canon(&rec_events, &|_| true) == canon(&null_events, &|_| true),
-            same_outcome: canon(&rec_events, &|e| outcome(e, challenge)) == canon(&null_events, &|e| outcome(e, challenge)),
+            same_outcome: canon(&rec_events, &|e| outcome(e, challenge))
+                == canon(&null_events, &|e| outcome(e, challenge)),
             recorded: canon(&rec_events, &|e| outcome(e, challenge)),
             without_input: canon(&null_events, &|e| outcome(e, challenge)),
         });

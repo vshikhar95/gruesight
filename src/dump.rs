@@ -16,11 +16,20 @@ pub struct Verdict {
 
 /// Replay `dir` in two fresh processes to `tick` and compare their dumps (`last_ok`: also show
 /// what changed since that tick). `None` when the adapter has no `state_dump` capability.
-pub fn compare(dir: &Path, game: &Game, tick: u64, last_ok: Option<u64>) -> Result<Option<Verdict>> {
+pub fn compare(
+    dir: &Path,
+    game: &Game,
+    tick: u64,
+    last_ok: Option<u64>,
+) -> Result<Option<Verdict>> {
     let mut stops: Vec<u64> = last_ok.into_iter().filter(|s| *s < tick).collect();
     stops.push(tick);
-    let Some(a) = dumps(dir, game, &stops)? else { return Ok(None) };
-    let Some(b) = dumps(dir, game, &[tick])? else { return Ok(None) };
+    let Some(a) = dumps(dir, game, &stops)? else {
+        return Ok(None);
+    };
+    let Some(b) = dumps(dir, game, &[tick])? else {
+        return Ok(None);
+    };
     let (at_tick, b) = (a.last().expect("a stop"), &b[0]);
     if at_tick != b {
         let diff = first_difference(at_tick, b).unwrap_or_default();
@@ -29,11 +38,23 @@ pub fn compare(dir: &Path, game: &Game, tick: u64, last_ok: Option<u64>) -> Resu
         );
         return Ok(Some(Verdict { agree: false, text }));
     }
-    let mut text = format!("two fresh replays agree with each other at tick {tick} ({} dump lines).", lines(at_tick).len());
-    if let [since, ..] = stops[..] && stops.len() > 1 {
+    let mut text = format!(
+        "two fresh replays agree with each other at tick {tick} ({} dump lines).",
+        lines(at_tick).len()
+    );
+    if let [since, ..] = stops[..]
+        && stops.len() > 1
+    {
         let before = lines(&a[0]);
-        let changed: Vec<String> = lines(at_tick).into_iter().filter(|l| !before.contains(l)).take(10).collect();
-        text += &format!("\nlines changed since tick {since} (last match):\n  {}", changed.join("\n  "));
+        let changed: Vec<String> = lines(at_tick)
+            .into_iter()
+            .filter(|l| !before.contains(l))
+            .take(10)
+            .collect();
+        text += &format!(
+            "\nlines changed since tick {since} (last match):\n  {}",
+            changed.join("\n  ")
+        );
     }
     Ok(Some(Verdict { agree: true, text }))
 }
@@ -41,7 +62,10 @@ pub fn compare(dir: &Path, game: &Game, tick: u64, last_ok: Option<u64>) -> Resu
 /// The explanation appended to a replay's hash-mismatch error.
 pub fn diagnose(dir: &Path, game: &Game, tick: u64, last_ok: Option<u64>) -> Option<String> {
     match compare(dir, game, tick, last_ok) {
-        Ok(Some(v)) if v.agree => Some(format!("{}\nso the recorded hash differs from what this build replays: a different build, or a nondeterministic recording.", v.text)),
+        Ok(Some(v)) if v.agree => Some(format!(
+            "{}\nso the recorded hash differs from what this build replays: a different build, or a nondeterministic recording.",
+            v.text
+        )),
         Ok(Some(v)) => Some(v.text),
         Ok(None) => None,
         Err(e) => Some(format!("(could not diagnose with state_dump: {e:#})")),
@@ -51,7 +75,11 @@ pub fn diagnose(dir: &Path, game: &Game, tick: u64, last_ok: Option<u64>) -> Opt
 /// A fresh process replays the run's inputs and dumps its state at each of `stops` (ascending).
 /// `None` if the adapter lacks the capability.
 fn dumps(dir: &Path, game: &Game, stops: &[u64]) -> Result<Option<Vec<String>>> {
-    let Some(TraceRecord::Header(header)) = read_jsonl::<TraceRecord>(&dir.join(crate::run::TRACE))?.into_iter().next() else {
+    let Some(TraceRecord::Header(header)) =
+        read_jsonl::<TraceRecord>(&dir.join(crate::run::TRACE))?
+            .into_iter()
+            .next()
+    else {
         bail!("{}: first line is not a header", dir.display());
     };
     let inputs: Vec<InputRecord> = read_jsonl(&dir.join("inputs.jsonl"))?;
@@ -75,7 +103,9 @@ fn dumps(dir: &Path, game: &Game, stops: &[u64]) -> Result<Option<Vec<String>>> 
             tick += n;
             cur = Some((buttons, left - n));
         }
-        let d = adapter.state_dump().with_context(|| format!("state_dump at tick {stop}"))?;
+        let d = adapter
+            .state_dump()
+            .with_context(|| format!("state_dump at tick {stop}"))?;
         if d.tick != stop {
             bail!("adapter dumped tick {}, expected {stop}", d.tick);
         }
@@ -87,7 +117,11 @@ fn dumps(dir: &Path, game: &Game, stops: &[u64]) -> Result<Option<Vec<String>>> 
 
 /// Dump lines. One-line dumps are split at `, ` and `{`.
 pub fn lines(dump: &str) -> Vec<String> {
-    let text = if dump.contains('\n') { dump.to_string() } else { dump.replace(", ", ",\n").replace('{', "{\n") };
+    let text = if dump.contains('\n') {
+        dump.to_string()
+    } else {
+        dump.replace(", ", ",\n").replace('{', "{\n")
+    };
     text.lines().map(str::to_string).collect()
 }
 
@@ -99,7 +133,11 @@ pub fn first_difference(a: &str, b: &str) -> Option<String> {
     for l in &la[i.saturating_sub(2).min(la.len())..i.min(la.len())] {
         out += &format!("    {l}\n");
     }
-    out += &format!("  A {}\n  B {}\n", la.get(i).map_or("(dump ends)", |l| l), lb.get(i).map_or("(dump ends)", |l| l));
+    out += &format!(
+        "  A {}\n  B {}\n",
+        la.get(i).map_or("(dump ends)", |l| l),
+        lb.get(i).map_or("(dump ends)", |l| l)
+    );
     for l in la.iter().take(i + 3).skip(i + 1) {
         out += &format!("    {l}\n");
     }
@@ -115,9 +153,24 @@ mod tests {
         let a = "a=1\nb=2\nc=3\nd=4\ne=5\nf=6";
         let b = "a=1\nb=2\nc=3\nd=X\ne=5\nf=6";
         let d = first_difference(a, b).unwrap();
-        assert!(d.contains("line 4") && d.contains("B d=X") && d.contains("A d=4") && d.contains("    b=2") && d.contains("    e=5"), "{d}");
+        assert!(
+            d.contains("line 4")
+                && d.contains("B d=X")
+                && d.contains("A d=4")
+                && d.contains("    b=2")
+                && d.contains("    e=5"),
+            "{d}"
+        );
         assert_eq!(first_difference(a, a), None);
-        assert!(first_difference("x=1, y=2", "x=1, y=3").unwrap().contains("B y=3"));
-        assert!(first_difference("a=1", "a=1\nb=2").unwrap().contains("A (dump ends)"));
+        assert!(
+            first_difference("x=1, y=2", "x=1, y=3")
+                .unwrap()
+                .contains("B y=3")
+        );
+        assert!(
+            first_difference("a=1", "a=1\nb=2")
+                .unwrap()
+                .contains("A (dump ends)")
+        );
     }
 }
