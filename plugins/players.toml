@@ -25,6 +25,10 @@ model = "nvidia/nemotron-3.5-decision-8b"
 cmd = ["python3", "systemone_policy.py", "--nvidia", "--act"]
 model = "nvidia/nemotron-3.5-decision-8b"
 
+[policies.nemotron-history]  # the same, with every action so far and what changed after it
+cmd = ["python3", "systemone_policy.py", "--nvidia", "--act", "--history"]
+model = "nvidia/nemotron-3.5-decision-8b"
+
 [planners.qwen]
 cmd = ["python3", "ollama_planner.py"]
 model = "qwen3-coder:30b"

@@ -18,6 +18,7 @@ Several models and a person play the same dungeons with the same goal and the sa
 | DeepSeek V4.1 Flash, Particle-1 | playtrace's built-in player; any number of keys in a step | the whole game |
 | Haiku 5.5 | Claude Code, started by playtrace; any number of keys in a step | the whole game |
 | Nemotron 3.5 Decision 8B | `playtrace autoplay`: picks one key at a time, writes nothing | the last 4 changes on the screen |
+| The same, `nemotron-history` | the same; added while the games were running, before it played any scored dungeon | every key so far and what changed after it |
 | `script` | no model: presses the auto-explore key, takes the stairs once it sees them, fights what stands next to it and rests when hurt; never uses an item | - |
 | A person | the game's own window (`adapters/brogue/playtrace/record.py`) | the whole game |
 
