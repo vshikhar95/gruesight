@@ -26,6 +26,8 @@ target/release/playtrace lint games/sdlpop
 | `nxengine` (NXEngine-evo, a Cave Story engine) | `cmake`, a C++ compiler, SDL2, SDL2_mixer, SDL2_image, libpng, libjpeg | yours to supply: set `NXENGINE_DATA` to the folder holding `data/stage.dat` (default `~/.local/share/nxengine-data`) before `lint` or play; never commit it | Apache-2.0, except `playtrace/adapter.cpp`: GPL-3.0-only |
 | `brogue` (Brogue CE, turn-based) | a C compiler, `pkg-config`, SDL2, SDL2_image, `python3` | in the upstream repository; the tiles are CC BY-SA 4.0 | Apache-2.0 |
 
+**The games' own licences** at the pinned commits: SDLPoP and NXEngine-evo GPL-3, Brogue CE AGPL-3, Mari0 AE WTFPL (some of its libraries have their own), Journey to the Center of Hawkthorne MIT. `adapter fetch` puts our files and the game together on your machine. Playing and running experiments there is fine under all of them. If you pass that combined game on to others, the game's licence applies to it.
+
 ## Facts that are not on screen
 
 The default mode (`blind`) should show a player only what a person sees on the screen. These adapters do not fully meet that yet:

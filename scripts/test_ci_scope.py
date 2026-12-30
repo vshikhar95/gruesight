@@ -8,6 +8,7 @@ FULL, NOTHING = ("all", "true", "true"), ("none", "false", "false")
 @pytest.mark.parametrize("paths, want", [
     (["docs/overview.md", "reports/x/README.md", ".claude/settings.json"], NOTHING),
     (["README.md"], ("texts", "false", "false")),
+    (["docs/reference.md"], ("texts", "false", "false")),
     (["adapters/mari0/adapter.toml"], ("texts", "false", "true")),
     (["scripts/stage_c/relay.sh", "docs/overview.md"], ("texts", "true", "false")),
     (["docs/overview.md", "players/codex/relay-child.sh"], ("none", "true", "false")),

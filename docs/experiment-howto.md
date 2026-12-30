@@ -365,4 +365,4 @@ Set `exploratory = true`. Use it to try a plan, a player or a game before you co
 | A game's run | `<game>/runs/<name>/`: `run.id` (the database row's id), the projection files, and for a relay run `cycle/` (`prompt.txt`, `claude.json`, `claude.err`, `surface.json`, `daemon-*.log`, `close.log`, `export.log`, `replay.log`, `leak.json`, `ingest.log`, `trace-check.json`) and `private/` |
 | A planned run's directory name | `<checkpoint directory>-<name>-<arm>-<index, 3 digits>` |
 
-The database is the record; a run directory is a copy rebuilt from it (README "Workspace and run store").
+The database is the record; a run directory is a copy rebuilt from it ([reference.md](reference.md#workspace-and-run-store)).

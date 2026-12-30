@@ -149,7 +149,7 @@ fn every_flag_the_texts_name_exists() {
     let mut files = markdown("commands");
     files.extend(markdown(SKILL));
     files.extend(markdown(&format!("{SKILL}/references")));
-    files.push(Path::new(ROOT).join("README.md"));
+    files.extend(["README.md", "docs/quickstart.md", "docs/reference.md"].map(|f| Path::new(ROOT).join(f)));
     let (mut checked, mut bad) = (0, vec![]);
     for file in &files {
         let text = fs::read_to_string(file).unwrap();
@@ -174,7 +174,7 @@ fn every_flag_the_texts_name_exists() {
                     known.extend(["--max", "--until", "--press", "--release", "--wait-max", "--mash"].map(String::from)); // the player's command language (src/command.rs), not options of `act`
                 }
                 if line == "new --from <run>@<tick>" {
-                    continue; // README names it to say it does not exist
+                    continue; // the reference names it to say it does not exist
                 }
                 for flag in named {
                     checked += 1;

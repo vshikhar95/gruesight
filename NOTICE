@@ -1,2 +1,27 @@
 playtrace
 Copyright 2026 The playtrace authors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE), except for the parts below.
+
+Files in this repository under another licence (texts in LICENSES/, details in REUSE.toml)
+
+  adapters/sdlpop/playtrace/adapter.c        GPL-3.0-or-later
+      Adapts code from SDLPoP, Copyright (C) 2013-2025 Dávid Nagy. https://github.com/NagyD/SDLPoP
+  adapters/nxengine/playtrace/adapter.cpp    GPL-3.0-only
+      Adapts code from NXEngine-evo, Copyright (C) the NXEngine and NXEngine-evo authors. https://github.com/nxengine/nxengine-evo
+  adapters/hawkthorne/playtrace/adapter.lua  Apache-2.0, with parts under an MIT-style licence and BSD-3-Clause
+      Re-implements parts of HardonCollider and timer.lua, Copyright (c) 2010-2013 Matthias Richter, and of tween.lua, Copyright (c) 2011 Enrique García Cota.
+  adapters/hawkthorne/playtrace/json.lua     MIT
+      json.lua, Copyright (c) 2020 rxi. https://github.com/rxi/json.lua
+
+  None of these files is part of the `playtrace` program. They are copied into a game when you fetch it.
+
+The games
+
+  No game is included. Each keeps its own licence and owners (adapters/README.md lists them). Reports and recordings in this
+  repository quote short pieces of the games' text, such as names and messages, which belong to those owners.
+
+The downloadable program
+
+  It contains other open-source packages. Their licences are in THIRD_PARTY_LICENSES.txt and RUST_LIBRARY_LICENSES.html,
+  inside every download. scripts/release_pack.sh makes both files.

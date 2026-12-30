@@ -46,9 +46,10 @@ flowchart LR
 
 | You want to | Look at |
 |---|---|
-| Try it in a few minutes | [README, "Quickstart"](../README.md#quickstart), and `playtrace doctor` if something is missing |
+| Try it in a few minutes | [the quickstart](quickstart.md), and `playtrace doctor` if something is missing |
 | Play or fetch a real game | [adapters/README.md](../adapters/README.md) |
 | Connect your own game | [PROTOCOL.md](../PROTOCOL.md), the kits in `sdk/`, and the skill in `skills/write-playtrace-adapter/` |
+| Look up a command | [reference.md](reference.md) |
 | Plan an experiment | [experiment-howto.md](experiment-howto.md) |
 | Look up a word | [GLOSSARY.md](../GLOSSARY.md) |
 | Know why it is built this way | [base-layer-design.md](base-layer-design.md) section 12 and [base-layer-rulings.md](base-layer-rulings.md) |

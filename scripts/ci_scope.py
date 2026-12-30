@@ -15,7 +15,8 @@ import sys
 ALL = {"rust", "pipeline", "pins"}
 RULES = [  # the first pattern that matches the start of the path decides
     (r"reports/.*notebooks[^/]*/", ALL),  # src/store/notes.rs reads the notebooks in reports/
-    (r"docs/|reports/|\.claude/|LICENSES/|(LICENSE|NOTICE|GLOSSARY\.md|PROTOCOL\.md|REUSE\.toml|\.gitignore)$", set()),
+    (r"docs/(quickstart|reference)\.md$", {"texts"}),  # tests/plugin.rs checks their commands
+    (r"docs/|reports/|\.claude/|LICENSES/|(LICENSE|NOTICE|CONTRIBUTING\.md|about\.toml|GLOSSARY\.md|PROTOCOL\.md|REUSE\.toml|\.gitignore)$", set()),
     (r"scripts/(test_)?sdlpop_\w+\.py$", set()),  # Python only
     (r"README\.md$|skills/|commands/|\.claude-plugin/|\.agents/|bin/playtrace$", {"texts"}),
     (r"adapters/", {"texts", "pins"}),
