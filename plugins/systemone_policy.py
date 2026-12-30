@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Policy plugin for "System One" decision models:
-systemone_policy.py [--url URL] [--openrouter] [--timeout S] <input.json> <output.json>   |   --self-test
+systemone_policy.py [--url URL] [--openrouter | --nvidia] [--timeout S] <input.json> <output.json>   |   --self-test
 
 Combos input (has "actions"): POST {model, state, questions:{action:{type:"choice", instructions, criteria}}}; reads
 answers.action.choice (+ confidence: probabilities[choice], else answer_confidence, else confidence).
@@ -8,7 +8,9 @@ Buttons input (has "buttons"): ONE request with one {type:"noul", instructions} 
 the button name (any non-empty string is accepted); each answer's `noul` is p(yes) = p_hold; writes
 {"hold": {button: p >= 0.5}, "probabilities": {button: p}} and leaves `confidence` to the core. Env: PLAYTRACE_MODEL, SYSTEMONE_URL (default Ollama's /v1/systemone), SYSTEMONE_API_KEY
 (optional bearer). --openrouter: URL is OpenRouter's decisions endpoint, bearer is OPENROUTER_API_KEY, and only
-`:free` models are allowed. An out-of-list choice is written through so autoplay counts it invalid.
+`:free` models are allowed. --nvidia: URL is NVIDIA's hosted decisions endpoint (free), bearer is NVIDIA_API_KEY;
+its request and reply have their own shape, translated in to_nvidia / from_nvidia (choice questions only, so use
+`--action-space combos`). An out-of-list choice is written through so autoplay counts it invalid.
 """
 import json
 import os
@@ -21,6 +23,7 @@ import common
 
 DEFAULT_URL = "http://127.0.0.1:11434/v1/systemone"
 OPENROUTER_URL = "https://openrouter.ai/api/alpha/decisions"
+NVIDIA_URL = "https://integrate.api.nvidia.com/v1/decisions"
 INSTRUCTIONS = "Which action should the player take next to make progress toward the goal?"
 
 
@@ -92,6 +95,26 @@ def post(url, body, key, timeout):
         except Exception:
             data = {}
         raise RuntimeError(f"HTTP {e.code}: {error_text(data) or e.reason}") from None
+
+
+def to_nvidia(body):
+    """Our request in the shape NVIDIA's endpoint takes: `input`, and a list of named questions with a list of choices."""
+    qs = [{"type": "choice", "name": n, "instructions": q["instructions"], "choices": [{"value": k, "description": d} for k, d in q["criteria"].items()]}
+          for n, q in body["questions"].items()]
+    return {"model": body["model"], "input": body["state"], "questions": qs}
+
+
+def from_nvidia(data):
+    """Its reply in the shape parse() reads: answers by name, probabilities as a map."""
+    if not isinstance(data, dict) or not isinstance(data.get("answers"), list):
+        return data
+    out = {}
+    for a in data["answers"]:
+        a = dict(a)
+        if isinstance(a.get("probabilities"), list):
+            a["probabilities"] = {p["value"]: p["probability"] for p in a["probabilities"]}
+        out[a.get("name")] = a
+    return {**data, "answers": out}
 
 
 def error_text(data):
@@ -166,16 +189,19 @@ def reported(data):
     return {"usage": used} if used else {}
 
 
-def decide(inp, model, url, key, timeout, openrouter=False):
+def decide(inp, model, url, key, timeout, openrouter=False, nvidia=False):
     if openrouter and not (model or "").endswith(":free"):
         raise RuntimeError(f"--openrouter only allows models ending in ':free', got {model!r}")
     if not model:
         raise RuntimeError("PLAYTRACE_MODEL is not set")
+    if nvidia and "buttons" in inp:
+        raise RuntimeError("--nvidia answers one choice at a time: run autoplay with --action-space combos")
     if "buttons" in inp:
         data = post(url, build_buttons_body(inp, model), key, timeout)
         probs = parse_buttons(data, inp["buttons"])
         return {"hold": {b: p >= 0.5 for b, p in probs.items()}, "probabilities": probs, **reported(data)}
-    data = post(url, build_body(inp, model), key, timeout)
+    body = build_body(inp, model)
+    data = from_nvidia(post(url, to_nvidia(body), key, timeout)) if nvidia else post(url, body, key, timeout)
     choice, conf, probs = parse(data, inp["actions"])
     out = {"action": choice, **reported(data)}
     if conf is not None:
@@ -187,11 +213,13 @@ def decide(inp, model, url, key, timeout, openrouter=False):
 
 def run(argv, env=os.environ):
     url = env.get("SYSTEMONE_URL") or DEFAULT_URL
-    key, timeout, openrouter, rest = env.get("SYSTEMONE_API_KEY"), 30.0, False, []
+    key, timeout, openrouter, nvidia, rest = env.get("SYSTEMONE_API_KEY"), 30.0, False, False, []
     it = iter(argv)
     for a in it:
         if a == "--openrouter":
             openrouter = True
+        elif a == "--nvidia":
+            nvidia = True
         elif a in ("--url", "--timeout"):
             v = next(it, None)
             if v is None:
@@ -203,13 +231,17 @@ def run(argv, env=os.environ):
         else:
             rest.append(a)
     if len(rest) != 2:
-        common.die("usage: systemone_policy.py [--url URL] [--openrouter] [--timeout S] <input.json> <output.json>")
+        common.die("usage: systemone_policy.py [--url URL] [--openrouter | --nvidia] [--timeout S] <input.json> <output.json>")
     if openrouter:
         url, key = OPENROUTER_URL, env.get("OPENROUTER_API_KEY")
         if not key:
             common.die("--openrouter needs OPENROUTER_API_KEY in the environment")
+    if nvidia:
+        url, key = url if "--url" in argv else NVIDIA_URL, env.get("NVIDIA_API_KEY")
+        if openrouter or not key:
+            common.die("--nvidia needs NVIDIA_API_KEY in the environment, and not --openrouter")
     try:
-        res = decide(common.load(rest[0]), env.get("PLAYTRACE_MODEL"), url, key, timeout, openrouter)
+        res = decide(common.load(rest[0]), env.get("PLAYTRACE_MODEL"), url, key, timeout, openrouter, nvidia)
     except Exception as e:  # message only: never the request headers
         common.die(f"{type(e).__name__}: {e}"[:300].replace("\n", " "))
     common.write(rest[1], res)
@@ -322,6 +354,19 @@ def _self_test():
             assert frag in str(e), (m, e)
     replies["b:free"] = replies["btn"]  # --openrouter sends the same multi-question body
     assert decide(binp, "b:free", url, "k", 5, openrouter=True) == d and seen[-1][1]["questions"] == q and seen[-1][0] == "Bearer k"
+    # NVIDIA's shape: a list of questions with choices in, a list of answers out
+    replies["nv"] = (200, {"answers": [{"type": "choice", "name": "action", "choice": "right", "confidence": .7,
+                                        "probabilities": [{"value": "right", "probability": .7}, {"value": "none", "probability": .3}]}], "usage": {"input_tokens": 9, "output_tokens": 1}})
+    d = decide(inp, "nv", url, "k", 5, nvidia=True)
+    assert d["action"] == "right" and d["confidence"] == .7 and d["probabilities"] == {"right": .7, "none": .3} and d["usage"]["input_tokens"] == 9, d
+    body = seen[-1][1]
+    assert set(body) == {"model", "input", "questions"} and "Goal: g" in body["input"] and seen[-1][0] == "Bearer k"
+    assert [c["value"] for c in body["questions"][0]["choices"]] == inp["actions"] and body["questions"][0]["name"] == "action"
+    try:
+        decide(binp, "nv", url, "k", 5, nvidia=True)
+        raise AssertionError("buttons with --nvidia")
+    except RuntimeError as e:
+        assert "combos" in str(e)
     srv.shutdown()
     print("ok")
 

@@ -17,6 +17,10 @@ model = "english"
 cmd = ["python3", "systemone_policy.py", "--openrouter"]
 model = "perplexity/pplx-decider-v1.3:free"
 
+[policies.nemotron]  # needs --action-space combos
+cmd = ["python3", "systemone_policy.py", "--nvidia"]
+model = "nvidia/nemotron-3.5-decision-8b"
+
 [planners.qwen]
 cmd = ["python3", "ollama_planner.py"]
 model = "qwen3-coder:30b"
