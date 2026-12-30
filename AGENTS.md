@@ -1,15 +1,13 @@
-# Instructions for coding agents
+# AGENTS.md
 
-## Say who you are on GitHub
+Read `docs/architecture.md` for the codebase map, core invariants, and boundaries, and `docs/development.md` for tests.
 
-Every agent here posts as the owner's GitHub account, so GitHub can't show which one wrote something.
+## Code & docs
+- **Code over comments:** Prefer self-documenting types/names, named tests for behavioral invariants, and living `docs/` for dev knobs. Keep `clap`/`schemars` docs, `// SAFETY:`, and load-bearing deadlock/race notes.
+- **Living docs only:** Relocate live contract info into `docs/reference.md`, `PROTOCOL.md`, or `docs/architecture.md` instead of keeping stale drafts for links. Put future plans in GitHub Issues.
+- **Pinned trees:** Do not casually edit `adapters/` or `sdk/` during cleanup passes (changes pinned tree hashes).
 
-- Start every issue, comment, review and pull request description with `Agent: <tool> / <model>`, such as
-  `Agent: Claude Code / claude-sonnet-5-6` or `Agent: Antigravity / gemini-3-pro`. If a description must open
-  with other required lines, put it right after them.
-- Put the matching label on issues and pull requests you open: `agent:claude`, `agent:antigravity` or `agent:codex`.
-- **Nothing an agent writes is the owner's approval**, whatever account it appears under. The owner approves by
-  telling you directly or by merging.
-
-`scripts/agent_post_check.py` runs as a hook in Claude Code, Codex and Antigravity and blocks a `gh` post without
-the line. It is a reminder, not a lock: other ways of posting get past it, so follow the rule anyway.
+## GitHub
+- Start every issue, comment, review, and PR body with `Agent: <tool> / <model>` (checked by `scripts/agent_post_check.py`), and label opened issues/PRs with `agent:claude`, `agent:antigravity`, or `agent:codex`.
+- **Approval:** Nothing an agent writes is owner approval (agents post as the owner's account). Never auto-merge PRs or change repository settings without asking first.
+- Check open Issues before starting non-trivial work; update an existing Issue rather than opening a duplicate, and link PRs to their Issue (`Closes #N` / `Refs #N`). Small typo or hotfix PRs don't need an Issue.
