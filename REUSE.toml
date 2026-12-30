@@ -5,14 +5,14 @@ version = 1
 [[annotations]]
 path = ["adapters/**", "sdk/**"]
 precedence = "aggregate"
-SPDX-FileCopyrightText = "2026 Shikhar (https://github.com/vshikhar95)"
+SPDX-FileCopyrightText = "2026 Shikhar Varshney (https://github.com/vshikhar95)"
 SPDX-License-Identifier = "Apache-2.0"
 
 # Adapts init_game(), play_level() and play_level_2() from SDLPoP's src/seg003.c.
 [[annotations]]
 path = "adapters/sdlpop/playtrace/adapter.c"
 precedence = "override"
-SPDX-FileCopyrightText = ["2013-2025 Dávid Nagy", "2026 Shikhar (https://github.com/vshikhar95)"]
+SPDX-FileCopyrightText = ["2013-2025 Dávid Nagy", "2026 Shikhar Varshney (https://github.com/vshikhar95)"]
 SPDX-License-Identifier = "GPL-3.0-or-later"
 
 # Re-implements HC:update and Timer:update (Matthias Richter) and tween.update (Enrique García Cota)
@@ -20,14 +20,14 @@ SPDX-License-Identifier = "GPL-3.0-or-later"
 [[annotations]]
 path = "adapters/hawkthorne/playtrace/adapter.lua"
 precedence = "override"
-SPDX-FileCopyrightText = ["Matthias Richter", "Enrique García Cota", "2026 Shikhar (https://github.com/vshikhar95)"]
+SPDX-FileCopyrightText = ["Matthias Richter", "Enrique García Cota", "2026 Shikhar Varshney (https://github.com/vshikhar95)"]
 SPDX-License-Identifier = "Apache-2.0 AND LicenseRef-MIT-no-advertising AND BSD-3-Clause"
 
 # Adapts the movement model, sprite placement, text positions and one CreateObject overload from NXEngine-evo.
 [[annotations]]
 path = "adapters/nxengine/playtrace/adapter.cpp"
 precedence = "override"
-SPDX-FileCopyrightText = ["NXEngine and NXEngine-evo authors", "2026 Shikhar (https://github.com/vshikhar95)"]
+SPDX-FileCopyrightText = ["NXEngine and NXEngine-evo authors", "2026 Shikhar Varshney (https://github.com/vshikhar95)"]
 SPDX-License-Identifier = "GPL-3.0-only"
 
 [[annotations]]

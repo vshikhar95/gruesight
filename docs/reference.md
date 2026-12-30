@@ -32,7 +32,7 @@ python3 experiments/controller-practice/practice.py \
 
 ## The base layer
 
-The base layer is what lets AI players play a game and lets you compare them in a pre-registered experiment. It has four parts: a **run store** (a SQLite database that is the record of every run, owned by a per-run daemon), the **MCP player tools** (`step`, `look`, `help`, `note`, `notes`), an **experiment layer** (manifest, ledger, freeze, seal, gates) and a **relay** script that plays a whole experiment. To run one, read `docs/experiment-howto.md`. What was built, what was decided and what is not done yet is `docs/base-layer-design.md` section 12. The numbered decisions, each with its reason, are `docs/base-layer-rulings.md`.
+The base layer is what lets AI players play a game and lets you compare them in a pre-registered experiment. It has four parts: a **run store** (a SQLite database that is the record of every run, owned by a per-run daemon), the **MCP player tools** (`step`, `look`, `help`, and for notes `save_note`, `replace_note`, `withdraw_note`, `list_notes`), an **experiment layer** (manifest, ledger, freeze, seal, gates) and a **relay** script that plays a whole experiment. To run one, read `docs/experiment-howto.md`. What was built, what was decided and what is not done yet is `docs/base-layer-design.md` section 12. The numbered decisions, each with its reason, are `docs/base-layer-rulings.md`.
 
 ## Hook up a game
 
@@ -128,7 +128,7 @@ The import replays the run to verify it, stores it as one step per input in one 
 
 ### Player connectors
 
-Any model can play one run with the same tools (`step`, `look`, `help`; `note`/`notes` with a notebook), defined once in `src/player.rs`. The run is bound at launch (flags or `PLAYTRACE_RUN`/`PLAYTRACE_GAME`/`PLAYTRACE_ROLE`/... env), never passed by the model. `step`, `look` and `help` talk to the run's daemon (started on first use), so a retried step is never applied twice; `note`/`notes` spawn this binary.
+Any model can play one run with the same tools (`step`, `look`, `help`; with a notebook also `save_note`, `replace_note`, `withdraw_note`, `list_notes`), defined once in `src/player.rs`. The run is bound at launch (flags or `PLAYTRACE_RUN`/`PLAYTRACE_GAME`/`PLAYTRACE_ROLE`/... env), never passed by the model. `step`, `look` and `help` talk to the run's daemon (started on first use), so a retried step is never applied twice; the note tools spawn this binary.
 
 - `playtrace mcp --run R [--game G] [--notebook NB] [--role player|reflect]`: a stdio MCP server for Claude Code, Codex or any MCP client. Isolated profiles: `players/claude-mcp/` (no Bash, only this server) and `players/codex/` (fresh `CODEX_HOME`).
 - `players/langchain/`: any model of an OpenAI-compatible provider (OpenRouter, NVIDIA, Ollama) on LangChain's agent loop, with the same MCP server as its only tools. Set up once with `make langchain`.

@@ -81,4 +81,4 @@ Then run `/playtrace:adapter <path to your game>`. The plugin downloads the `pla
 
 ## Licence
 
-Made by Shikhar ([vshikhar95](https://github.com/vshikhar95)). Apache-2.0: you may use, change and share playtrace, also commercially, if you keep the licence and notices. Two adapter files are under the GPL because they adapt code from their games. [NOTICE](NOTICE) lists every exception.
+Made by Shikhar Varshney ([vshikhar95](https://github.com/vshikhar95)). Apache-2.0: you may use, change and share playtrace, also commercially, if you keep the licence and notices. Two adapter files are under the GPL because they adapt code from their games. [NOTICE](NOTICE) lists every exception.
