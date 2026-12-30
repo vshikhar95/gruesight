@@ -40,6 +40,9 @@ pub struct Run {
     pub died: bool,
     /// The run's goal, its loss or its last tick cut the latest step short: the rest of the call is dropped and its commit closes the run.
     pub over: bool,
+    /// The call's `stop-if` conditions, and the event (kind, tick) that met one in the latest step: the rest of the call is dropped.
+    pub(crate) stop_if: Vec<crate::until::Until>,
+    pub(crate) stopped: Option<(String, u64)>,
     /// ... and the input that did so stopped short of the ticks it asked for (so its own rest was not run).
     pub cut: bool,
     /// The run store this engine commits to; `None` for a read-only replay, which cannot step.
@@ -152,6 +155,7 @@ struct Driven {
     died: bool,
     /// The run's goal, its loss or its last tick was reached.
     over: bool,
+    stopped: Option<(String, u64)>,
 }
 
 impl Run {
@@ -261,7 +265,7 @@ impl Run {
 
     /// A run around a live adapter at `tick`, with no store link (the callers add it).
     pub(crate) fn engine(dir: &Path, header: Header, hello: Hello, adapter: Adapter, tick: u64) -> Run {
-        Run { dir: dir.to_path_buf(), header, hello, adapter: Some(adapter), tick, last_hash_tick: None, closed: false, invocation: Invocation::from_env(), harness: false, autocommit: false, died: false, over: false, cut: false, store: None, watch: None }
+        Run { dir: dir.to_path_buf(), header, hello, adapter: Some(adapter), tick, last_hash_tick: None, closed: false, invocation: Invocation::from_env(), harness: false, autocommit: false, died: false, over: false, stop_if: vec![], stopped: None, cut: false, store: None, watch: None }
     }
 
     /// Spawn a fresh adapter, reset with the header's parameters and replay every input,
@@ -448,13 +452,13 @@ impl Run {
         Ok(inputs.iter().rev().take_while(|i| i.buttons.is_empty() && i.frames <= 2).count())
     }
 
-    /// Nothing more of the call may run: the player died, the run met its end, or it is closed.
+    /// Nothing more of the call may run: the player died, the run met its end, the call's own `stop-if` was met, or the run is closed.
     pub fn halted(&self) -> bool {
-        self.died || self.over || self.closed
+        self.died || self.over || self.stopped.is_some() || self.closed
     }
 
     pub(crate) fn clear_halt(&mut self) {
-        (self.died, self.over, self.cut) = (false, false, false);
+        (self.died, self.over, self.stopped, self.cut) = (false, false, None, false);
     }
 
     /// `tip` names a harness hint shown with this step; it is recorded in the act event.
@@ -478,7 +482,7 @@ impl Run {
         let requested = u64::from(frames);
         let wall_start = now_ms();
         match self.drive(buttons, frames, until.map(|u| u.1)) {
-            Ok(Driven { tick, events, hashes, died, over }) => {
+            Ok(Driven { tick, events, hashes, died, over, stopped }) => {
                 let frames = (tick - start) as u32;
                 let mut data = json!({"buttons": buttons, "frames": frames});
                 if let Some((name, _)) = until {
@@ -507,7 +511,7 @@ impl Run {
                     self.last_hash_tick = Some(h.tick);
                 }
                 self.tick = tick;
-                (self.died, self.over) = (died, over);
+                (self.died, self.over, self.stopped) = (died, over, stopped);
                 self.cut = self.halted() && u64::from(frames) < requested;
                 let st = self.store_mut()?;
                 st.pending.inputs.push(input);
@@ -548,13 +552,14 @@ impl Run {
         let (mut events, mut hashes) = (vec![], vec![]);
         let hello = self.hello.clone();
         let fail_kinds = crate::run_store::fail_kinds(&self.header);
-        let (mut died, mut over) = (false, false);
+        let (mut died, mut over, mut stopped) = (false, false, None);
         while left > 0 {
-            let chunk = if until.is_some() || !ends.events.is_empty() { 1 } else { ((tick / n + 1) * n - tick).min(left) };
+            let chunk = if until.is_some() || !ends.events.is_empty() || !self.stop_if.is_empty() { 1 } else { ((tick / n + 1) * n - tick).min(left) };
             let got = self.adapter().step(&hello, buttons, chunk as u32, tick)?;
             let hit = until.is_some_and(|f| got.iter().any(f));
             died = got.iter().any(|e| fail_kinds.contains(&e.kind));
             over = got.iter().any(|e| ends.events.iter().any(|u| u.matches(e)));
+            stopped = got.iter().find(|e| self.stop_if.iter().any(|u| u.matches(e))).map(|e| (e.kind.clone(), e.tick));
             events.extend(got);
             tick += chunk;
             left -= chunk;
@@ -562,11 +567,11 @@ impl Run {
             if tick % n == 0 {
                 hashes.push(self.fetch_hash(tick)?);
             }
-            if hit || died || over {
+            if hit || died || over || stopped.is_some() {
                 break;
             }
         }
-        Ok(Driven { tick, events, hashes, died, over })
+        Ok(Driven { tick, events, hashes, died, over, stopped })
     }
 
     pub fn perceive(&mut self) -> Result<Perception> {

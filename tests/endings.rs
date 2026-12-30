@@ -133,3 +133,19 @@ fn an_event_the_game_does_not_report_is_refused_before_a_run_exists() {
     }
     assert!(!g.join("runs").exists() || fs::read_dir(g.join("runs")).unwrap().all(|e| !e.unwrap().path().join("trace.jsonl").exists()));
 }
+
+/// `stop-if` at the start of a call gives the player control back at the event; the run goes on.
+#[test]
+fn stop_if_ends_the_call_at_the_event_and_drops_the_rest() {
+    let g = game("end-stop-if");
+    let run = run_of(&ok(&["new", g.to_str().unwrap(), "--seed", "0"]));
+    assert!(ok(&["act", &run, "help"]).contains("This game's event kinds: coin, jump,"));
+    let out = ok(&["act", &run, "stop-if coin[at=40]; stop-if fail; hold right 5; hold right 100; wait 4"]);
+    assert!(out.contains("tick 20\n") && out.contains("You stand at x=40") && out.contains("Stopped by coin at tick 20, as you asked. Whatever was left of this step was not run."), "{out}");
+    assert!(!out.contains("wait 4"), "{out}");
+    // it held for that call only, and the call was one step
+    let out = ok(&["act", &run, "hold right 15"]);
+    assert!(out.contains("tick 35\n") && !out.contains("Stopped"), "{out}");
+    assert_eq!(end(&run), None);
+    ok(&["replay", &run]);
+}

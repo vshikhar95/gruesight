@@ -325,6 +325,8 @@ player_text! {
     DIED = "You died. {n} later input(s) in this step were not run.";
     /// The last line of a call whose dying input itself was cut short and which has no later input to drop.
     DIED_CUT = "You died. The rest of this input was not run.";
+    /// The last line of a call that its own `stop-if` ended.
+    STOPPED_IF = "Stopped by {kind} at tick {tick}, as you asked. Whatever was left of this step was not run.";
     /// After many one-or-two-tick waits in a row; `{hz}` ticks are one second, `{ten}` ten seconds.
     IDLE_TIP = "tip: {streak} tiny waits in a row. The game is frozen between commands; `wait N` advances N ticks at once ({hz} = 1 s), e.g. `wait {ten}`.";
 
@@ -337,6 +339,8 @@ player_text! {
     G_STEP_GONE = "`{verb}` is gone: use `hold <button>... <ticks>` (`wait <ticks>` for no buttons)";
     G_USAGE_WAIT = "usage: wait <ticks>";
     G_USAGE_WAIT_UNTIL = "usage: wait-until <event-kind>[key=value] [--max <ticks>]";
+    G_USAGE_STOP_IF = "usage: stop-if <event-kind>[key=value]; <input>; ...";
+    G_STOP_IF_FIRST = "`stop-if` goes at the start of a call, before the inputs it may stop, e.g. `stop-if <event-kind>; hold <button> 10`; nothing ran";
     G_USAGE_TAP = "usage: tap <button> [--until <event-kind>[key=value]] [--max <taps>] [--press <ticks>] [--release <ticks>] [--wait-max <ticks>] [--mash]";
     G_USAGE_LOOK = "usage: look [json]";
     G_NO_LAYOUT = "adapter lacks the layout capability";

@@ -65,6 +65,8 @@ wait-until <kind>[key=value] [--max <ticks>]
                              data condition is simple equality on one key: `controls[locked=false]`, `say[page=2]`
 tap <button> [--until <kind>[key=value]] [--max N] [--press F] [--release F]
                              wait for each page, press F, release F (1 each), until the kind fires (max 50 presses)
+stop-if <kind>[key=value]    at the start of a `;` list: the whole call stops at the first such event, and the
+                             inputs after it are not run
 look [json]                  perceive (text, or the full perception as JSON)
 hash                         state hash at the current tick
 layout                       screen layout as JSON (capability `layout`)
@@ -86,6 +88,8 @@ playtrace act <run-dir> quit                       # closes the run
 `new --strict` (also `session --strict`) shows the agent only what was read or derived from the game: the adapter's authored lines, fields and `hint:` lines are hidden, and every later `act` on the run is strict too (`act --strict` forces it for one call). It needs an adapter that labels its content (PROTOCOL.md, "Provenance"); otherwise the text gets a note saying it cannot filter.
 
 **Batching.** `act` and `session` take several commands on one line, separated by `;`: `act <run> "hold right 10; hold jump 5"`. All commands are parsed first, so a typo (exit 2, "command 2 of 3 ... nothing ran") records nothing; then they run in order, each recorded exactly as a separate `act` would (one input line, one `act` event, a hash after each), so the trace, inputs and hashes equal those of separate calls. To keep tokens down the output is `> <command>` followed by that command's `tick N` and events, and only the last command adds the full perception (`look`, `help`, `hash`, `layout` and `quit` are not inputs: send each on its own, never inside a batch). A single command prints as before. The daemon takes the whole line too.
+
+**`stop-if`** lets a player ask for control back early. `act <run> "stop-if creature_seen; hold right 10; hold up 5"` stops on the tick a creature comes into view: the rest of that input and the inputs after it are not run, and the last line says so (`Stopped by creature_seen at tick 14, as you asked. Whatever was left of this step was not run.`). It counts as one step. Several `stop-if` may come first; any of them stops the call. `help` lists the game's event kinds.
 
 **`tap`** is for paged dialogue and reads like a person pressing A. With `--until <kind>` it is **paced**: it waits with no buttons until the next `dialogue_line` is fully shown (or a `choice`, or the `--until` event; at most `--wait-max` ticks, default 10 s of game time, per page), presses the button for `--press` frames (1), releases it for `--release` frames (1), and repeats, at most `--max` presses (default 50). It never presses while text is still typing, so it does not fast-forward it and pacing-dependent events still fire. Without `--until` it is a single press and release, with no waiting. `--mash` (opt-in) drops the waiting and presses every other frame; in some games that speeds the text up, so avoid it when timing matters. Every `dialogue_line` that fired is printed in order as `say <tick> <speaker>: (page p/n) <line>`; other events print as usual. It always stops at a `choice` (standard or mapped from a game kind) and never picks for you. The waits and presses are recorded as ordinary steps.
 
