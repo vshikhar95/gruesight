@@ -250,7 +250,7 @@ fn endpoint(a: &PlayArgs) -> Result<Endpoint> {
 /// The prompts of this session from the one renderer (`prompt::render`): the notebook line follows the tools the role has.
 fn prompts(a: &PlayArgs, tools: &[ToolDefinition], knobs: &crate::player_text::Knobs) -> Result<(String, String)> {
     let has = |n: &str| tools.iter().any(|t| t.name == n);
-    let args = crate::prompt::PromptArgs { role: a.bind.role.clone(), transport: "api".into(), acts: knobs.step_budget.and_then(|b| u32::try_from(b).ok()).unwrap_or(a.max_acts), budget_shown: Some(knobs.budget_shown.clone()), run: None, continuing: false, template: Some(TEMPLATE_ID.into()), notebook_read: has("notes"), notebook_write: has("notes") && has("note"), reflect: false, json: false, part: None };
+    let args = crate::prompt::PromptArgs { role: a.bind.role.clone(), transport: "api".into(), acts: knobs.step_budget.and_then(|b| u32::try_from(b).ok()).unwrap_or(a.max_acts), budget_shown: Some(knobs.budget_shown.clone()), run: None, continuing: false, template: Some(TEMPLATE_ID.into()), notebook_read: has("list_notes"), notebook_write: has("list_notes") && has("save_note"), reflect: false, json: false, part: None };
     let r = crate::prompt::render(&args)?;
     let system = match &a.system {
         Some(f) => std::fs::read_to_string(f).with_context(|| format!("--system {}", f.display()))?,

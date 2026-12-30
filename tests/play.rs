@@ -233,6 +233,30 @@ fn old_runs_are_imported_from_their_files() {
     assert!(o.status.success() && String::from_utf8_lossy(&o.stdout).contains("0 imported, 0 without player files, 2 skipped, 0 failed"), "{}", String::from_utf8_lossy(&o.stdout));
 }
 
+/// The system prompt's notebook line names the note tools this session has, by their names.
+#[test]
+fn the_prompt_names_the_note_tools_the_player_has() {
+    for (name, write, want) in [("play_nb_free", "free", "read it with list_notes, or add to it with save_note."), ("play_nb_read", "off", "read it with list_notes."), ("play_nb_none", "", "")] {
+        let (g, run) = new_run(name);
+        let _stop = Stop(run.clone());
+        let nb = g.join("nb.jsonl");
+        let (base, seen) = mock(vec![call_reply("c0", "step", r#"{"action":"hold right 1"}"#)]);
+        let mut a = vec!["--max-acts", "1"];
+        if !write.is_empty() {
+            a.extend(["--notebook", nb.to_str().unwrap(), "--memory-write", write]);
+        }
+        let out = play(&run, &g, &base, &a);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let req = seen.lock().unwrap()[0].clone();
+        let system = content(&req["messages"][0]);
+        assert_eq!(system.lines().find(|l| l.contains("notebook")).unwrap_or(""), if want.is_empty() { String::new() } else { format!("A notebook for this game persists across runs; {want}") }, "{system}");
+        let tools: Vec<&str> = req["tools"].as_array().unwrap().iter().map(|t| t["function"]["name"].as_str().unwrap()).collect();
+        for t in ["list_notes", "save_note"] {
+            assert_eq!(system.contains(t), tools.contains(&t), "{t}: {tools:?}");
+        }
+    }
+}
+
 #[test]
 fn max_acts_stops_the_loop() {
     let (g, run) = new_run("play_max_acts");
