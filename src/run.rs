@@ -81,7 +81,9 @@ impl Invocation {
     pub fn from_env() -> Invocation {
         Invocation {
             command: Some(std::env::args().collect::<Vec<_>>().join(" ")),
-            agent_session: std::env::var("CLAUDE_CODE_SESSION_ID").ok().filter(|s| !s.is_empty()),
+            agent_session: std::env::var("CLAUDE_CODE_SESSION_ID")
+                .ok()
+                .filter(|s| !s.is_empty()),
             tool_use_id: None,
         }
     }
@@ -95,9 +97,15 @@ fn now_ms() -> String {
 
 /// `agent` header pointer from the environment. The transcript is looked up by file name only, never opened.
 pub(crate) fn agent_ref() -> Option<AgentRef> {
-    let session_id = std::env::var("CLAUDE_CODE_SESSION_ID").ok().filter(|s| !s.is_empty())?;
+    let session_id = std::env::var("CLAUDE_CODE_SESSION_ID")
+        .ok()
+        .filter(|s| !s.is_empty())?;
     let transcript = transcript_path(&session_id);
-    Some(AgentRef { source: "claude-code".into(), session_id, transcript })
+    Some(AgentRef {
+        source: "claude-code".into(),
+        session_id,
+        transcript,
+    })
 }
 
 /// `<config dir>/projects/*/<session>.jsonl` if that file exists (checked by name only, never opened).
@@ -105,7 +113,9 @@ pub(crate) fn transcript_path(session_id: &str) -> Option<String> {
     if session_id.contains(['/', '\\']) {
         return None;
     }
-    let cfg = std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".claude")))?;
+    let cfg = std::env::var_os("CLAUDE_CONFIG_DIR")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".claude")))?;
     fs::read_dir(cfg.join("projects"))
         .ok()?
         .flatten()
@@ -133,7 +143,12 @@ impl Replayed {
     /// A replay is only `ok` when the run's last tick is hashed; `act` resumes a run regardless (it hashes the tick).
     pub fn require_hashed_tail(&self) -> Result<()> {
         match self.unhashed_tail {
-            Some(h) => bail!("inputs run to tick {} but the last hash is at tick {h}: ticks {}..{} are not hash-verified", self.ticks, h + 1, self.ticks),
+            Some(h) => bail!(
+                "inputs run to tick {} but the last hash is at tick {h}: ticks {}..{} are not hash-verified",
+                self.ticks,
+                h + 1,
+                self.ticks
+            ),
             None => Ok(()),
         }
     }
@@ -160,11 +175,22 @@ struct Driven {
 
 impl Run {
     /// Start a new run: hello, reset, header, hash at tick 0.
-    pub fn create(game: &Game, seed: u32, start: Option<String>, mode: Mode, allow_dirty: bool, strict: bool, extra: Extra) -> Result<Run> {
+    pub fn create(
+        game: &Game,
+        seed: u32,
+        start: Option<String>,
+        mode: Mode,
+        allow_dirty: bool,
+        strict: bool,
+        extra: Extra,
+    ) -> Result<Run> {
         let live = game.live_workdir();
         let plan = crate::pin::plan(&live, allow_dirty, game)?;
         let created = humantime::format_rfc3339_seconds(std::time::SystemTime::now()).to_string();
-        let dir = new_run_dir(&game.runs_dir(), &format!("{}-s{seed}", created.replace(['-', ':'], "")))?;
+        let dir = new_run_dir(
+            &game.runs_dir(),
+            &format!("{}-s{seed}", created.replace(['-', ':'], "")),
+        )?;
         let made = Run::create_in(game, &dir, plan, seed, start, mode, created, strict, extra);
         if made.is_err() {
             let _ = fs::remove_dir_all(&dir);
@@ -174,7 +200,17 @@ impl Run {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn create_in(game: &Game, dir: &Path, plan: Option<crate::pin::Plan>, seed: u32, start: Option<String>, mode: Mode, created: String, strict: bool, extra: Extra) -> Result<Run> {
+    fn create_in(
+        game: &Game,
+        dir: &Path,
+        plan: Option<crate::pin::Plan>,
+        seed: u32,
+        start: Option<String>,
+        mode: Mode,
+        created: String,
+        strict: bool,
+        extra: Extra,
+    ) -> Result<Run> {
         let (build, workdir) = match plan {
             Some(p) => {
                 let (b, w) = p.materialize(dir)?;
@@ -189,13 +225,26 @@ impl Run {
         }
         let start = start.unwrap_or_else(|| hello.starts[0].clone());
         if !hello.starts.contains(&start) {
-            bail!("unknown start {start:?}; the adapter offers {:?}", hello.starts);
+            bail!(
+                "unknown start {start:?}; the adapter offers {:?}",
+                hello.starts
+            );
         }
         let settings = merge_settings(&hello, &game.cfg.settings)?;
         let st = &extra.store;
-        let ends = crate::run_store::Endings::of(&crate::store::runs::Ends { goal: st.goal.clone(), goal_text: st.goal_text.clone(), lose: st.lose.clone(), tick_budget: st.tick_budget }, &hello, 0)?;
+        let ends = crate::run_store::Endings::of(
+            &crate::store::runs::Ends {
+                goal: st.goal.clone(),
+                goal_text: st.goal_text.clone(),
+                lose: st.lose.clone(),
+                tick_budget: st.tick_budget,
+            },
+            &hello,
+            0,
+        )?;
         let opening = adapter.reset(seed, &start, &settings)?;
-        let (hints, told_override) = crate::facts::override_told(&hello.hints, extra.told_file.as_deref());
+        let (hints, told_override) =
+            crate::facts::override_told(&hello.hints, extra.told_file.as_deref());
         let nf = extra.fields;
         let header = Header {
             protocol: PROTOCOL.into(),
@@ -217,7 +266,12 @@ impl Run {
             core: Some(CoreStamp::current()),
             agent: agent_ref(),
             parent: None,
-            facts: Some(extra.facts.unwrap_or_else(|| crate::facts::Facts::default_for(mode, strict)).names()),
+            facts: Some(
+                extra
+                    .facts
+                    .unwrap_or_else(|| crate::facts::Facts::default_for(mode, strict))
+                    .names(),
+            ),
             profile: crate::facts::infer_profile(game.cfg.profile.as_deref(), &hello.event_kinds),
             auto_advance: extra.auto_advance,
             told_override,
@@ -234,7 +288,19 @@ impl Run {
         // with only `run.id` (the next acquire writes the files), or nothing.
         let opening_events = opening
             .into_iter()
-            .map(|e| event_row(&header, &TraceEvent { tick: 0, t_ms: 0, kind: EventKind::Game(e.kind), span: e.span, data: e.data, sources: e.sources }))
+            .map(|e| {
+                event_row(
+                    &header,
+                    &TraceEvent {
+                        tick: 0,
+                        t_ms: 0,
+                        kind: EventKind::Game(e.kind),
+                        span: e.span,
+                        data: e.data,
+                        sources: e.sources,
+                    },
+                )
+            })
             .collect::<Result<Vec<_>>>()?;
         let hash0 = adapter.state_hash()?;
         if hash0.tick != 0 {
@@ -242,7 +308,8 @@ impl Run {
         }
         let workspace = crate::store::workspace_for(&game.runs_dir())?;
         let mut conn = crate::store::open(&workspace)?;
-        let row = crate::run_store::new_run_row(&header, dir, extra.store, opening_events, hash0.hash)?;
+        let row =
+            crate::run_store::new_run_row(&header, dir, extra.store, opening_events, hash0.hash)?;
         let id = crate::store::runs::create_run(&mut conn, &row)?;
         let linked = (|| -> Result<crate::store::lock::RunLock> {
             crate::store::runs::write_run_id(dir, &id)?;
@@ -253,7 +320,11 @@ impl Run {
         let lock = match linked {
             Ok(l) => l,
             Err(e) => {
-                let _ = crate::store::commit::close_run(&mut conn, &id, crate::store::runs::EndReason::ClosedByHarness); // no orphan stays open
+                let _ = crate::store::commit::close_run(
+                    &mut conn,
+                    &id,
+                    crate::store::runs::EndReason::ClosedByHarness,
+                ); // no orphan stays open
                 return Err(e);
             }
         };
@@ -264,8 +335,32 @@ impl Run {
     }
 
     /// A run around a live adapter at `tick`, with no store link (the callers add it).
-    pub(crate) fn engine(dir: &Path, header: Header, hello: Hello, adapter: Adapter, tick: u64) -> Run {
-        Run { dir: dir.to_path_buf(), header, hello, adapter: Some(adapter), tick, last_hash_tick: None, closed: false, invocation: Invocation::from_env(), harness: false, autocommit: false, died: false, over: false, stop_if: vec![], stopped: None, cut: false, store: None, watch: None }
+    pub(crate) fn engine(
+        dir: &Path,
+        header: Header,
+        hello: Hello,
+        adapter: Adapter,
+        tick: u64,
+    ) -> Run {
+        Run {
+            dir: dir.to_path_buf(),
+            header,
+            hello,
+            adapter: Some(adapter),
+            tick,
+            last_hash_tick: None,
+            closed: false,
+            invocation: Invocation::from_env(),
+            harness: false,
+            autocommit: false,
+            died: false,
+            over: false,
+            stop_if: vec![],
+            stopped: None,
+            cut: false,
+            store: None,
+            watch: None,
+        }
     }
 
     /// Spawn a fresh adapter, reset with the header's parameters and replay every input,
@@ -276,62 +371,109 @@ impl Run {
     }
 
     /// `replay`, also calling `layout` at each observed tick when the adapter has the capability.
-    pub fn replay_with(dir: &Path, game: &Game, observe: &[u64], layout: bool) -> Result<(Run, Replayed)> {
+    pub fn replay_with(
+        dir: &Path,
+        game: &Game,
+        observe: &[u64],
+        layout: bool,
+    ) -> Result<(Run, Replayed)> {
         Run::replay_as(dir, game, observe, layout, None)
     }
 
     /// `replay_with`, perceiving in `mode` instead of the run's own when given.
-    pub fn replay_as(dir: &Path, game: &Game, observe: &[u64], layout: bool, mode: Option<Mode>) -> Result<(Run, Replayed)> {
+    pub fn replay_as(
+        dir: &Path,
+        game: &Game,
+        observe: &[u64],
+        layout: bool,
+        mode: Option<Mode>,
+    ) -> Result<(Run, Replayed)> {
         let trace = read_jsonl(&dir.join(TRACE))?;
         Self::replay_records(dir, game, observe, layout, mode, &trace)
     }
 
     /// Verify exactly these trace records so a score can consume the same snapshot.
-    pub fn replay_records(dir: &Path, game: &Game, observe: &[u64], layout: bool, mode: Option<Mode>, trace: &[TraceRecord]) -> Result<(Run, Replayed)> {
+    pub fn replay_records(
+        dir: &Path,
+        game: &Game,
+        observe: &[u64],
+        layout: bool,
+        mode: Option<Mode>,
+        trace: &[TraceRecord],
+    ) -> Result<(Run, Replayed)> {
         let e = match Run::replay_inner(dir, game, observe, layout, mode, trace) {
             Ok(r) => return Ok(r),
             Err(e) => e,
         };
         // On a hash mismatch with a state_dump adapter, say what differs.
-        match e.downcast_ref::<HashMismatch>().and_then(|m| crate::dump::diagnose(dir, game, m.tick, m.last_ok)) {
+        match e
+            .downcast_ref::<HashMismatch>()
+            .and_then(|m| crate::dump::diagnose(dir, game, m.tick, m.last_ok))
+        {
             Some(d) => Err(anyhow::anyhow!("{e:#}\n{d}")),
             None => Err(e),
         }
     }
 
-    fn replay_inner(dir: &Path, game: &Game, observe: &[u64], layout: bool, mode: Option<Mode>, trace: &[TraceRecord]) -> Result<(Run, Replayed)> {
+    fn replay_inner(
+        dir: &Path,
+        game: &Game,
+        observe: &[u64],
+        layout: bool,
+        mode: Option<Mode>,
+        trace: &[TraceRecord],
+    ) -> Result<(Run, Replayed)> {
         let Some(TraceRecord::Header(header)) = trace.first().cloned() else {
             bail!("{}: first line is not a header", dir.join(TRACE).display());
         };
-        let closed = trace.iter().any(|r| matches!(r, TraceRecord::Event(e) if e.kind == EventKind::Core(CoreKind::RunEnd)));
+        let closed = trace.iter().any(
+            |r| matches!(r, TraceRecord::Event(e) if e.kind == EventKind::Core(CoreKind::RunEnd)),
+        );
         let inputs: Vec<InputRecord> = read_jsonl(&dir.join(INPUTS))?;
         let hashes: Vec<HashRecord> = read_jsonl(&dir.join(HASHES))?;
         if hashes.is_empty() {
             bail!("{}: no hashes recorded, nothing to verify", dir.display());
         }
         if hashes.windows(2).any(|w| w[1].tick <= w[0].tick) {
-            bail!("{}: hash ticks are not increasing", dir.join(HASHES).display());
+            bail!(
+                "{}: hash ticks are not increasing",
+                dir.join(HASHES).display()
+            );
         }
 
         let (mut adapter, hello) = Adapter::spawn(&game.cfg.adapter, &game.workdir())?;
         if hello.game != header.game {
-            bail!("run is for game {:?}, adapter is {:?}", header.game, hello.game);
+            bail!(
+                "run is for game {:?}, adapter is {:?}",
+                header.game,
+                hello.game
+            );
         }
         if hello.game_version != header.game_version || hello.tick_rate != header.tick_rate {
             crate::lexicon::warn(&format!(
                 "warning: recorded with {} v{} at {} Hz, replaying with v{} at {} Hz",
-                header.game, header.game_version, header.tick_rate, hello.game_version, hello.tick_rate
+                header.game,
+                header.game_version,
+                header.tick_rate,
+                hello.game_version,
+                hello.tick_rate
             ));
         }
         let git = git_rev(&game.workdir());
         if header.build.is_none() && git != header.git {
-            crate::lexicon::warn(&format!("warning: recorded at git {:?}, replaying at {:?}", header.git, git));
+            crate::lexicon::warn(&format!(
+                "warning: recorded at git {:?}, replaying at {:?}",
+                header.git, git
+            ));
         }
         let mode = mode.unwrap_or(header.mode);
         check_mode(&hello, mode)?;
         let opening = adapter.reset(header.seed, &header.start, &header.settings)?;
         // A recording that does not declare the experimental flight kinds ignores them in the replay (11.3, replay consumers).
-        let undeclared: Vec<&str> = crate::facts::EXPERIENCE_KINDS.into_iter().filter(|k| !header.event_kinds.iter().any(|d| d.kind == *k)).collect();
+        let undeclared: Vec<&str> = crate::facts::EXPERIENCE_KINDS
+            .into_iter()
+            .filter(|k| !header.event_kinds.iter().any(|d| d.kind == *k))
+            .collect();
         let mut added: BTreeMap<String, usize> = BTreeMap::new();
         let mut drop_added = |evs: Vec<Event>| -> Vec<Event> {
             evs.into_iter()
@@ -352,7 +494,10 @@ impl Run {
             if let TraceRecord::Event(e) = r
                 && let EventKind::Game(kind) = &e.kind
             {
-                recorded.entry(e.tick).or_default().push(canonical(kind, &e.span, &e.data));
+                recorded
+                    .entry(e.tick)
+                    .or_default()
+                    .push(canonical(kind, &e.span, &e.data));
             }
         }
         recorded.values_mut().for_each(|v| v.sort());
@@ -365,15 +510,31 @@ impl Run {
         let mut next = 0usize; // index of the next hash to verify
         let mut last_ok: Option<u64> = None;
         let layout = layout && hello.capabilities.contains(&Capability::Layout);
-        let mut at_stop = |adapter: &mut Adapter, tick: u64, observed: &mut Vec<Sample>| -> Result<()> {
-            verify(adapter, &hashes, &mut next, &mut last_ok, tick).with_context(|| format!("verifying tick {tick}"))?;
-            if observe.binary_search(&tick).is_ok() {
-                let perception = adapter.perceive(mode).with_context(|| format!("perceiving tick {tick}"))?;
-                let layout = if layout { Some(adapter.layout().with_context(|| format!("layout at tick {tick}"))?) } else { None };
-                observed.push(Sample { tick, perception, layout });
-            }
-            Ok(())
-        };
+        let mut at_stop =
+            |adapter: &mut Adapter, tick: u64, observed: &mut Vec<Sample>| -> Result<()> {
+                verify(adapter, &hashes, &mut next, &mut last_ok, tick)
+                    .with_context(|| format!("verifying tick {tick}"))?;
+                if observe.binary_search(&tick).is_ok() {
+                    let perception = adapter
+                        .perceive(mode)
+                        .with_context(|| format!("perceiving tick {tick}"))?;
+                    let layout = if layout {
+                        Some(
+                            adapter
+                                .layout()
+                                .with_context(|| format!("layout at tick {tick}"))?,
+                        )
+                    } else {
+                        None
+                    };
+                    observed.push(Sample {
+                        tick,
+                        perception,
+                        layout,
+                    });
+                }
+                Ok(())
+            };
         at_stop(&mut adapter, 0, &mut observed)?;
         for input in &inputs {
             let mut left = u64::from(input.frames);
@@ -393,7 +554,10 @@ impl Run {
             }
         }
         if let Some(h) = hashes.get(next) {
-            bail!("hash recorded at tick {} but inputs end at tick {tick}", h.tick);
+            bail!(
+                "hash recorded at tick {} but inputs end at tick {tick}",
+                h.tick
+            );
         }
         if let Some((&t, _)) = recorded.range(tick + 1..).next() {
             bail!("trace has events at tick {t} but inputs end at tick {tick}");
@@ -404,13 +568,22 @@ impl Run {
         if n > 0 {
             let have: BTreeSet<u64> = hashes.iter().map(|h| h.tick).collect();
             if let Some(t) = (0..=tick).step_by(n as usize).find(|t| !have.contains(t)) {
-                bail!("{}: no hash recorded at tick {t} (hash_interval {n}): the hash file is missing lines", dir.join(HASHES).display());
+                bail!(
+                    "{}: no hash recorded at tick {t} (hash_interval {n}): the hash file is missing lines",
+                    dir.join(HASHES).display()
+                );
             }
         }
         check_acts(trace, &inputs, tick)?;
         let failed = trace.iter().any(|r| matches!(r, TraceRecord::Event(e) if e.kind == EventKind::Core(CoreKind::RunEnd) && e.data["reason"] == "adapter_error"));
         let unhashed_tail = last_hash_tick.filter(|&h| h < tick && !failed);
-        let replayed = Replayed { ticks: tick, hashes: hashes.len(), observed, added, unhashed_tail };
+        let replayed = Replayed {
+            ticks: tick,
+            hashes: hashes.len(),
+            observed,
+            added,
+            unhashed_tail,
+        };
         let mut run = Run::engine(dir, header, hello, adapter, tick);
         run.last_hash_tick = last_hash_tick;
         run.closed = closed;
@@ -419,8 +592,16 @@ impl Run {
 
     /// A fresh adapter replayed through tick `until` (inputs split as needed, nothing verified),
     /// with the game events of ticks after `collect_after`.
-    pub fn replay_prefix(dir: &Path, game: &Game, until: u64, collect_after: u64) -> Result<(Adapter, Hello, Vec<Event>)> {
-        let Some(TraceRecord::Header(header)) = read_jsonl::<TraceRecord>(&dir.join(TRACE))?.into_iter().next() else {
+    pub fn replay_prefix(
+        dir: &Path,
+        game: &Game,
+        until: u64,
+        collect_after: u64,
+    ) -> Result<(Adapter, Hello, Vec<Event>)> {
+        let Some(TraceRecord::Header(header)) = read_jsonl::<TraceRecord>(&dir.join(TRACE))?
+            .into_iter()
+            .next()
+        else {
             bail!("{}: first line is not a header", dir.join(TRACE).display());
         };
         let inputs: Vec<InputRecord> = read_jsonl(&dir.join(INPUTS))?;
@@ -433,7 +614,12 @@ impl Run {
                 break;
             }
             let frames = u64::from(input.frames).min(until - tick);
-            events.extend(adapter.step(&hello, &input.buttons, frames as u32, tick)?.into_iter().filter(|e| e.tick > collect_after));
+            events.extend(
+                adapter
+                    .step(&hello, &input.buttons, frames as u32, tick)?
+                    .into_iter()
+                    .filter(|e| e.tick > collect_after),
+            );
             tick += frames;
         }
         if tick < until {
@@ -443,13 +629,19 @@ impl Run {
     }
 
     fn adapter(&mut self) -> &mut Adapter {
-        self.adapter.as_mut().expect("adapter alive while the run is open")
+        self.adapter
+            .as_mut()
+            .expect("adapter alive while the run is open")
     }
 
     /// Consecutive buttonless steps of at most 2 frames at the end of inputs.jsonl.
     pub fn trailing_idle_steps(&self) -> Result<usize> {
         let inputs: Vec<InputRecord> = read_jsonl(&self.dir.join(INPUTS))?;
-        Ok(inputs.iter().rev().take_while(|i| i.buttons.is_empty() && i.frames <= 2).count())
+        Ok(inputs
+            .iter()
+            .rev()
+            .take_while(|i| i.buttons.is_empty() && i.frames <= 2)
+            .count())
     }
 
     /// Nothing more of the call may run: the player died, the run met its end, the call's own `stop-if` was met, or the run is closed.
@@ -462,7 +654,12 @@ impl Run {
     }
 
     /// `tip` names a harness hint shown with this step; it is recorded in the act event.
-    pub fn step(&mut self, buttons: &[String], frames: u32, tip: Option<&str>) -> Result<Vec<Event>> {
+    pub fn step(
+        &mut self,
+        buttons: &[String],
+        frames: u32,
+        tip: Option<&str>,
+    ) -> Result<Vec<Event>> {
         self.step_until(buttons, frames, None, tip)
     }
 
@@ -472,7 +669,13 @@ impl Run {
     /// The records are appended to the run directory (the observation is built from them) and collected in the
     /// store link's pending outcome; nothing is in the database until `commit_call` (or, with `autocommit`, until
     /// this method returns). On adapter failure nothing of the step is kept and the run is closed.
-    pub fn step_until(&mut self, buttons: &[String], frames: u32, until: Option<Until>, tip: Option<&str>) -> Result<Vec<Event>> {
+    pub fn step_until(
+        &mut self,
+        buttons: &[String],
+        frames: u32,
+        until: Option<Until>,
+        tip: Option<&str>,
+    ) -> Result<Vec<Event>> {
         self.ensure_steppable()?;
         self.clear_halt();
         // Mark before stepping so any failure below leaves the engine stale on rollback.
@@ -481,7 +684,14 @@ impl Run {
         let requested = u64::from(frames);
         let wall_start = now_ms();
         match self.drive(buttons, frames, until.map(|u| u.1)) {
-            Ok(Driven { tick, events, hashes, died, over, stopped }) => {
+            Ok(Driven {
+                tick,
+                events,
+                hashes,
+                died,
+                over,
+                stopped,
+            }) => {
                 let frames = (tick - start) as u32;
                 let mut data = json!({"buttons": buttons, "frames": frames});
                 if let Some((name, _)) = until {
@@ -496,15 +706,45 @@ impl Run {
                 let act = self.event(self.tick, EventKind::Core(CoreKind::Act), data);
                 let mut trace = vec![TraceRecord::Event(act)];
                 for e in &events {
-                    trace.push(TraceRecord::Event(self.event(e.tick, EventKind::Game(e.kind.clone()), e.data.clone()).span(e.span.clone()).sources(e.sources.clone())));
+                    trace.push(TraceRecord::Event(
+                        self.event(e.tick, EventKind::Game(e.kind.clone()), e.data.clone())
+                            .span(e.span.clone())
+                            .sources(e.sources.clone()),
+                    ));
                 }
-                let rows = trace.iter().map(|r| if let TraceRecord::Event(e) = r { event_row(&self.header, e) } else { unreachable!("only events") }).collect::<Result<Vec<_>>>()?;
-                let input = InputRow { start_tick: start, ticks: u64::from(frames), buttons: serde_json::to_string(buttons)? };
-                append(&self.dir.join(INPUTS), &[InputRecord { buttons: buttons.to_vec(), frames }])?;
+                let rows = trace
+                    .iter()
+                    .map(|r| {
+                        if let TraceRecord::Event(e) = r {
+                            event_row(&self.header, e)
+                        } else {
+                            unreachable!("only events")
+                        }
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                let input = InputRow {
+                    start_tick: start,
+                    ticks: u64::from(frames),
+                    buttons: serde_json::to_string(buttons)?,
+                };
+                append(
+                    &self.dir.join(INPUTS),
+                    &[InputRecord {
+                        buttons: buttons.to_vec(),
+                        frames,
+                    }],
+                )?;
                 append(&self.dir.join(TRACE), &trace)?;
                 append(&self.dir.join(HASHES), &hashes)?;
                 let wall_end = now_ms();
-                let stamp = WallStamp { tick: start, frames, wall_start: wall_start.clone(), wall_end: wall_end.clone(), command: self.invocation.command.clone(), agent_session: self.invocation.agent_session.clone() };
+                let stamp = WallStamp {
+                    tick: start,
+                    frames,
+                    wall_start: wall_start.clone(),
+                    wall_end: wall_end.clone(),
+                    command: self.invocation.command.clone(),
+                    agent_session: self.invocation.agent_session.clone(),
+                };
                 append(&self.dir.join(WALL), &[stamp])?;
                 if let Some(h) = hashes.last() {
                     self.last_hash_tick = Some(h.tick);
@@ -515,7 +755,9 @@ impl Run {
                 let st = self.store_mut()?;
                 st.pending.inputs.push(input);
                 st.pending.events.extend(rows);
-                st.pending.hashes.extend(hashes.into_iter().map(|h| (h.tick, h.hash)));
+                st.pending
+                    .hashes
+                    .extend(hashes.into_iter().map(|h| (h.tick, h.hash)));
                 st.pending.wall_start.get_or_insert(wall_start);
                 st.pending.wall_end = Some(wall_end);
                 if self.autocommit {
@@ -535,7 +777,12 @@ impl Run {
     /// for what a step is (design section 11), so it applies to every step: a player's, autoplay's and `--auto-advance`'s.
     /// The same holds for what ends the run: with a goal or a losing event the step also goes one frame at a time and stops on the tick
     /// of that event, and no step passes the run's last tick (`over`; the commit then closes the run).
-    fn drive(&mut self, buttons: &[String], frames: u32, until: Option<&dyn Fn(&Event) -> bool>) -> Result<Driven> {
+    fn drive(
+        &mut self,
+        buttons: &[String],
+        frames: u32,
+        until: Option<&dyn Fn(&Event) -> bool>,
+    ) -> Result<Driven> {
         let n = self.header.hash_interval;
         let ends = std::mem::take(&mut self.store_mut()?.ends);
         let r = self.drive_to(buttons, frames, until, &ends, n);
@@ -543,7 +790,14 @@ impl Run {
         r
     }
 
-    fn drive_to(&mut self, buttons: &[String], frames: u32, until: Option<&dyn Fn(&Event) -> bool>, ends: &crate::run_store::Endings, n: u64) -> Result<Driven> {
+    fn drive_to(
+        &mut self,
+        buttons: &[String],
+        frames: u32,
+        until: Option<&dyn Fn(&Event) -> bool>,
+        ends: &crate::run_store::Endings,
+        n: u64,
+    ) -> Result<Driven> {
         let (mut tick, mut left) = (self.tick, u64::from(frames));
         if let Some(last) = ends.last_tick {
             left = left.min(last.saturating_sub(tick));
@@ -553,12 +807,19 @@ impl Run {
         let fail_kinds = crate::run_store::fail_kinds(&self.header);
         let (mut died, mut over, mut stopped) = (false, false, None);
         while left > 0 {
-            let chunk = if until.is_some() || !ends.events.is_empty() || !self.stop_if.is_empty() { 1 } else { ((tick / n + 1) * n - tick).min(left) };
+            let chunk = if until.is_some() || !ends.events.is_empty() || !self.stop_if.is_empty() {
+                1
+            } else {
+                ((tick / n + 1) * n - tick).min(left)
+            };
             let got = self.adapter().step(&hello, buttons, chunk as u32, tick)?;
             let hit = until.is_some_and(|f| got.iter().any(f));
             died = got.iter().any(|e| fail_kinds.contains(&e.kind));
             over = got.iter().any(|e| ends.events.iter().any(|u| u.matches(e)));
-            stopped = got.iter().find(|e| self.stop_if.iter().any(|u| u.matches(e))).map(|e| (e.kind.clone(), e.tick));
+            stopped = got
+                .iter()
+                .find(|e| self.stop_if.iter().any(|u| u.matches(e)))
+                .map(|e| (e.kind.clone(), e.tick));
             events.extend(got);
             tick += chunk;
             left -= chunk;
@@ -570,7 +831,14 @@ impl Run {
                 break;
             }
         }
-        Ok(Driven { tick, events, hashes, died, over, stopped })
+        Ok(Driven {
+            tick,
+            events,
+            hashes,
+            died,
+            over,
+            stopped,
+        })
     }
 
     pub fn perceive(&mut self) -> Result<Perception> {
@@ -663,7 +931,14 @@ impl Run {
     }
 
     fn event(&self, tick: u64, kind: EventKind, data: serde_json::Value) -> TraceEvent {
-        TraceEvent { tick, t_ms: tick * 1000 / u64::from(self.header.tick_rate), kind, span: None, data, sources: None }
+        TraceEvent {
+            tick,
+            t_ms: tick * 1000 / u64::from(self.header.tick_rate),
+            kind,
+            span: None,
+            data,
+            sources: None,
+        }
     }
 }
 
@@ -706,21 +981,33 @@ fn check_acts(trace: &[TraceRecord], inputs: &[InputRecord], total: u64) -> Resu
         }
         let frames = e.data["frames"].as_u64().unwrap_or(0);
         if e.tick != next {
-            bail!("act at tick {} but the previous acts end at tick {next}: trace.jsonl and inputs.jsonl disagree", e.tick);
+            bail!(
+                "act at tick {} but the previous acts end at tick {next}: trace.jsonl and inputs.jsonl disagree",
+                e.tick
+            );
         }
-        let want: Vec<&str> = e.data["buttons"].as_array().map_or(vec![], |b| b.iter().filter_map(|x| x.as_str()).collect());
+        let want: Vec<&str> = e.data["buttons"]
+            .as_array()
+            .map_or(vec![], |b| b.iter().filter_map(|x| x.as_str()).collect());
         let mut at = e.tick;
         while at < e.tick + frames {
-            let Some((end, got)) = held.iter().find(|(end, _)| *end > at) else { bail!("act at tick {} runs past the inputs", e.tick) };
+            let Some((end, got)) = held.iter().find(|(end, _)| *end > at) else {
+                bail!("act at tick {} runs past the inputs", e.tick)
+            };
             if got.iter().map(String::as_str).collect::<Vec<_>>() != want {
-                bail!("act at tick {} says buttons {want:?} but inputs.jsonl holds {got:?} at tick {at}", e.tick);
+                bail!(
+                    "act at tick {} says buttons {want:?} but inputs.jsonl holds {got:?} at tick {at}",
+                    e.tick
+                );
             }
             at = (*end).min(e.tick + frames);
         }
         next += frames;
     }
     if next != total {
-        bail!("acts cover {next} ticks, inputs.jsonl {total}: trace.jsonl and inputs.jsonl disagree");
+        bail!(
+            "acts cover {next} ticks, inputs.jsonl {total}: trace.jsonl and inputs.jsonl disagree"
+        );
     }
     Ok(())
 }
@@ -730,18 +1017,34 @@ fn canonical(kind: &str, span: &Option<String>, data: &serde_json::Value) -> Str
 }
 
 /// Compare replayed events in `lo..=hi` with the recorded ones, per tick, as multisets.
-fn compare_events(recorded: &BTreeMap<u64, Vec<String>>, events: &[Event], lo: u64, hi: u64) -> Result<()> {
+fn compare_events(
+    recorded: &BTreeMap<u64, Vec<String>>,
+    events: &[Event],
+    lo: u64,
+    hi: u64,
+) -> Result<()> {
     let mut replayed: BTreeMap<u64, Vec<String>> = BTreeMap::new();
     for e in events {
-        replayed.entry(e.tick).or_default().push(canonical(&e.kind, &e.span, &e.data));
+        replayed
+            .entry(e.tick)
+            .or_default()
+            .push(canonical(&e.kind, &e.span, &e.data));
     }
     replayed.values_mut().for_each(|v| v.sort());
-    let ticks: BTreeSet<u64> = recorded.range(lo..=hi).map(|(t, _)| *t).chain(replayed.keys().copied()).collect();
+    let ticks: BTreeSet<u64> = recorded
+        .range(lo..=hi)
+        .map(|(t, _)| *t)
+        .chain(replayed.keys().copied())
+        .collect();
     for t in ticks {
         let (a, b) = (recorded.get(&t), replayed.get(&t));
         if a != b {
             let show = |v: Option<&Vec<String>>| v.map_or("[]".to_string(), |v| v.join(", "));
-            bail!("event mismatch at tick {t}: recorded {}, replayed {}", show(a), show(b));
+            bail!(
+                "event mismatch at tick {t}: recorded {}, replayed {}",
+                show(a),
+                show(b)
+            );
         }
     }
     Ok(())
@@ -764,13 +1067,27 @@ impl std::fmt::Display for HashMismatch {
 impl std::error::Error for HashMismatch {}
 
 /// Verify every recorded hash at `tick`, advancing `next`.
-fn verify(adapter: &mut Adapter, hashes: &[HashRecord], next: &mut usize, last_ok: &mut Option<u64>, tick: u64) -> Result<()> {
+fn verify(
+    adapter: &mut Adapter,
+    hashes: &[HashRecord],
+    next: &mut usize,
+    last_ok: &mut Option<u64>,
+    tick: u64,
+) -> Result<()> {
     while let Some(h) = hashes.get(*next).filter(|h| h.tick == tick) {
         let got = adapter.state_hash()?;
         if got.hash != h.hash {
             let since = last_ok.map_or("none".to_string(), |t| format!("tick {t}"));
-            let msg = format!("hash mismatch at tick {tick} (last match: {since}): recorded {}, replayed {}", h.hash, got.hash);
-            return Err(HashMismatch { tick, last_ok: *last_ok, msg }.into());
+            let msg = format!(
+                "hash mismatch at tick {tick} (last match: {since}): recorded {}, replayed {}",
+                h.hash, got.hash
+            );
+            return Err(HashMismatch {
+                tick,
+                last_ok: *last_ok,
+                msg,
+            }
+            .into());
         }
         *last_ok = Some(tick);
         *next += 1;
@@ -780,7 +1097,9 @@ fn verify(adapter: &mut Adapter, hashes: &[HashRecord], next: &mut usize, last_o
 
 /// The adapter's declared defaults overlaid with playtrace.toml; unknown keys are refused.
 pub fn merge_settings(hello: &Hello, overrides: &Object) -> Result<Object> {
-    let Some(defaults) = &hello.settings else { return Ok(overrides.clone()) };
+    let Some(defaults) = &hello.settings else {
+        return Ok(overrides.clone());
+    };
     if let Some(k) = overrides.keys().find(|k| !defaults.contains_key(*k)) {
         let known: Vec<&String> = defaults.keys().collect();
         bail!("unknown setting {k:?} in playtrace.toml; the adapter accepts {known:?}");
@@ -800,7 +1119,11 @@ fn check_mode(hello: &Hello, mode: Mode) -> Result<()> {
 pub(crate) fn new_run_dir(runs: &Path, base: &str) -> Result<PathBuf> {
     fs::create_dir_all(runs).with_context(|| format!("creating {}", runs.display()))?;
     for n in 1.. {
-        let dir = runs.join(if n == 1 { base.to_string() } else { format!("{base}-{n}") });
+        let dir = runs.join(if n == 1 {
+            base.to_string()
+        } else {
+            format!("{base}-{n}")
+        });
         match fs::create_dir(&dir) {
             Ok(()) => return Ok(dir),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
@@ -812,8 +1135,15 @@ pub(crate) fn new_run_dir(runs: &Path, base: &str) -> Result<PathBuf> {
 
 fn git_rev(dir: &Path) -> Option<String> {
     let git = |args: &[&str]| {
-        let out = std::process::Command::new("git").arg("-C").arg(dir).args(args).output().ok()?;
-        out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .output()
+            .ok()?;
+        out.status
+            .success()
+            .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
     };
     let rev = git(&["rev-parse", "HEAD"])?;
     let dirty = !git(&["status", "--porcelain", "--untracked-files=no"])?.is_empty();
@@ -821,13 +1151,18 @@ fn git_rev(dir: &Path) -> Option<String> {
 }
 
 pub(crate) fn append<T: Serialize>(path: &Path, records: &[T]) -> Result<()> {
-    let mut f = OpenOptions::new().create(true).append(true).open(path).with_context(|| crate::player_text::opening(path))?;
+    let mut f = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .with_context(|| crate::player_text::opening(path))?;
     let mut buf = String::new();
     for r in records {
         buf += &serde_json::to_string(r)?;
         buf.push('\n');
     }
-    f.write_all(buf.as_bytes()).with_context(|| format!("writing {}", path.display()))
+    f.write_all(buf.as_bytes())
+        .with_context(|| format!("writing {}", path.display()))
 }
 
 pub fn read_jsonl<T: DeserializeOwned>(path: &Path) -> Result<Vec<T>> {
@@ -838,7 +1173,9 @@ pub fn read_jsonl<T: DeserializeOwned>(path: &Path) -> Result<Vec<T>> {
         if line.trim().is_empty() {
             continue;
         }
-        out.push(serde_json::from_str(&line).with_context(|| format!("{}:{}", path.display(), i + 1))?);
+        out.push(
+            serde_json::from_str(&line).with_context(|| format!("{}:{}", path.display(), i + 1))?,
+        );
     }
     Ok(out)
 }

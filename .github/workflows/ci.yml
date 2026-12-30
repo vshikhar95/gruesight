@@ -60,7 +60,7 @@ jobs:
       - if: steps.scope.outputs.rust == 'all' && runner.os == 'macOS'
         run: brew install luajit ffmpeg
       - if: steps.scope.outputs.rust != 'none'
-        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy --component rustfmt
       - if: steps.scope.outputs.rust != 'none'
         uses: Swatinem/rust-cache@v2.9.3   # the compiled dependencies. Saved on main only: a pull request can read main's cache, but no other pull request's.
         with:

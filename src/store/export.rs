@@ -39,7 +39,10 @@ use std::io::Write;
 use std::path::Path;
 
 use super::runs::read_run;
-use crate::protocol::{CoreKind, EventKind, HashRecord, Header, InputRecord, RunEndData, Sources, TraceEvent, TraceRecord, WallStamp};
+use crate::protocol::{
+    CoreKind, EventKind, HashRecord, Header, InputRecord, RunEndData, Sources, TraceEvent,
+    TraceRecord, WallStamp,
+};
 use crate::run::{HASHES, INPUTS, Invocation, TRACE, WALL};
 
 pub const HEADER_FILE: &str = "header.json";
@@ -75,7 +78,10 @@ impl RunExport {
             h.update(b"\n");
             h.update(bytes);
         }
-        RunExport { files, run_sha256: h.finalize().iter().map(|b| format!("{b:02x}")).collect() }
+        RunExport {
+            files,
+            run_sha256: h.finalize().iter().map(|b| format!("{b:02x}")).collect(),
+        }
     }
 
     /// Write the files into `dir` (created if missing). An existing file is never overwritten.
@@ -83,12 +89,21 @@ impl RunExport {
     pub fn write_to(&self, dir: &Path) -> Result<()> {
         std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
         for (name, _) in &self.files {
-            ensure!(!dir.join(name).exists(), "{} already exists; export into an empty folder", dir.join(name).display());
+            ensure!(
+                !dir.join(name).exists(),
+                "{} already exists; export into an empty folder",
+                dir.join(name).display()
+            );
         }
         for (name, bytes) in &self.files {
             let path = dir.join(name);
-            let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&path).with_context(|| format!("creating {}", path.display()))?;
-            f.write_all(bytes).with_context(|| format!("writing {}", path.display()))?;
+            let mut f = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path)
+                .with_context(|| format!("creating {}", path.display()))?;
+            f.write_all(bytes)
+                .with_context(|| format!("writing {}", path.display()))?;
         }
         Ok(())
     }
@@ -98,7 +113,11 @@ impl RunExport {
 /// Refuses a target inside a git work tree (a run export is data, not something to commit by accident).
 pub fn export_run(c: &Connection, run: &str, out: &Path) -> Result<String> {
     if let Some(root) = git_work_tree_of(out)? {
-        bail!("refusing to export into {}: it is inside the git work tree {}", out.display(), root.display());
+        bail!(
+            "refusing to export into {}: it is inside the git work tree {}",
+            out.display(),
+            root.display()
+        );
     }
     let tx = c.unchecked_transaction()?;
     let export = read_export_in(&tx, run)?;
@@ -111,7 +130,10 @@ pub fn export_run(c: &Connection, run: &str, out: &Path) -> Result<String> {
 /// `dir` need not exist. No `git` subprocess.
 fn git_work_tree_of(dir: &Path) -> Result<Option<std::path::PathBuf>> {
     let real = super::realpath(&std::env::current_dir()?.join(dir))?;
-    Ok(real.ancestors().find(|a| a.join(".git").symlink_metadata().is_ok()).map(Path::to_path_buf))
+    Ok(real
+        .ancestors()
+        .find(|a| a.join(".git").symlink_metadata().is_ok())
+        .map(Path::to_path_buf))
 }
 
 /// The run's export, read in one read transaction of its own.
@@ -124,9 +146,16 @@ pub fn read_export(c: &Connection, run: &str) -> Result<RunExport> {
 /// `read_export` inside a transaction the caller already holds.
 pub(super) fn read_export_in(c: &Connection, run: &str) -> Result<RunExport> {
     let r = read_run(c, run)?.with_context(|| format!("no such run {run}"))?;
-    let header_json: String = c.query_row("SELECT header_json FROM runs WHERE id = ?1", [run], |x| x.get(0))?;
-    let header: Header = serde_json::from_str(&header_json).with_context(|| format!("run {run}: header_json is not a run header"))?;
-    ensure!(header.tick_rate > 0, "run {run}: the header's tick_rate is 0, so no event time can be derived");
+    let header_json: String =
+        c.query_row("SELECT header_json FROM runs WHERE id = ?1", [run], |x| {
+            x.get(0)
+        })?;
+    let header: Header = serde_json::from_str(&header_json)
+        .with_context(|| format!("run {run}: header_json is not a run header"))?;
+    ensure!(
+        header.tick_rate > 0,
+        "run {run}: the header's tick_rate is 0, so no event time can be derived"
+    );
 
     let mut header_file = serde_json::to_vec(&header)?;
     header_file.push(b'\n');
@@ -134,46 +163,111 @@ pub(super) fn read_export_in(c: &Connection, run: &str) -> Result<RunExport> {
     // Inputs must tile [0, run tick): a replay from tick 0 needs every tick covered.
     let mut inputs = vec![];
     let mut at = 0u64;
-    let mut stmt = c.prepare("SELECT start_tick, ticks, buttons_json FROM inputs WHERE run_id = ?1 ORDER BY start_tick")?;
-    for row in stmt.query_map([run], |x| Ok((x.get::<_, u64>(0)?, x.get::<_, u64>(1)?, x.get::<_, String>(2)?)))? {
+    let mut stmt = c.prepare(
+        "SELECT start_tick, ticks, buttons_json FROM inputs WHERE run_id = ?1 ORDER BY start_tick",
+    )?;
+    for row in stmt.query_map([run], |x| {
+        Ok((
+            x.get::<_, u64>(0)?,
+            x.get::<_, u64>(1)?,
+            x.get::<_, String>(2)?,
+        ))
+    })? {
         let (start, ticks, buttons) = row?;
-        ensure!(start == at, "run {run}: inputs jump from tick {at} to {start}; the run cannot be replayed from tick 0");
-        let buttons: Vec<String> = serde_json::from_str(&buttons).with_context(|| format!("run {run}: buttons at tick {start} are not a list of names"))?;
-        inputs.push(InputRecord { buttons, frames: u32::try_from(ticks).with_context(|| format!("run {run}: input at tick {start} has {ticks} ticks"))? });
+        ensure!(
+            start == at,
+            "run {run}: inputs jump from tick {at} to {start}; the run cannot be replayed from tick 0"
+        );
+        let buttons: Vec<String> = serde_json::from_str(&buttons).with_context(|| {
+            format!("run {run}: buttons at tick {start} are not a list of names")
+        })?;
+        inputs.push(InputRecord {
+            buttons,
+            frames: u32::try_from(ticks)
+                .with_context(|| format!("run {run}: input at tick {start} has {ticks} ticks"))?,
+        });
         at += ticks;
     }
-    ensure!(at == r.tick, "run {run}: inputs cover {at} ticks but the run is at tick {}", r.tick);
+    ensure!(
+        at == r.tick,
+        "run {run}: inputs cover {at} ticks but the run is at tick {}",
+        r.tick
+    );
 
     let mut trace = vec![TraceRecord::Header(header.clone())];
     let t_ms = |tick: u64| tick * 1000 / u64::from(header.tick_rate);
     let mut stmt = c.prepare("SELECT tick, kind, span, data_json, sources_json FROM events WHERE run_id = ?1 ORDER BY tick, ordinal")?;
-    for row in stmt.query_map([run], |x| Ok((x.get::<_, u64>(0)?, x.get::<_, String>(1)?, x.get::<_, Option<String>>(2)?, x.get::<_, String>(3)?, x.get::<_, Option<String>>(4)?)))? {
+    for row in stmt.query_map([run], |x| {
+        Ok((
+            x.get::<_, u64>(0)?,
+            x.get::<_, String>(1)?,
+            x.get::<_, Option<String>>(2)?,
+            x.get::<_, String>(3)?,
+            x.get::<_, Option<String>>(4)?,
+        ))
+    })? {
         let (tick, kind, span, data, sources) = row?;
         let kind = serde_json::from_value::<EventKind>(serde_json::Value::String(kind))?;
-        ensure!(kind != EventKind::Core(CoreKind::RunEnd), "run {run}: a run_end is stored as an event at tick {tick}; the run's end is derived, never stored");
+        ensure!(
+            kind != EventKind::Core(CoreKind::RunEnd),
+            "run {run}: a run_end is stored as an event at tick {tick}; the run's end is derived, never stored"
+        );
         trace.push(TraceRecord::Event(TraceEvent {
             tick,
             t_ms: t_ms(tick),
             kind,
             span,
-            data: serde_json::from_str(&data).with_context(|| format!("run {run}: event data at tick {tick} is not JSON"))?,
-            sources: sources.map(|s| serde_json::from_str::<Sources>(&s)).transpose().with_context(|| format!("run {run}: event sources at tick {tick} are not a map of field to source"))?,
+            data: serde_json::from_str(&data)
+                .with_context(|| format!("run {run}: event data at tick {tick} is not JSON"))?,
+            sources: sources
+                .map(|s| serde_json::from_str::<Sources>(&s))
+                .transpose()
+                .with_context(|| {
+                    format!(
+                        "run {run}: event sources at tick {tick} are not a map of field to source"
+                    )
+                })?,
         }));
     }
     if let Some(reason) = r.end_reason {
-        let data = RunEndData { reason: reason.for_file(), message: None, attempted: None };
-        trace.push(TraceRecord::Event(TraceEvent { tick: r.tick, t_ms: t_ms(r.tick), kind: EventKind::Core(CoreKind::RunEnd), span: None, data: serde_json::to_value(data)?, sources: None }));
+        let data = RunEndData {
+            reason: reason.for_file(),
+            message: None,
+            attempted: None,
+        };
+        trace.push(TraceRecord::Event(TraceEvent {
+            tick: r.tick,
+            t_ms: t_ms(r.tick),
+            kind: EventKind::Core(CoreKind::RunEnd),
+            span: None,
+            data: serde_json::to_value(data)?,
+            sources: None,
+        }));
     }
 
     let mut hashes = vec![];
     let mut stmt = c.prepare("SELECT tick, hash FROM hashes WHERE run_id = ?1 ORDER BY tick")?;
-    for row in stmt.query_map([run], |x| Ok(HashRecord { tick: x.get(0)?, hash: x.get(1)? }))? {
+    for row in stmt.query_map([run], |x| {
+        Ok(HashRecord {
+            tick: x.get(0)?,
+            hash: x.get(1)?,
+        })
+    })? {
         hashes.push(row?);
     }
 
     let mut steps = vec![];
-    let mut stmt = c.prepare("SELECT seq, action, tick_before, tick_after FROM steps WHERE run_id = ?1 ORDER BY seq")?;
-    for row in stmt.query_map([run], |x| Ok(StepRecord { seq: x.get(0)?, action: x.get(1)?, tick_before: x.get(2)?, tick_after: x.get(3)? }))? {
+    let mut stmt = c.prepare(
+        "SELECT seq, action, tick_before, tick_after FROM steps WHERE run_id = ?1 ORDER BY seq",
+    )?;
+    for row in stmt.query_map([run], |x| {
+        Ok(StepRecord {
+            seq: x.get(0)?,
+            action: x.get(1)?,
+            tick_before: x.get(2)?,
+            tick_after: x.get(3)?,
+        })
+    })? {
         steps.push(row?);
     }
 
@@ -196,7 +290,12 @@ pub fn project_run(c: &Connection, run: &str, dir: &Path) -> Result<()> {
     let export = read_export_in(&tx, run)?;
     let wall = wall_lines(&tx, run)?;
     drop(tx);
-    let mut files: Vec<(&str, &[u8])> = export.files.iter().filter(|(n, _)| [INPUTS, TRACE, HASHES].contains(n)).map(|(n, b)| (*n, b.as_slice())).collect();
+    let mut files: Vec<(&str, &[u8])> = export
+        .files
+        .iter()
+        .filter(|(n, _)| [INPUTS, TRACE, HASHES].contains(n))
+        .map(|(n, b)| (*n, b.as_slice()))
+        .collect();
     if !wall.is_empty() {
         files.push((WALL, &wall));
     }
@@ -204,14 +303,19 @@ pub fn project_run(c: &Connection, run: &str, dir: &Path) -> Result<()> {
     remove_stale_temporaries(dir);
     let result = (|| -> Result<()> {
         for (name, bytes) in &files {
-            std::fs::write(tmp(name), bytes).with_context(|| format!("writing {}", tmp(name).display()))?;
+            std::fs::write(tmp(name), bytes)
+                .with_context(|| format!("writing {}", tmp(name).display()))?;
         }
         for (name, _) in &files {
-            std::fs::rename(tmp(name), dir.join(name)).with_context(|| format!("replacing {}", dir.join(name).display()))?;
+            std::fs::rename(tmp(name), dir.join(name))
+                .with_context(|| format!("replacing {}", dir.join(name).display()))?;
         }
         if wall.is_empty() {
             match std::fs::remove_file(dir.join(WALL)) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e).with_context(|| format!("removing {}", dir.join(WALL).display())),
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(e)
+                        .with_context(|| format!("removing {}", dir.join(WALL).display()));
+                }
                 _ => {}
             }
         }
@@ -229,7 +333,10 @@ pub fn project_run(c: &Connection, run: &str, dir: &Path) -> Result<()> {
 fn remove_stale_temporaries(dir: &Path) {
     for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let name = e.file_name();
-        if name.to_str().is_some_and(|n| n.starts_with('.') && n.contains(".tmp-")) {
+        if name
+            .to_str()
+            .is_some_and(|n| n.starts_with('.') && n.contains(".tmp-"))
+        {
             let _ = std::fs::remove_file(e.path());
         }
     }
@@ -243,10 +350,31 @@ fn wall_lines(c: &Connection, run: &str) -> Result<Vec<u8>> {
          JOIN steps s ON s.run_id = i.run_id AND s.seq = i.step_seq
          WHERE i.run_id = ?1 AND s.wall_start IS NOT NULL AND s.wall_end IS NOT NULL ORDER BY i.start_tick",
     )?;
-    for row in stmt.query_map([run], |x| Ok((x.get::<_, u64>(0)?, x.get::<_, u32>(1)?, x.get::<_, String>(2)?, x.get::<_, String>(3)?, x.get::<_, Option<String>>(4)?)))? {
+    for row in stmt.query_map([run], |x| {
+        Ok((
+            x.get::<_, u64>(0)?,
+            x.get::<_, u32>(1)?,
+            x.get::<_, String>(2)?,
+            x.get::<_, String>(3)?,
+            x.get::<_, Option<String>>(4)?,
+        ))
+    })? {
         let (tick, frames, wall_start, wall_end, invocation) = row?;
-        let inv: Invocation = invocation.map(|j| serde_json::from_str(&j)).transpose().with_context(|| format!("run {run}: the invocation of the step at tick {tick} is not an invocation"))?.unwrap_or_default();
-        stamps.push(WallStamp { tick, frames, wall_start, wall_end, command: inv.command, agent_session: inv.agent_session });
+        let inv: Invocation = invocation
+            .map(|j| serde_json::from_str(&j))
+            .transpose()
+            .with_context(|| {
+                format!("run {run}: the invocation of the step at tick {tick} is not an invocation")
+            })?
+            .unwrap_or_default();
+        stamps.push(WallStamp {
+            tick,
+            frames,
+            wall_start,
+            wall_end,
+            command: inv.command,
+            agent_session: inv.agent_session,
+        });
     }
     jsonl(&stamps)
 }
@@ -267,21 +395,59 @@ mod tests {
     use super::super::counts::run_counts;
     use super::super::runs::{EndReason, NewRun};
     use super::super::testkit::{HEADER, ev, new_run, open_tmp};
-    use crate::protocol::{CoreKind, RunEndData, WallStamp};
     use super::*;
+    use crate::protocol::{CoreKind, RunEndData, WallStamp};
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     /// A small closed run: two steps, two inputs in the first, events, hashes, a death at tick 7.
     fn sample(c: &mut Connection) -> String {
-        let run = new_run(c, NewRun { transport: "mcp".into(), ..NewRun::default() });
+        let run = new_run(
+            c,
+            NewRun {
+                transport: "mcp".into(),
+                ..NewRun::default()
+            },
+        );
         let wall = || StepWall::new("2026-11-30T10:00:00.000Z", "2026-11-30T10:00:00.250Z");
         let o1 = StepOutcome {
-            inputs: vec![InputRow { start_tick: 0, ticks: 4, buttons: r#"["right"]"#.into() }, InputRow { start_tick: 4, ticks: 3, buttons: "[]".into() }],
+            inputs: vec![
+                InputRow {
+                    start_tick: 0,
+                    ticks: 4,
+                    buttons: r#"["right"]"#.into(),
+                },
+                InputRow {
+                    start_tick: 4,
+                    ticks: 3,
+                    buttons: "[]".into(),
+                },
+            ],
             events: vec![
-                EventRow { tick: 0, kind: "area".into(), standard_kind: Some("scene".into()), span: Some("phase:a".into()), data: r#"{"place":"start"}"#.into(), sources: None },
-                EventRow { tick: 2, kind: "coin".into(), standard_kind: None, span: None, data: r#"{"z":1,"a":[1,2]}"#.into(), sources: None },
-                EventRow { tick: 7, kind: "fall".into(), standard_kind: Some("fail".into()), span: None, data: "{}".into(), sources: None },
+                EventRow {
+                    tick: 0,
+                    kind: "area".into(),
+                    standard_kind: Some("scene".into()),
+                    span: Some("phase:a".into()),
+                    data: r#"{"place":"start"}"#.into(),
+                    sources: None,
+                },
+                EventRow {
+                    tick: 2,
+                    kind: "coin".into(),
+                    standard_kind: None,
+                    span: None,
+                    data: r#"{"z":1,"a":[1,2]}"#.into(),
+                    sources: None,
+                },
+                EventRow {
+                    tick: 7,
+                    kind: "fall".into(),
+                    standard_kind: Some("fail".into()),
+                    span: None,
+                    data: "{}".into(),
+                    sources: None,
+                },
             ],
             hashes: vec![(0, "h0".into()), (6, "h6".into())],
             tick_after: 7,
@@ -290,7 +456,11 @@ mod tests {
         };
         commit_step(c, &run, 0, "tap right; wait 3; tap left", wall(), o1).unwrap();
         let o2 = StepOutcome {
-            inputs: vec![InputRow { start_tick: 7, ticks: 2, buttons: r#"["left","a"]"#.into() }],
+            inputs: vec![InputRow {
+                start_tick: 7,
+                ticks: 2,
+                buttons: r#"["left","a"]"#.into(),
+            }],
             events: vec![ev(8, None)],
             hashes: vec![(9, "h9".into())],
             tick_after: 9,
@@ -312,8 +482,14 @@ mod tests {
         let run = sample(&mut c);
         let e = read_export(&c, &run).unwrap();
         assert_eq!(e.files.iter().map(|f| f.0).collect::<Vec<_>>(), FILE_ORDER);
-        assert_eq!(text(&e, INPUTS), "{\"buttons\":[\"right\"],\"frames\":4}\n{\"buttons\":[],\"frames\":3}\n{\"buttons\":[\"left\",\"a\"],\"frames\":2}\n");
-        assert_eq!(text(&e, HASHES), "{\"tick\":0,\"hash\":\"h0\"}\n{\"tick\":6,\"hash\":\"h6\"}\n{\"tick\":9,\"hash\":\"h9\"}\n");
+        assert_eq!(
+            text(&e, INPUTS),
+            "{\"buttons\":[\"right\"],\"frames\":4}\n{\"buttons\":[],\"frames\":3}\n{\"buttons\":[\"left\",\"a\"],\"frames\":2}\n"
+        );
+        assert_eq!(
+            text(&e, HASHES),
+            "{\"tick\":0,\"hash\":\"h0\"}\n{\"tick\":6,\"hash\":\"h6\"}\n{\"tick\":9,\"hash\":\"h9\"}\n"
+        );
         assert_eq!(
             text(&e, STEPS_FILE),
             "{\"seq\":1,\"action\":\"tap right; wait 3; tap left\",\"tick_before\":0,\"tick_after\":7}\n{\"seq\":2,\"action\":\"hold left 2\",\"tick_before\":7,\"tick_after\":9}\n"
@@ -321,13 +497,35 @@ mod tests {
         let trace = text(&e, TRACE);
         let lines: Vec<&str> = trace.lines().collect();
         assert_eq!(lines.len(), 6, "header, four events, the derived run_end");
-        assert!(lines[0].starts_with(r#"{"type":"header","protocol":"playtrace/1""#), "{}", lines[0]);
-        assert_eq!(lines[1], r#"{"type":"event","tick":0,"t_ms":0,"kind":"area","span":"phase:a","data":{"place":"start"}}"#);
-        assert_eq!(lines[2], r#"{"type":"event","tick":2,"t_ms":33,"kind":"coin","span":null,"data":{"a":[1,2],"z":1}}"#);
-        assert_eq!(lines[3], r#"{"type":"event","tick":7,"t_ms":116,"kind":"fall","span":null,"data":{}}"#);
+        assert!(
+            lines[0].starts_with(r#"{"type":"header","protocol":"playtrace/1""#),
+            "{}",
+            lines[0]
+        );
+        assert_eq!(
+            lines[1],
+            r#"{"type":"event","tick":0,"t_ms":0,"kind":"area","span":"phase:a","data":{"place":"start"}}"#
+        );
+        assert_eq!(
+            lines[2],
+            r#"{"type":"event","tick":2,"t_ms":33,"kind":"coin","span":null,"data":{"a":[1,2],"z":1}}"#
+        );
+        assert_eq!(
+            lines[3],
+            r#"{"type":"event","tick":7,"t_ms":116,"kind":"fall","span":null,"data":{}}"#
+        );
         // The run was closed with `quit` at tick 9: the export ends with the run_end derived from the run row.
-        assert_eq!(lines[5], r#"{"type":"event","tick":9,"t_ms":150,"kind":"run_end","span":null,"data":{"attempted":null,"message":null,"reason":"quit"}}"#);
-        assert_eq!(text(&e, HEADER_FILE), format!("{}\n", serde_json::to_string(&serde_json::from_str::<Header>(HEADER).unwrap()).unwrap()));
+        assert_eq!(
+            lines[5],
+            r#"{"type":"event","tick":9,"t_ms":150,"kind":"run_end","span":null,"data":{"attempted":null,"message":null,"reason":"quit"}}"#
+        );
+        assert_eq!(
+            text(&e, HEADER_FILE),
+            format!(
+                "{}\n",
+                serde_json::to_string(&serde_json::from_str::<Header>(HEADER).unwrap()).unwrap()
+            )
+        );
         assert_eq!(e.run_sha256.len(), 64);
     }
 
@@ -342,8 +540,12 @@ mod tests {
         let trace: Vec<TraceRecord> = crate::run::read_jsonl(&out.join(TRACE)).unwrap();
         assert_eq!(inputs.iter().map(|i| u64::from(i.frames)).sum::<u64>(), 9);
         assert_eq!(hashes.last().unwrap().tick, 9);
-        assert!(matches!(trace.first(), Some(TraceRecord::Header(h)) if h.game == "g" && h.tick_rate == 60));
-        assert!(matches!(&trace[3], TraceRecord::Event(e) if e.kind == EventKind::Game("fall".into())));
+        assert!(
+            matches!(trace.first(), Some(TraceRecord::Header(h)) if h.game == "g" && h.tick_rate == 60)
+        );
+        assert!(
+            matches!(&trace[3], TraceRecord::Event(e) if e.kind == EventKind::Game("fall".into()))
+        );
     }
 
     #[test]
@@ -362,16 +564,38 @@ mod tests {
             h.update(format!("{name}\n{}\n", bytes.len()).as_bytes());
             h.update(&bytes);
         }
-        assert_eq!(h.finalize().iter().map(|b| format!("{b:02x}")).collect::<String>(), counts.run_sha256);
+        assert_eq!(
+            h.finalize()
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>(),
+            counts.run_sha256
+        );
 
         // Counts equal a count over the written files.
         let steps = std::fs::read_to_string(out.join(STEPS_FILE)).unwrap();
-        let ticks: u64 = crate::run::read_jsonl::<InputRecord>(&out.join(INPUTS)).unwrap().iter().map(|i| u64::from(i.frames)).sum();
-        let deaths = crate::run::read_jsonl::<TraceRecord>(&out.join(TRACE)).unwrap().iter().filter(|r| matches!(r, TraceRecord::Event(e) if e.kind == EventKind::Game("fall".into()))).count();
-        assert_eq!((counts.steps, counts.ticks, counts.deaths), (steps.lines().count() as u64, ticks, deaths as u64));
+        let ticks: u64 = crate::run::read_jsonl::<InputRecord>(&out.join(INPUTS))
+            .unwrap()
+            .iter()
+            .map(|i| u64::from(i.frames))
+            .sum();
+        let deaths = crate::run::read_jsonl::<TraceRecord>(&out.join(TRACE))
+            .unwrap()
+            .iter()
+            .filter(
+                |r| matches!(r, TraceRecord::Event(e) if e.kind == EventKind::Game("fall".into())),
+            )
+            .count();
+        assert_eq!(
+            (counts.steps, counts.ticks, counts.deaths),
+            (steps.lines().count() as u64, ticks, deaths as u64)
+        );
 
         // Exporting again gives the same bytes; dropped inputs and wall times are not part of them.
-        assert_eq!(read_export(&c, &run).unwrap(), read_export(&c, &run).unwrap());
+        assert_eq!(
+            read_export(&c, &run).unwrap(),
+            read_export(&c, &run).unwrap()
+        );
         assert!(!steps.contains("dropped") && !steps.contains("wall"));
     }
 
@@ -403,20 +627,38 @@ mod tests {
         std::fs::write(wt.join(".git"), "gitdir: elsewhere\n").unwrap();
         let link = d.path().join("link");
         std::os::unix::fs::symlink(&wt, &link).unwrap();
-        assert!(export_run(&c, &run, &link.join("out")).unwrap_err().to_string().contains("git work tree"));
+        assert!(
+            export_run(&c, &run, &link.join("out"))
+                .unwrap_err()
+                .to_string()
+                .contains("git work tree")
+        );
         // Outside any work tree it works once, and never overwrites.
         let out = d.path().join("plain/out");
         export_run(&c, &run, &out).unwrap();
         let e = export_run(&c, &run, &out).unwrap_err().to_string();
         assert!(e.contains("already exists"), "{e}");
-        assert!(export_run(&c, &"0".repeat(32), &d.path().join("none")).unwrap_err().to_string().contains("no such run"));
+        assert!(
+            export_run(&c, &"0".repeat(32), &d.path().join("none"))
+                .unwrap_err()
+                .to_string()
+                .contains("no such run")
+        );
     }
 
     #[test]
     fn export_of_a_fork_holds_everything_to_replay_from_tick_zero() {
         let (_d, mut c) = open_tmp();
         let parent = sample(&mut c);
-        let run = new_run(&mut c, NewRun { parent_run: Some(parent), parent_tick: Some(9), fork_seq: 2, ..NewRun::default() });
+        let run = new_run(
+            &mut c,
+            NewRun {
+                parent_run: Some(parent),
+                parent_tick: Some(9),
+                fork_seq: 2,
+                ..NewRun::default()
+            },
+        );
         c.execute_batch(&format!(
             "INSERT INTO steps (run_id, seq, action, tick_before, tick_after) VALUES ('{run}', 1, 'a', 0, 7), ('{run}', 2, 'b', 7, 9);
              INSERT INTO inputs VALUES ('{run}', 0, 7, '[]', 1), ('{run}', 7, 2, '[]', 2);
@@ -437,12 +679,23 @@ mod tests {
         let (_d, mut c) = open_tmp();
         let run = new_run(&mut c, NewRun::default());
         // An input at tick 5 with nothing before it (a human-run style row) leaves a gap from tick 0.
-        c.execute("INSERT INTO inputs VALUES (?1, 5, 2, '[]', NULL)", [&run]).unwrap();
+        c.execute("INSERT INTO inputs VALUES (?1, 5, 2, '[]', NULL)", [&run])
+            .unwrap();
         c.execute("UPDATE runs SET tick = 7", []).unwrap();
-        assert!(read_export(&c, &run).unwrap_err().to_string().contains("cannot be replayed"));
+        assert!(
+            read_export(&c, &run)
+                .unwrap_err()
+                .to_string()
+                .contains("cannot be replayed")
+        );
         // A header that is not a run header is refused, not exported as is.
         let bad = super::super::runs::create_run(&mut c, &NewRun::default()).unwrap();
-        assert!(read_export(&c, &bad).unwrap_err().to_string().contains("not a run header"));
+        assert!(
+            read_export(&c, &bad)
+                .unwrap_err()
+                .to_string()
+                .contains("not a run header")
+        );
     }
 
     /// Rows holding every kind of trace line a run writes: game events with and without `sources`, the core rows
@@ -451,14 +704,30 @@ mod tests {
     fn trace_round_trips_sources_and_core_rows() {
         let (_d, mut c) = open_tmp();
         let run = new_run(&mut c, NewRun::default());
-        let row = |tick, kind: &str, data: &str, sources: Option<&str>| EventRow { tick, kind: kind.into(), standard_kind: None, span: None, data: data.into(), sources: sources.map(str::to_owned) };
+        let row = |tick, kind: &str, data: &str, sources: Option<&str>| EventRow {
+            tick,
+            kind: kind.into(),
+            standard_kind: None,
+            span: None,
+            data: data.into(),
+            sources: sources.map(str::to_owned),
+        };
         let sources = r#"{"place":"authored","hp":"derived"}"#;
         let o = StepOutcome {
-            inputs: vec![InputRow { start_tick: 0, ticks: 5, buttons: r#"["right"]"#.into() }],
+            inputs: vec![InputRow {
+                start_tick: 0,
+                ticks: 5,
+                buttons: r#"["right"]"#.into(),
+            }],
             events: vec![
                 row(0, "decision", r#"{"action":"step 5","policy":"p"}"#, None),
                 row(0, "goal", r#"{"text":"go"}"#, None),
-                row(0, "act", r#"{"buttons":["right"],"frames":5,"source":"harness","tip":"t","until":"coin"}"#, None),
+                row(
+                    0,
+                    "act",
+                    r#"{"buttons":["right"],"frames":5,"source":"harness","tip":"t","until":"coin"}"#,
+                    None,
+                ),
                 row(3, "area", r#"{"place":"x"}"#, Some(sources)),
                 row(3, "coin", "{}", None),
                 row(5, "check_failed", r#"{"why":"y"}"#, None),
@@ -470,7 +739,10 @@ mod tests {
         };
         commit_step(&mut c, &run, 0, "hold right 5", StepWall::new("a", "b"), o).unwrap();
         let e = read_export(&c, &run).unwrap();
-        let records: Vec<TraceRecord> = text(&e, TRACE).lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        let records: Vec<TraceRecord> = text(&e, TRACE)
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
         let kinds: Vec<EventKind> = records
             .iter()
             .filter_map(|r| match r {
@@ -493,11 +765,23 @@ mod tests {
         // `sources` is written exactly when stored, and not as `null` otherwise.
         let trace_text = text(&e, TRACE);
         let lines: Vec<&str> = trace_text.lines().collect();
-        assert!(lines[4].ends_with(r#""data":{"place":"x"},"sources":{"hp":"derived","place":"authored"}}"#), "{}", lines[4]);
+        assert!(
+            lines[4].ends_with(
+                r#""data":{"place":"x"},"sources":{"hp":"derived","place":"authored"}}"#
+            ),
+            "{}",
+            lines[4]
+        );
         assert_eq!(lines.iter().filter(|l| l.contains("sources")).count(), 1);
-        assert_eq!(lines[3], r#"{"type":"event","tick":0,"t_ms":0,"kind":"act","span":null,"data":{"buttons":["right"],"frames":5,"source":"harness","tip":"t","until":"coin"}}"#);
+        assert_eq!(
+            lines[3],
+            r#"{"type":"event","tick":0,"t_ms":0,"kind":"act","span":null,"data":{"buttons":["right"],"frames":5,"source":"harness","tip":"t","until":"coin"}}"#
+        );
         // Reading the export back and writing it again gives the same bytes.
-        let again: String = records.iter().map(|r| serde_json::to_string(r).unwrap() + "\n").collect();
+        let again: String = records
+            .iter()
+            .map(|r| serde_json::to_string(r).unwrap() + "\n")
+            .collect();
         assert_eq!(again, text(&e, TRACE));
     }
 
@@ -523,30 +807,76 @@ mod tests {
             close_run(&mut c, &run, reason).unwrap();
             let trace = text(&read_export(&c, &run).unwrap(), TRACE);
             let last: TraceRecord = serde_json::from_str(trace.lines().last().unwrap()).unwrap();
-            let TraceRecord::Event(e) = last else { panic!("last line is not an event") };
-            assert_eq!((e.kind, e.tick, e.t_ms), (EventKind::Core(CoreKind::RunEnd), 90, 1500), "{name}");
+            let TraceRecord::Event(e) = last else {
+                panic!("last line is not an event")
+            };
+            assert_eq!(
+                (e.kind, e.tick, e.t_ms),
+                (EventKind::Core(CoreKind::RunEnd), 90, 1500),
+                "{name}"
+            );
             let data: RunEndData = serde_json::from_value(e.data).unwrap();
-            assert_eq!((serde_json::to_value(data.reason).unwrap(), data.message, data.attempted), (serde_json::json!(name), None, None));
+            assert_eq!(
+                (
+                    serde_json::to_value(data.reason).unwrap(),
+                    data.message,
+                    data.attempted
+                ),
+                (serde_json::json!(name), None, None)
+            );
             assert_eq!(trace.matches("run_end").count(), 1, "{name}");
         }
         // The budget closes the run inside the step's own transaction; the export sees it the same way.
-        let run = new_run(&mut c, NewRun { step_budget: Some(1), ..NewRun::default() });
+        let run = new_run(
+            &mut c,
+            NewRun {
+                step_budget: Some(1),
+                ..NewRun::default()
+            },
+        );
         super::super::testkit::step(&mut c, &run, 0, 0, 4, vec![]);
-        assert!(text(&read_export(&c, &run).unwrap(), TRACE).lines().last().unwrap().contains(r#""reason":"step_budget""#));
+        assert!(
+            text(&read_export(&c, &run).unwrap(), TRACE)
+                .lines()
+                .last()
+                .unwrap()
+                .contains(r#""reason":"step_budget""#)
+        );
         // The trigger holds a closed run still: it cannot be reopened.
-        c.execute("UPDATE runs SET closed = 0, end_reason = NULL WHERE id = ?1", [&run]).unwrap_err();
+        c.execute(
+            "UPDATE runs SET closed = 0, end_reason = NULL WHERE id = ?1",
+            [&run],
+        )
+        .unwrap_err();
         // A run_end smuggled in as an event is refused on export, not written twice.
         let open = new_run(&mut c, NewRun::default());
         c.execute("INSERT INTO events (run_id, tick, ordinal, kind, data_json) VALUES (?1, 0, 0, 'run_end', '{}')", [&open]).unwrap();
-        assert!(read_export(&c, &open).unwrap_err().to_string().contains("never stored"));
+        assert!(
+            read_export(&c, &open)
+                .unwrap_err()
+                .to_string()
+                .contains("never stored")
+        );
     }
 
     #[test]
     fn export_refuses_a_zero_tick_rate() {
         let (_d, mut c) = open_tmp();
         let zero = HEADER.replace("\"tick_rate\":60", "\"tick_rate\":0");
-        let run = super::super::runs::create_run(&mut c, &NewRun { header_json: zero, ..NewRun::default() }).unwrap();
-        assert!(read_export(&c, &run).unwrap_err().to_string().contains("tick_rate"));
+        let run = super::super::runs::create_run(
+            &mut c,
+            &NewRun {
+                header_json: zero,
+                ..NewRun::default()
+            },
+        )
+        .unwrap();
+        assert!(
+            read_export(&c, &run)
+                .unwrap_err()
+                .to_string()
+                .contains("tick_rate")
+        );
     }
 
     #[test]
@@ -555,7 +885,12 @@ mod tests {
         let run = sample(&mut c);
         let dir = d.path().join("run");
         std::fs::create_dir_all(dir.join("private")).unwrap();
-        let others = [("config.toml", "x = 1\n"), ("private/lexicon.toml", "l\n"), ("agent.jsonl", "{}\n"), ("run.id", "id\n")];
+        let others = [
+            ("config.toml", "x = 1\n"),
+            ("private/lexicon.toml", "l\n"),
+            ("agent.jsonl", "{}\n"),
+            ("run.id", "id\n"),
+        ];
         for (n, t) in others {
             std::fs::write(dir.join(n), t).unwrap();
         }
@@ -569,19 +904,46 @@ mod tests {
 
         let e = read_export(&c, &run).unwrap();
         for n in [INPUTS, TRACE, HASHES] {
-            assert_eq!(std::fs::read_to_string(dir.join(n)).unwrap(), text(&e, n), "{n}");
+            assert_eq!(
+                std::fs::read_to_string(dir.join(n)).unwrap(),
+                text(&e, n),
+                "{n}"
+            );
         }
         // wall.jsonl: one line per input, stamped with its step's wall times (the sample has no invocation).
         let wall: Vec<WallStamp> = crate::run::read_jsonl(&dir.join(WALL)).unwrap();
-        assert_eq!(wall.iter().map(|w| (w.tick, w.frames, w.command.is_some())).collect::<Vec<_>>(), [(0, 4, false), (4, 3, false), (7, 2, false)]);
-        assert!(wall.iter().all(|w| w.wall_start.ends_with("00.000Z") && w.wall_end.ends_with("00.250Z")));
+        assert_eq!(
+            wall.iter()
+                .map(|w| (w.tick, w.frames, w.command.is_some()))
+                .collect::<Vec<_>>(),
+            [(0, 4, false), (4, 3, false), (7, 2, false)]
+        );
+        assert!(
+            wall.iter()
+                .all(|w| w.wall_start.ends_with("00.000Z") && w.wall_end.ends_with("00.250Z"))
+        );
         // Everything else is as it was, and no temporary file stays behind.
         for (n, t) in others {
             assert_eq!(std::fs::read_to_string(dir.join(n)).unwrap(), t, "{n}");
         }
-        let mut names: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        let mut names: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
         names.sort();
-        assert_eq!(names, ["agent.jsonl", "config.toml", "hashes.jsonl", "inputs.jsonl", "private", "run.id", "trace.jsonl", "wall.jsonl"]);
+        assert_eq!(
+            names,
+            [
+                "agent.jsonl",
+                "config.toml",
+                "hashes.jsonl",
+                "inputs.jsonl",
+                "private",
+                "run.id",
+                "trace.jsonl",
+                "wall.jsonl"
+            ]
+        );
 
         // A failed write replaces nothing: the third temporary file cannot be created (a directory is in its way),
         // so no rename has happened, and the temporary files already written are removed.
@@ -592,9 +954,18 @@ mod tests {
         assert!(project_run(&c, &run, &bad).is_err());
         assert_eq!(std::fs::read_to_string(bad.join(INPUTS)).unwrap(), "keep\n");
         assert!(!bad.join(TRACE).exists());
-        let mut left: Vec<String> = std::fs::read_dir(&bad).unwrap().map(|f| f.unwrap().file_name().into_string().unwrap()).collect();
+        let mut left: Vec<String> = std::fs::read_dir(&bad)
+            .unwrap()
+            .map(|f| f.unwrap().file_name().into_string().unwrap())
+            .collect();
         left.sort();
-        assert_eq!(left, [format!(".{HASHES}.tmp-{}", std::process::id()), INPUTS.to_string()]);
+        assert_eq!(
+            left,
+            [
+                format!(".{HASHES}.tmp-{}", std::process::id()),
+                INPUTS.to_string()
+            ]
+        );
 
         // A run with no wall times has no wall.jsonl: an old one is removed.
         let fresh = new_run(&mut c, NewRun::default());
@@ -617,13 +988,27 @@ mod tests {
         std::fs::create_dir(&out).unwrap();
         project_run(&c, &run, &out).unwrap();
         for n in [INPUTS, TRACE, HASHES] {
-            assert_eq!(std::fs::read(out.join(n)).unwrap(), std::fs::read(made.join(n)).unwrap(), "{n}");
+            assert_eq!(
+                std::fs::read(out.join(n)).unwrap(),
+                std::fs::read(made.join(n)).unwrap(),
+                "{n}"
+            );
         }
         // `new` writes no wall.jsonl, and neither does the projection of a run with no steps.
         assert!(!made.join(WALL).exists() && !out.join(WALL).exists());
         let trace = std::fs::read_to_string(out.join(TRACE)).unwrap();
-        assert!(trace.lines().count() > 1, "the mock game has opening events");
-        assert_eq!(std::fs::read_to_string(out.join(HASHES)).unwrap().lines().count(), 1, "the tick-0 hash");
+        assert!(
+            trace.lines().count() > 1,
+            "the mock game has opening events"
+        );
+        assert_eq!(
+            std::fs::read_to_string(out.join(HASHES))
+                .unwrap()
+                .lines()
+                .count(),
+            1,
+            "the tick-0 hash"
+        );
         assert_eq!(std::fs::read_to_string(out.join(INPUTS)).unwrap(), "");
     }
 
@@ -644,12 +1029,25 @@ mod tests {
                 names.push(WALL);
             }
             for n in names {
-                assert_eq!(std::fs::read_to_string(out.join(n)).unwrap(), std::fs::read_to_string(made.join(n)).unwrap(), "{groups:?} {n}");
+                assert_eq!(
+                    std::fs::read_to_string(out.join(n)).unwrap(),
+                    std::fs::read_to_string(made.join(n)).unwrap(),
+                    "{groups:?} {n}"
+                );
             }
         }
         let trace = std::fs::read_to_string(made.join(TRACE)).unwrap();
-        assert!(trace.contains(r#""kind":"decision""#) && trace.contains(r#""kind":"goal""#) && trace.contains(r#""until":"never""#) && trace.contains(r#""tip":"a tip""#));
-        assert!(std::fs::read_to_string(made.join(WALL)).unwrap().contains("playtrace act two"));
+        assert!(
+            trace.contains(r#""kind":"decision""#)
+                && trace.contains(r#""kind":"goal""#)
+                && trace.contains(r#""until":"never""#)
+                && trace.contains(r#""tip":"a tip""#)
+        );
+        assert!(
+            std::fs::read_to_string(made.join(WALL))
+                .unwrap()
+                .contains("playtrace act two")
+        );
     }
 
     #[test]
@@ -662,11 +1060,16 @@ mod tests {
         c.authorizer(Some(move |ctx: rusqlite::hooks::AuthContext<'_>| {
             use rusqlite::hooks::{AuthAction, Authorization};
             let table = match ctx.action {
-                AuthAction::Read { table_name, .. } | AuthAction::Insert { table_name } | AuthAction::Update { table_name, .. } | AuthAction::Delete { table_name } => Some(table_name),
+                AuthAction::Read { table_name, .. }
+                | AuthAction::Insert { table_name }
+                | AuthAction::Update { table_name, .. }
+                | AuthAction::Delete { table_name } => Some(table_name),
                 AuthAction::Attach { .. } => Some("<attach>"),
                 _ => None,
             };
-            if table.is_some_and(|t| ["experiments", "experiment_runs", "seal_events", "<attach>"].contains(&t)) {
+            if table.is_some_and(|t| {
+                ["experiments", "experiment_runs", "seal_events", "<attach>"].contains(&t)
+            }) {
                 counter.fetch_add(1, Ordering::SeqCst);
                 Authorization::Deny
             } else {
@@ -676,7 +1079,10 @@ mod tests {
         .unwrap();
 
         // The deliberate out-of-layer read must be denied, which proves the authorizer is live.
-        let e = c.prepare("SELECT * FROM experiment_runs").unwrap_err().to_string();
+        let e = c
+            .prepare("SELECT * FROM experiment_runs")
+            .unwrap_err()
+            .to_string();
         assert!(e.contains("prohibited"), "{e}");
         assert_eq!(denied.load(Ordering::SeqCst), 1);
 
@@ -684,6 +1090,10 @@ mod tests {
         let counts = run_counts(&c, &run).unwrap();
         let sha = read_export(&c, &run).unwrap().run_sha256;
         assert_eq!(counts.run_sha256, sha);
-        assert_eq!(denied.load(Ordering::SeqCst), 1, "run_counts or export touched an experiment table");
+        assert_eq!(
+            denied.load(Ordering::SeqCst),
+            1,
+            "run_counts or export touched an experiment table"
+        );
     }
 }

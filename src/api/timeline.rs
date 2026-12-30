@@ -28,12 +28,14 @@
 //!   provider returned comes from the player's `log.jsonl`, not the database.
 
 use super::Ctx;
+use super::author::{Author, Authored, NO_REASONING, REASONING, authored, not_stored};
 use super::envelope::{ApiError, Untrusted, UntrustedJson, limit, page, strip_paths};
 use super::ids::{RunRef, numbered};
-use super::author::{Author, Authored, NO_REASONING, REASONING, authored, not_stored};
 use super::rules::{self, Feedback, Trace};
 use super::stored;
-use crate::protocol::{AgentEvent, AgentKind, CoreKind, EventKind, StandardKind, WallStamp, Window};
+use crate::protocol::{
+    AgentEvent, AgentKind, CoreKind, EventKind, StandardKind, WallStamp, Window,
+};
 use crate::settings::{RunSettings, confine};
 use crate::store::turns::Turn;
 use schemars::JsonSchema;
@@ -90,7 +92,11 @@ fn subcommand(argv: &str) -> Option<&str> {
 
 /// A path token (or a `--flag=<path>` token): a `;` in it is part of a name, not a step separator.
 fn is_path(t: &str) -> bool {
-    let v = if t.starts_with("--") { t.split_once('=').map_or(t, |(_, v)| v) } else { t };
+    let v = if t.starts_with("--") {
+        t.split_once('=').map_or(t, |(_, v)| v)
+    } else {
+        t
+    };
     v.starts_with('/') || v.starts_with("…/")
 }
 
@@ -98,7 +104,11 @@ fn is_path(t: &str) -> bool {
 /// flag `--until` (exact, or `--until=`). Tokens, not substrings: a `;` in a notebook path is not a batch.
 fn is_batch(c: &str) -> bool {
     let mut it = c.split_whitespace();
-    if it.find(|t| t.rsplit('/').next() == Some("playtrace")).is_none() || it.next() != Some("act") {
+    if it
+        .find(|t| t.rsplit('/').next() == Some("playtrace"))
+        .is_none()
+        || it.next() != Some("act")
+    {
         return false;
     }
     it.any(|t| t == "--until" || t.starts_with("--until=") || (t.contains(';') && !is_path(t)))
@@ -110,7 +120,10 @@ fn reconstructible(argv: Option<&str>) -> bool {
 }
 
 fn gap_ms(prev: &WallStamp, next: &WallStamp) -> Option<i64> {
-    Some(crate::agent::wall_ms(&next.wall_start).ok()? - crate::agent::wall_ms(&prev.wall_end).ok()?)
+    Some(
+        crate::agent::wall_ms(&next.wall_start).ok()?
+            - crate::agent::wall_ms(&prev.wall_end).ok()?,
+    )
 }
 
 /// hux §2.3: with agent.jsonl one group per `tool_call` that has `acts` (joined by wall tick, never by time);
@@ -125,12 +138,26 @@ fn group_lines(wall: &[WallStamp], agent: &[AgentEvent]) -> Vec<G> {
     }
     let mut out: Vec<G> = vec![];
     let mut owner: HashMap<u64, usize> = HashMap::new();
-    for a in agent.iter().filter(|a| a.kind == AgentKind::ToolCall && !a.acts.is_empty()) {
-        let reqs = a.request_id.as_deref().and_then(|r| by_req.get(r)).map(|v| v.iter().map(|e| (*e).clone()).collect()).unwrap_or_default();
+    for a in agent
+        .iter()
+        .filter(|a| a.kind == AgentKind::ToolCall && !a.acts.is_empty())
+    {
+        let reqs = a
+            .request_id
+            .as_deref()
+            .and_then(|r| by_req.get(r))
+            .map(|v| v.iter().map(|e| (*e).clone()).collect())
+            .unwrap_or_default();
         for t in &a.acts {
             owner.entry(*t).or_insert(out.len());
         }
-        out.push(G { stored: false, lines: vec![], call: Some(a.clone()), reqs, turns: vec![] });
+        out.push(G {
+            stored: false,
+            lines: vec![],
+            call: Some(a.clone()),
+            reqs,
+            turns: vec![],
+        });
     }
     let mut open: Option<usize> = None;
     for w in wall {
@@ -141,13 +168,22 @@ fn group_lines(wall: &[WallStamp], agent: &[AgentEvent]) -> Vec<G> {
         }
         let merge = open.filter(|&i| {
             let prev = out[i].lines.last().expect("an open group has a line");
-            prev.command.as_deref().is_some_and(is_batch) && prev.command == w.command && prev.agent_session == w.agent_session && gap_ms(prev, w).is_some_and(|g| (0..MERGE_GAP_MS).contains(&g))
+            prev.command.as_deref().is_some_and(is_batch)
+                && prev.command == w.command
+                && prev.agent_session == w.agent_session
+                && gap_ms(prev, w).is_some_and(|g| (0..MERGE_GAP_MS).contains(&g))
         });
         match merge {
             Some(i) => out[i].lines.push(w.clone()),
             None => {
                 open = Some(out.len());
-                out.push(G { stored: false, lines: vec![w.clone()], call: None, reqs: vec![], turns: vec![] });
+                out.push(G {
+                    stored: false,
+                    lines: vec![w.clone()],
+                    call: None,
+                    reqs: vec![],
+                    turns: vec![],
+                });
             }
         }
     }
@@ -157,7 +193,8 @@ fn group_lines(wall: &[WallStamp], agent: &[AgentEvent]) -> Vec<G> {
     let mut seen: BTreeSet<String> = BTreeSet::new();
     for g in &mut out {
         let mine: BTreeSet<String> = g.reqs.iter().filter_map(|r| r.request_id.clone()).collect();
-        g.reqs.retain(|r| r.request_id.as_ref().is_none_or(|id| !seen.contains(id)));
+        g.reqs
+            .retain(|r| r.request_id.as_ref().is_none_or(|id| !seen.contains(id)));
         seen.extend(mine);
     }
     out
@@ -173,7 +210,13 @@ fn step_group(s: &stored::Step) -> G {
         command: Some(s.action.clone()),
         agent_session: None,
     };
-    G { stored: true, lines: vec![line], call: None, reqs: vec![], turns: vec![] }
+    G {
+        stored: true,
+        lines: vec![line],
+        call: None,
+        reqs: vec![],
+        turns: vec![],
+    }
 }
 
 /// The model that answered, else the one that was asked for.
@@ -186,12 +229,24 @@ fn join_turns(s: &stored::StoredRun) -> (Vec<G>, Vec<usize>) {
     let mut groups: Vec<G> = s.steps.iter().map(step_group).collect();
     let mut other = vec![];
     for (i, t) in s.turns.iter().enumerate() {
-        let mut steps: Vec<u64> = t.calls.iter().filter_map(|c| c.step.map(|(n, _)| n)).chain(t.step_seq).collect();
+        let mut steps: Vec<u64> = t
+            .calls
+            .iter()
+            .filter_map(|c| c.step.map(|(n, _)| n))
+            .chain(t.step_seq)
+            .collect();
         steps.sort_unstable();
         steps.dedup();
-        let mut of: Vec<usize> = steps.iter().filter_map(|n| s.steps.iter().position(|x| x.seq == *n)).collect();
+        let mut of: Vec<usize> = steps
+            .iter()
+            .filter_map(|n| s.steps.iter().position(|x| x.seq == *n))
+            .collect();
         if of.is_empty() {
-            of.extend(t.tick.and_then(|k| s.steps.iter().position(|x| x.tick_before == k && x.tick_after > k)));
+            of.extend(t.tick.and_then(|k| {
+                s.steps
+                    .iter()
+                    .position(|x| x.tick_before == k && x.tick_after > k)
+            }));
         }
         if of.is_empty() {
             other.push(i);
@@ -207,12 +262,26 @@ fn join_turns(s: &stored::StoredRun) -> (Vec<G>, Vec<usize>) {
 
 /// The reasoning in the tool loop's logs, by turn. The k-th turn of a role is the k-th line of its log (`turns ingest` made it from that line);
 /// a log with another number of lines is not the one the turns came from, and gives nothing.
-fn returned_reasoning(run: &RunRef, turns: &[Turn]) -> Result<Vec<Option<Option<String>>>, ApiError> {
+fn returned_reasoning(
+    run: &RunRef,
+    turns: &[Turn],
+) -> Result<Vec<Option<Option<String>>>, ApiError> {
     let mut out = vec![None; turns.len()];
-    for (role, log) in [("player", "play/log.jsonl"), ("note_writer", "cycle/note/log.jsonl"), ("probe", "cycle/probe/log.jsonl")] {
-        let of: Vec<usize> = (0..turns.len()).filter(|&i| turns[i].source == "tool_loop" && turns[i].role == role).collect();
+    for (role, log) in [
+        ("player", "play/log.jsonl"),
+        ("note_writer", "cycle/note/log.jsonl"),
+        ("probe", "cycle/probe/log.jsonl"),
+    ] {
+        let of: Vec<usize> = (0..turns.len())
+            .filter(|&i| turns[i].source == "tool_loop" && turns[i].role == role)
+            .collect();
         let text = if of.is_empty() { None } else { run.read(log)? };
-        let lines: Vec<Value> = text.iter().flat_map(|t| numbered(t)).filter_map(|(_, l)| serde_json::from_str(l).ok()).filter(|l: &Value| l["event"].is_null()).collect();
+        let lines: Vec<Value> = text
+            .iter()
+            .flat_map(|t| numbered(t))
+            .filter_map(|(_, l)| serde_json::from_str(l).ok())
+            .filter(|l: &Value| l["event"].is_null())
+            .collect();
         if lines.len() == of.len() {
             for (i, l) in of.into_iter().zip(lines) {
                 out[i] = l.get("reasoning").map(|r| r.as_str().map(str::to_owned));
@@ -250,7 +319,9 @@ impl Built {
             Some(Err(w)) => (None, Some(w)),
             None => (None, None),
         };
-        let reasoning = stored.as_ref().map_or(Ok(vec![]), |s| returned_reasoning(&run, &s.turns))?;
+        let reasoning = stored
+            .as_ref()
+            .map_or(Ok(vec![]), |s| returned_reasoning(&run, &s.turns))?;
         let agent = rules::agent(&run)?;
         let (groups, other_turns) = match &stored {
             Some(s) => join_turns(s),
@@ -258,7 +329,12 @@ impl Built {
         };
         let mut models = rules::models(&run, &agent)?;
         if models.is_empty() {
-            let by: BTreeSet<&String> = stored.iter().flat_map(|s| &s.turns).filter(|t| t.role == "player" || t.role == "policy").filter_map(turn_model).collect();
+            let by: BTreeSet<&String> = stored
+                .iter()
+                .flat_map(|s| &s.turns)
+                .filter(|t| t.role == "player" || t.role == "policy")
+                .filter_map(turn_model)
+                .collect();
             models = by.into_iter().cloned().collect();
         }
         let b = Built {
@@ -285,12 +361,41 @@ impl Built {
     /// Model requests that no group lists: the stored turns', else `agent.jsonl`'s.
     fn unattributed(&self) -> Unattributed {
         if !self.turns().is_empty() {
-            let cost = self.other_turns.iter().filter_map(|&i| ModelRequest::of_turn(&self.turns()[i]).cost_usd).map(rules::units).sum();
-            return Unattributed { requests: self.other_turns.len() as u64, cost_usd: rules::usd(cost) };
+            let cost = self
+                .other_turns
+                .iter()
+                .filter_map(|&i| ModelRequest::of_turn(&self.turns()[i]).cost_usd)
+                .map(rules::units)
+                .sum();
+            return Unattributed {
+                requests: self.other_turns.len() as u64,
+                cost_usd: rules::usd(cost),
+            };
         }
-        let attributed: BTreeSet<&str> = self.groups.iter().flat_map(|g| g.reqs.iter().filter_map(|r| r.request_id.as_deref())).collect();
-        let free: Vec<&AgentEvent> = self.agent.iter().filter(|a| a.kind == AgentKind::ModelRequest && a.request_id.as_deref().is_none_or(|r| !attributed.contains(r))).collect();
-        Unattributed { requests: free.len() as u64, cost_usd: rules::usd(free.iter().filter_map(|a| a.cost_usd).map(rules::units).sum()) }
+        let attributed: BTreeSet<&str> = self
+            .groups
+            .iter()
+            .flat_map(|g| g.reqs.iter().filter_map(|r| r.request_id.as_deref()))
+            .collect();
+        let free: Vec<&AgentEvent> = self
+            .agent
+            .iter()
+            .filter(|a| {
+                a.kind == AgentKind::ModelRequest
+                    && a.request_id
+                        .as_deref()
+                        .is_none_or(|r| !attributed.contains(r))
+            })
+            .collect();
+        Unattributed {
+            requests: free.len() as u64,
+            cost_usd: rules::usd(
+                free.iter()
+                    .filter_map(|a| a.cost_usd)
+                    .map(rules::units)
+                    .sum(),
+            ),
+        }
     }
 
     fn id(&self, i: usize) -> String {
@@ -298,7 +403,12 @@ impl Built {
     }
 
     fn command(&self, g: &G) -> Authored {
-        let Some(text) = g.call.as_ref().and_then(|c| c.command.as_deref()).or(g.argv()) else {
+        let Some(text) = g
+            .call
+            .as_ref()
+            .and_then(|c| c.command.as_deref())
+            .or(g.argv())
+        else {
             return not_stored(None, "no command recorded");
         };
         self.written(Some(g), strip_paths(text))
@@ -309,10 +419,18 @@ impl Built {
         let stored = g.map_or(self.stored.is_some(), |g| g.stored);
         if stored {
             // Typed text is never parsed as an argv (`session ...` must not become a harness label): the run's recorded model, else unknown.
-            return if let [m] = &self.models[..] { Author::Model(m) } else { Author::Unknown };
+            return if let [m] = &self.models[..] {
+                Author::Model(m)
+            } else {
+                Author::Unknown
+            };
         }
         let sub = g.and_then(G::argv).and_then(subcommand);
-        let models: BTreeSet<&str> = g.into_iter().flat_map(|g| g.reqs.iter()).filter_map(|r| r.model.as_deref()).collect();
+        let models: BTreeSet<&str> = g
+            .into_iter()
+            .flat_map(|g| g.reqs.iter())
+            .filter_map(|r| r.model.as_deref())
+            .collect();
         // The group's own model requests decide first, so a planted human.json can't relabel a model's text;
         // several models in one group is unknown.
         if let [m] = models.iter().copied().collect::<Vec<&str>>()[..] {
@@ -339,15 +457,28 @@ impl Built {
     fn look(&self, g: Option<&G>, o: &stored::Obs) -> Look {
         // strip_paths: a game's text could carry a path; a lone `/` in it reads as one (ponytail: accepted).
         let text = self.written(g, strip_paths(&o.text));
-        Look { n: o.n, tick: o.tick, sha256: text.text.is_some().then(|| o.sha256.clone()), text }
+        Look {
+            n: o.n,
+            tick: o.tick,
+            sha256: text.text.is_some().then(|| o.sha256.clone()),
+            text,
+        }
     }
 
     fn looks(&self, i: usize) -> Vec<Look> {
-        self.stored.iter().flat_map(|s| &s.looks[i]).map(|o| self.look(Some(&self.groups[i]), o)).collect()
+        self.stored
+            .iter()
+            .flat_map(|s| &s.looks[i])
+            .map(|o| self.look(Some(&self.groups[i]), o))
+            .collect()
     }
 
     fn start_looks(&self) -> Vec<Look> {
-        self.stored.iter().flat_map(|s| &s.start).map(|o| self.look(None, o)).collect()
+        self.stored
+            .iter()
+            .flat_map(|s| &s.start)
+            .map(|o| self.look(None, o))
+            .collect()
     }
 
     fn summary(&self, i: usize) -> GroupSummary {
@@ -363,7 +494,17 @@ impl Built {
             command: self.command(g),
             agent_session: first.agent_session.clone(),
             steps: g.lines.len(),
-            model_requests: g.reqs.iter().map(ModelRequest::of).chain(g.turns.iter().filter(|(_, first)| *first).map(|&(i, _)| ModelRequest::of_turn(&self.turns()[i]))).collect(),
+            model_requests: g
+                .reqs
+                .iter()
+                .map(ModelRequest::of)
+                .chain(
+                    g.turns
+                        .iter()
+                        .filter(|(_, first)| *first)
+                        .map(|&(i, _)| ModelRequest::of_turn(&self.turns()[i])),
+                )
+                .collect(),
             reconstructible: !g.stored && reconstructible(g.argv()),
             observation_tick: g.to(),
         }
@@ -391,7 +532,10 @@ impl Built {
             text: match t.reply.as_deref() {
                 Some("") => not_stored(model.cloned(), "no words, only tool calls"),
                 Some(s) => show(s),
-                None if t.source == "autoplay" => not_stored(model.cloned(), "the reply was not usable, so its text was not kept"),
+                None if t.source == "autoplay" => not_stored(
+                    model.cloned(),
+                    "the reply was not usable, so its text was not kept",
+                ),
                 None => not_stored(model.cloned(), "not captured by this player"),
             },
             calls: t
@@ -420,9 +564,17 @@ impl Built {
             return match &s.obs[i] {
                 Some(o) => {
                     let l = self.look(Some(&self.groups[i]), o);
-                    Observation { status: ObsStatus::Stored, text: Some(l.text), sha256: l.sha256 }
+                    Observation {
+                        status: ObsStatus::Stored,
+                        text: Some(l.text),
+                        sha256: l.sha256,
+                    }
                 }
-                None => Observation { status: ObsStatus::NotReplayed, text: None, sha256: None },
+                None => Observation {
+                    status: ObsStatus::NotReplayed,
+                    text: None,
+                    sha256: None,
+                },
             };
         }
         let status = if self.groups[i].stored || !reconstructible(self.groups[i].argv()) {
@@ -432,14 +584,22 @@ impl Built {
         } else {
             ObsStatus::NotReplayed
         };
-        Observation { status, text: None, sha256: None }
+        Observation {
+            status,
+            text: None,
+            sha256: None,
+        }
     }
 
     /// Every group's observation. File-only `act` groups are rebuilt by ONE replay of the run that perceives at
     /// every group's end tick (hux §2.4); a replay error marks them all `replay_failed`, with no partial text.
     fn replayed(&self) -> (Vec<Observation>, Option<String>) {
-        let mut obs: Vec<Observation> = (0..self.groups.len()).map(|i| self.observation(i)).collect();
-        let todo: Vec<usize> = (0..obs.len()).filter(|&i| obs[i].status == ObsStatus::NotReplayed && self.stored.is_none()).collect();
+        let mut obs: Vec<Observation> = (0..self.groups.len())
+            .map(|i| self.observation(i))
+            .collect();
+        let todo: Vec<usize> = (0..obs.len())
+            .filter(|&i| obs[i].status == ObsStatus::NotReplayed && self.stored.is_none())
+            .collect();
         if todo.is_empty() {
             return (obs, None);
         }
@@ -448,7 +608,14 @@ impl Built {
                 for (&i, t) in todo.iter().zip(texts) {
                     let t = strip_paths(&t);
                     let text = self.written(Some(&self.groups[i]), t.clone());
-                    obs[i] = Observation { status: ObsStatus::Reconstructed, sha256: text.text.is_some().then(|| crate::notebook::sha_hex(t.as_bytes())), text: Some(text) };
+                    obs[i] = Observation {
+                        status: ObsStatus::Reconstructed,
+                        sha256: text
+                            .text
+                            .is_some()
+                            .then(|| crate::notebook::sha_hex(t.as_bytes())),
+                        text: Some(text),
+                    };
                 }
                 (obs, None)
             }
@@ -478,9 +645,20 @@ impl Built {
             .map(|&i| {
                 let (g, t) = (&self.groups[i], self.groups[i].to());
                 let argv = g.argv().unwrap_or("");
-                let view = crate::facts::View::of_run(h, argv.split_whitespace().any(|a| a == "--strict"), flag_value(argv, "--facts")).map_err(e)?;
-                let p = &done.observed.iter().find(|s| s.tick == t).ok_or_else(|| format!("no observation at tick {t}"))?.perception;
-                let exp = crate::experience::lines_since(dir, h, view.facts, t, since_fork).map_err(e)?;
+                let view = crate::facts::View::of_run(
+                    h,
+                    argv.split_whitespace().any(|a| a == "--strict"),
+                    flag_value(argv, "--facts"),
+                )
+                .map_err(e)?;
+                let p = &done
+                    .observed
+                    .iter()
+                    .find(|s| s.tick == t)
+                    .ok_or_else(|| format!("no observation at tick {t}"))?
+                    .perception;
+                let exp =
+                    crate::experience::lines_since(dir, h, view.facts, t, since_fork).map_err(e)?;
                 Ok(crate::provenance::view_text(p, &view, &exp))
             })
             .collect()
@@ -495,7 +673,12 @@ impl Built {
     /// The group a feedback tick belongs to: the first whose `tick_to` is at or past it, else the last.
     fn feedback_group(&self, tick: u64) -> Option<usize> {
         let last = self.groups.len().checked_sub(1)?;
-        Some(self.groups.iter().position(|g| tick <= g.to()).unwrap_or(last))
+        Some(
+            self.groups
+                .iter()
+                .position(|g| tick <= g.to())
+                .unwrap_or(last),
+        )
     }
 }
 
@@ -524,7 +707,14 @@ impl ModelRequest {
     }
 
     fn of(a: &AgentEvent) -> ModelRequest {
-        ModelRequest { model: a.model.clone(), request_id: a.request_id.clone(), input_tokens: a.input_tokens, output_tokens: a.output_tokens, cost_usd: a.cost_usd, latency_ms: a.duration_ms }
+        ModelRequest {
+            model: a.model.clone(),
+            request_id: a.request_id.clone(),
+            input_tokens: a.input_tokens,
+            output_tokens: a.output_tokens,
+            cost_usd: a.cost_usd,
+            latency_ms: a.duration_ms,
+        }
     }
 }
 
@@ -640,17 +830,24 @@ pub struct Timeline {
 
 /// The data field that names a place: `place`, else `challenge`, else `room`.
 fn place_label(data: &Value) -> Option<Untrusted> {
-    ["place", "challenge", "room"].iter().find_map(|k| match data.get(*k)? {
-        Value::String(s) => Some(Untrusted(s.clone())),
-        Value::Number(n) => Some(Untrusted(n.to_string())),
-        _ => None,
-    })
+    ["place", "challenge", "room"]
+        .iter()
+        .find_map(|k| match data.get(*k)? {
+            Value::String(s) => Some(Untrusted(s.clone())),
+            Value::Number(n) => Some(Untrusted(n.to_string())),
+            _ => None,
+        })
 }
 
 fn marks(trace: &Trace, fb: &[Feedback]) -> Vec<Mark> {
     let h = &trace.header;
     let fails = rules::fail_kinds(h);
-    let scenes: BTreeSet<&str> = h.event_kinds.iter().filter(|k| k.standard == Some(StandardKind::Scene)).map(|k| k.kind.as_str()).collect();
+    let scenes: BTreeSet<&str> = h
+        .event_kinds
+        .iter()
+        .filter(|k| k.standard == Some(StandardKind::Scene))
+        .map(|k| k.kind.as_str())
+        .collect();
     let mut out = vec![];
     let mut mark = |tick, kind, label: Option<Untrusted>| out.push(Mark { tick, kind, label });
     if let Some(p) = &h.parent {
@@ -658,12 +855,26 @@ fn marks(trace: &Trace, fb: &[Feedback]) -> Vec<Mark> {
     }
     for e in rules::own_events(h, &trace.events) {
         if let Some(k) = rules::death_kind(&fails, e) {
-            mark(e.tick, if k == "setback" { MarkKind::Setback } else { MarkKind::Death }, None);
+            mark(
+                e.tick,
+                if k == "setback" {
+                    MarkKind::Setback
+                } else {
+                    MarkKind::Death
+                },
+                None,
+            );
             continue;
         }
         match &e.kind {
-            EventKind::Core(CoreKind::CheckFailed) => mark(e.tick, MarkKind::CheckFailed, e.data["check"].as_str().map(Untrusted::from)),
-            EventKind::Game(k) if scenes.contains(k.as_str()) => mark(e.tick, MarkKind::Place, place_label(&e.data)),
+            EventKind::Core(CoreKind::CheckFailed) => mark(
+                e.tick,
+                MarkKind::CheckFailed,
+                e.data["check"].as_str().map(Untrusted::from),
+            ),
+            EventKind::Game(k) if scenes.contains(k.as_str()) => {
+                mark(e.tick, MarkKind::Place, place_label(&e.data))
+            }
             EventKind::Game(k) if k == "takeoff" => mark(e.tick, MarkKind::Takeoff, None),
             EventKind::Game(k) if k == "land" => mark(e.tick, MarkKind::Land, None),
             _ => {}
@@ -687,7 +898,12 @@ pub fn timeline(ctx: &Ctx, req: TimelineReq) -> Result<Timeline, ApiError> {
     Ok(timeline_of(&b, &fb, idx, next_cursor))
 }
 
-fn timeline_of(b: &Built, fb: &[Feedback], idx: Vec<usize>, next_cursor: Option<String>) -> Timeline {
+fn timeline_of(
+    b: &Built,
+    fb: &[Feedback],
+    idx: Vec<usize>,
+    next_cursor: Option<String>,
+) -> Timeline {
     Timeline {
         run: b.run.id(),
         end_tick: b.end_tick,
@@ -715,9 +931,17 @@ pub(crate) fn run_page(ctx: &Ctx, run: &str) -> Result<RunPage, ApiError> {
     let b = Built::of(ctx, run)?;
     let fb = rules::feedback(&b.run)?;
     let (obs, replay_error) = b.replayed();
-    let groups = obs.into_iter().enumerate().map(|(i, o)| build_group(&b, i, o, &fb)).collect::<Result<Vec<_>, _>>()?;
+    let groups = obs
+        .into_iter()
+        .enumerate()
+        .map(|(i, o)| build_group(&b, i, o, &fb))
+        .collect::<Result<Vec<_>, _>>()?;
     let timeline = timeline_of(&b, &fb, (0..b.groups.len()).collect(), None);
-    Ok(RunPage { timeline, groups, replay_error })
+    Ok(RunPage {
+        timeline,
+        groups,
+        replay_error,
+    })
 }
 
 // ---------------------------------------------------------------- run.observations
@@ -743,8 +967,17 @@ pub struct Observations {
 
 pub fn observations(ctx: &Ctx, req: ObservationsReq) -> Result<Observations, ApiError> {
     let b = Built::of(ctx, &req.run)?;
-    let observations = (0..b.groups.len()).map(|i| ObservationRow { group: b.id(i), observation_tick: b.groups[i].to(), observation: b.observation(i) }).collect();
-    Ok(Observations { run: b.run.id(), observations })
+    let observations = (0..b.groups.len())
+        .map(|i| ObservationRow {
+            group: b.id(i),
+            observation_tick: b.groups[i].to(),
+            observation: b.observation(i),
+        })
+        .collect();
+    Ok(Observations {
+        run: b.run.id(),
+        observations,
+    })
 }
 
 // ---------------------------------------------------------------- run.group
@@ -872,22 +1105,39 @@ fn flag_value<'a>(argv: &'a str, flag: &str) -> Option<&'a str> {
 fn notes(b: &Built, g: &G) -> (Vec<NoteShown>, String) {
     let argv = g.argv().unwrap_or("");
     let s = RunSettings::of(&b.trace.header);
-    let on = if s.fresh { s.read } else { matches!(flag_value(argv, "--notes"), Some("planner" | "both")) };
+    let on = if s.fresh {
+        s.read
+    } else {
+        matches!(flag_value(argv, "--notes"), Some("planner" | "both"))
+    };
     if !on {
         return (vec![], "notes off".into());
     }
     let runs = &b.run.game.runs_dir;
     let wanted: PathBuf = match flag_value(argv, "--notebook") {
         Some(p) => runs.join(p), // an absolute argv path replaces the base, so it is checked below like any other
-        None => s.notebook_path(runs).ok().flatten().unwrap_or_else(|| runs.join(crate::notebook::FILE)),
+        None => s
+            .notebook_path(runs)
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| runs.join(crate::notebook::FILE)),
     };
-    let Some(path) = confine(&wanted, &[runs.as_path()], "notebook").ok().filter(|p| p.is_file()) else {
+    let Some(path) = confine(&wanted, &[runs.as_path()], "notebook")
+        .ok()
+        .filter(|p| p.is_file())
+    else {
         return (vec![], "notebook not found".into());
     };
     let started = crate::agent::wall_ms(&g.lines[0].wall_start).ok();
     let (all, _) = crate::notebook::read(&path);
-    let before: Vec<_> = all.into_iter().filter(|(e, _)| started.is_some_and(|t| crate::agent::wall_ms(&e.created).is_ok_and(|c| c <= t))).collect();
-    let reader = crate::notebook::Reader::new(path.clone(), runs.clone(), &b.trace.header).strict(argv.split_whitespace().any(|t| t == "--strict"));
+    let before: Vec<_> = all
+        .into_iter()
+        .filter(|(e, _)| {
+            started.is_some_and(|t| crate::agent::wall_ms(&e.created).is_ok_and(|c| c <= t))
+        })
+        .collect();
+    let reader = crate::notebook::Reader::new(path.clone(), runs.clone(), &b.trace.header)
+        .strict(argv.split_whitespace().any(|t| t == "--strict"));
     let out = crate::notebook::current(&before)
         .into_iter()
         .map(|(e, _)| e)
@@ -929,7 +1179,11 @@ fn findings_in(checks: &Value, lo: u64, hi: u64) -> Vec<CheckFinding> {
                     tick,
                     last_tick: last,
                     reason: s(&f["reason"]).map(Untrusted),
-                    evidence: f.get("evidence").filter(|v| !v.is_null()).cloned().map(UntrustedJson),
+                    evidence: f
+                        .get("evidence")
+                        .filter(|v| !v.is_null())
+                        .cloned()
+                        .map(UntrustedJson),
                 });
             }
         }
@@ -944,12 +1198,23 @@ fn frames(run: &RunRef, lo: u64, hi: u64) -> Result<Vec<Frame>, ApiError> {
         let Some(d) = run.file(dir)? else { continue };
         for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
-            let Some(tick) = name.strip_suffix(".png").and_then(|t| t.parse::<u64>().ok()).filter(|t| (lo..=hi).contains(t)) else {
+            let Some(tick) = name
+                .strip_suffix(".png")
+                .and_then(|t| t.parse::<u64>().ok())
+                .filter(|t| (lo..=hi).contains(t))
+            else {
                 continue;
             };
             let rel = format!("{dir}/{name}");
-            let sha256 = run.file(&rel)?.and_then(|p| std::fs::read(p).ok()).map(|bytes| crate::notebook::sha_hex(&bytes));
-            out.push(Frame { tick, path: rel, sha256 });
+            let sha256 = run
+                .file(&rel)?
+                .and_then(|p| std::fs::read(p).ok())
+                .map(|bytes| crate::notebook::sha_hex(&bytes));
+            out.push(Frame {
+                tick,
+                path: rel,
+                sha256,
+            });
         }
     }
     out.sort_by(|a, b| (a.tick, &a.path).cmp(&(b.tick, &b.path)));
@@ -957,7 +1222,12 @@ fn frames(run: &RunRef, lo: u64, hi: u64) -> Result<Vec<Frame>, ApiError> {
 }
 
 pub fn group(ctx: &Ctx, req: GroupReq) -> Result<Group, ApiError> {
-    let bad = || ApiError::usage(format!("group id {:?} is not {}#N", req.group, req.run), "pass a group id as run.timeline printed it");
+    let bad = || {
+        ApiError::usage(
+            format!("group id {:?} is not {}#N", req.group, req.run),
+            "pass a group id as run.timeline printed it",
+        )
+    };
     let (rid, n) = req.group.rsplit_once('#').ok_or_else(bad)?;
     let n: usize = n.parse().map_err(|_| bad())?;
     if rid != req.run {
@@ -965,26 +1235,54 @@ pub fn group(ctx: &Ctx, req: GroupReq) -> Result<Group, ApiError> {
     }
     let b = Built::of(ctx, &req.run)?;
     if n >= b.groups.len() {
-        return Err(ApiError::not_found(format!("no group {} ({} groups)", req.group, b.groups.len()), format!("list them with run.timeline {{\"run\": \"{}\"}}", b.run.id())));
+        return Err(ApiError::not_found(
+            format!("no group {} ({} groups)", req.group, b.groups.len()),
+            format!(
+                "list them with run.timeline {{\"run\": \"{}\"}}",
+                b.run.id()
+            ),
+        ));
     }
     let fb = rules::feedback(&b.run)?;
     build_group(&b, n, b.observation(n), &fb)
 }
 
-fn build_group(b: &Built, n: usize, observation: Observation, fb: &[Feedback]) -> Result<Group, ApiError> {
+fn build_group(
+    b: &Built,
+    n: usize,
+    observation: Observation,
+    fb: &[Feedback],
+) -> Result<Group, ApiError> {
     let g = &b.groups[n];
     let last = n + 1 == b.groups.len();
     let (notes_shown, notes_source) = notes(b, g);
     let events = rules::own_events(&b.trace.header, &b.trace.events)
         .iter()
         .filter(|e| b.in_range(n, e.tick))
-        .map(|e| EventOut { tick: e.tick, kind: serde_json::to_value(&e.kind).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default(), data: UntrustedJson(e.data.clone()) })
+        .map(|e| EventOut {
+            tick: e.tick,
+            kind: serde_json::to_value(&e.kind)
+                .ok()
+                .and_then(|v| v.as_str().map(String::from))
+                .unwrap_or_default(),
+            data: UntrustedJson(e.data.clone()),
+        })
         .collect();
     let checks = b
         .run
         .read("checks.json")?
         .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-        .map(|v| findings_in(&v, g.from(), if last { g.to() } else { g.to().saturating_sub(1).max(g.from()) }))
+        .map(|v| {
+            findings_in(
+                &v,
+                g.from(),
+                if last {
+                    g.to()
+                } else {
+                    g.to().saturating_sub(1).max(g.from())
+                },
+            )
+        })
         .unwrap_or_default();
     let model_turns = g
         .reqs
@@ -994,10 +1292,20 @@ fn build_group(b: &Built, n: usize, observation: Observation, fb: &[Feedback]) -
             let calls = b
                 .agent
                 .iter()
-                .filter(|a| a.kind == AgentKind::ToolCall && a.request_id.is_some() && a.request_id == r.request_id)
+                .filter(|a| {
+                    a.kind == AgentKind::ToolCall
+                        && a.request_id.is_some()
+                        && a.request_id == r.request_id
+                })
                 .map(|a| TurnCall {
-                    tool: authored(author, a.tool_name.clone().unwrap_or_else(|| "unknown".into())),
-                    args: a.command.as_deref().map(|c| authored(author, strip_paths(c))),
+                    tool: authored(
+                        author,
+                        a.tool_name.clone().unwrap_or_else(|| "unknown".into()),
+                    ),
+                    args: a
+                        .command
+                        .as_deref()
+                        .map(|c| authored(author, strip_paths(c))),
                     result: None,
                     is_error: a.success.map(|s| !s),
                     step: None,
@@ -1024,7 +1332,11 @@ fn build_group(b: &Built, n: usize, observation: Observation, fb: &[Feedback]) -
         })
         .chain(g.turns.iter().map(|&(i, _)| b.turn(i)))
         .collect();
-    let feedback = fb.iter().filter(|f| f.tick.and_then(|t| b.feedback_group(t)) == Some(n)).cloned().collect();
+    let feedback = fb
+        .iter()
+        .filter(|f| f.tick.and_then(|t| b.feedback_group(t)) == Some(n))
+        .cloned()
+        .collect();
     Ok(Group {
         run: b.run.id(),
         summary: b.summary(n),
@@ -1057,29 +1369,75 @@ mod tests {
         ok(role, "run.timeline", json!({"run": run}))
     }
     fn marks_of<'a>(t: &'a Value, kind: &str) -> Vec<&'a Value> {
-        t["marks"].as_array().unwrap().iter().filter(|m| m["kind"] == kind).collect()
+        t["marks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|m| m["kind"] == kind)
+            .collect()
     }
     fn stamp(tick: u64, frames: u32, start_ms: u32, cmd: &str) -> WallStamp {
         let t = |ms: u32| format!("2026-11-28T10:00:00.{ms:03}Z");
-        WallStamp { tick, frames, wall_start: t(start_ms), wall_end: t(start_ms + 5), command: Some(cmd.into()), agent_session: Some("s".into()) }
+        WallStamp {
+            tick,
+            frames,
+            wall_start: t(start_ms),
+            wall_end: t(start_ms + 5),
+            command: Some(cmd.into()),
+            agent_session: Some("s".into()),
+        }
     }
 
     #[test]
     fn probe_groups_follow_acts() {
         let t = tl(Role::Owner, P01);
         let groups = t["groups"].as_array().unwrap();
-        assert_eq!((groups.len(), t["end_tick"].as_u64(), t["fork_tick"].as_u64()), (47, Some(4197), Some(1885)));
+        assert_eq!(
+            (
+                groups.len(),
+                t["end_tick"].as_u64(),
+                t["fork_tick"].as_u64()
+            ),
+            (47, Some(4197), Some(1885))
+        );
         assert_eq!(t["next_cursor"], Value::Null);
-        assert_eq!(groups.iter().map(|g| g["steps"].as_u64().unwrap()).sum::<u64>(), 47, "every wall line is in exactly one group");
+        assert_eq!(
+            groups
+                .iter()
+                .map(|g| g["steps"].as_u64().unwrap())
+                .sum::<u64>(),
+            47,
+            "every wall line is in exactly one group"
+        );
         let g0 = &groups[0];
-        assert_eq!((g0["group"].as_str(), g0["tick_from"].as_u64(), g0["tick_to"].as_u64(), g0["observation_tick"].as_u64()), (Some("mari0/probe-ckB-p01#0"), Some(1885), Some(1915), Some(1915)));
+        assert_eq!(
+            (
+                g0["group"].as_str(),
+                g0["tick_from"].as_u64(),
+                g0["tick_to"].as_u64(),
+                g0["observation_tick"].as_u64()
+            ),
+            (
+                Some("mari0/probe-ckB-p01#0"),
+                Some(1885),
+                Some(1915),
+                Some(1915)
+            )
+        );
         assert_eq!(g0["command"]["text"], "playtrace act step 30 right");
         assert_eq!(g0["command"]["author"], "claude-haiku-5-5");
         assert_eq!(g0["reconstructible"], true);
-        assert_eq!(g0["model_requests"][0]["request_id"], "req_011ChUjqhzyLmTRFxVAShEVW");
+        assert_eq!(
+            g0["model_requests"][0]["request_id"],
+            "req_011ChUjqhzyLmTRFxVAShEVW"
+        );
         assert_eq!(g0["model_requests"][0]["latency_ms"], 2835);
         let last = groups.last().unwrap();
-        assert_eq!(last["tick_to"].as_u64(), t["end_tick"].as_u64(), "the last group ends at the end tick");
+        assert_eq!(
+            last["tick_to"].as_u64(),
+            t["end_tick"].as_u64(),
+            "the last group ends at the end tick"
+        );
         // Groups are ordered and contiguous.
         for w in groups.windows(2) {
             assert!(w[0]["tick_from"].as_u64() < w[1]["tick_from"].as_u64());
@@ -1101,18 +1459,45 @@ mod tests {
         // 52 requests in agent.jsonl; the 5 calls without acts (look, help, ...) are in no group, so the group
         // sum (47 requests, 0.02510915) is below the run's cost (0.02750828).
         assert_eq!((seen.len(), (cost * 1e8).round() as i64), (47, 2_510_915));
-        let run = super::super::tests::ctx(Role::Owner).roots.run(P01).unwrap();
-        let total = rules::cost(&run, &rules::agent(&run).unwrap()).unwrap().0.unwrap();
+        let run = super::super::tests::ctx(Role::Owner)
+            .roots
+            .run(P01)
+            .unwrap();
+        let total = rules::cost(&run, &rules::agent(&run).unwrap())
+            .unwrap()
+            .0
+            .unwrap();
         assert_eq!((total * 1e8).round() as i64, 2_750_828);
         let deaths = marks_of(&t, "death");
-        assert_eq!(deaths.iter().map(|m| m["tick"].as_u64().unwrap()).collect::<Vec<_>>(), vec![1917, 3024, 3538]);
+        assert_eq!(
+            deaths
+                .iter()
+                .map(|m| m["tick"].as_u64().unwrap())
+                .collect::<Vec<_>>(),
+            vec![1917, 3024, 3538]
+        );
         assert!(deaths.iter().all(|m| m["tick"].as_u64().unwrap() > 1885));
         let kinds = |k: &str| marks_of(&t, k).len();
-        assert_eq!((kinds("place"), kinds("takeoff"), kinds("land"), kinds("fork"), kinds("setback"), kinds("feedback")), (2, 14, 9, 1, 0, 0));
+        assert_eq!(
+            (
+                kinds("place"),
+                kinds("takeoff"),
+                kinds("land"),
+                kinds("fork"),
+                kinds("setback"),
+                kinds("feedback")
+            ),
+            (2, 14, 9, 1, 0, 0)
+        );
         assert_eq!(marks_of(&t, "fork")[0]["tick"], 1885);
         assert_eq!(marks_of(&t, "place")[0]["label"], "WORLD 1-1");
         // Marks are ordered by tick.
-        let ticks: Vec<u64> = t["marks"].as_array().unwrap().iter().map(|m| m["tick"].as_u64().unwrap()).collect();
+        let ticks: Vec<u64> = t["marks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["tick"].as_u64().unwrap())
+            .collect();
         assert!(ticks.windows(2).all(|w| w[0] <= w[1]));
     }
 
@@ -1123,15 +1508,27 @@ mod tests {
         let mut units = 0;
         for g in t["groups"].as_array().unwrap() {
             for r in g["model_requests"].as_array().unwrap() {
-                assert!(seen.insert(r["request_id"].as_str().unwrap().to_string()), "a request is in one group only");
+                assert!(
+                    seen.insert(r["request_id"].as_str().unwrap().to_string()),
+                    "a request is in one group only"
+                );
                 units += rules::units(r["cost_usd"].as_f64().unwrap());
             }
         }
         let u = &t["unattributed"];
         assert!(u["requests"].as_u64().unwrap() > 0);
-        let run = super::super::tests::ctx(Role::Owner).roots.run(P01).unwrap();
-        let total = rules::cost(&run, &rules::agent(&run).unwrap()).unwrap().0.unwrap();
-        assert_eq!(rules::usd(units + rules::units(u["cost_usd"].as_f64().unwrap())), total);
+        let run = super::super::tests::ctx(Role::Owner)
+            .roots
+            .run(P01)
+            .unwrap();
+        let total = rules::cost(&run, &rules::agent(&run).unwrap())
+            .unwrap()
+            .0
+            .unwrap();
+        assert_eq!(
+            rules::usd(units + rules::units(u["cost_usd"].as_f64().unwrap())),
+            total
+        );
         assert_eq!(total, 0.02750828);
     }
 
@@ -1140,13 +1537,36 @@ mod tests {
         let t = tl(Role::Owner, K02);
         assert_eq!(t["fork_tick"], 2037);
         let groups = t["groups"].as_array().unwrap();
-        assert_eq!((groups.len(), groups[0]["tick_from"].as_u64()), (34, Some(2037)));
-        assert!(marks_of(&t, "death").iter().all(|m| m["tick"].as_u64().unwrap() >= 2037));
-        assert_eq!(marks_of(&t, "death").iter().map(|m| m["tick"].as_u64().unwrap()).collect::<Vec<_>>(), vec![2898]);
+        assert_eq!(
+            (groups.len(), groups[0]["tick_from"].as_u64()),
+            (34, Some(2037))
+        );
+        assert!(
+            marks_of(&t, "death")
+                .iter()
+                .all(|m| m["tick"].as_u64().unwrap() >= 2037)
+        );
+        assert_eq!(
+            marks_of(&t, "death")
+                .iter()
+                .map(|m| m["tick"].as_u64().unwrap())
+                .collect::<Vec<_>>(),
+            vec![2898]
+        );
         // The parent's run_end@2037 is inherited: group 0 starts with the child's own act.
-        let g0 = ok(Role::Owner, "run.group", json!({"run": K02, "group": format!("{K02}#0")}));
+        let g0 = ok(
+            Role::Owner,
+            "run.group",
+            json!({"run": K02, "group": format!("{K02}#0")}),
+        );
         assert_eq!(g0["events"][0]["kind"], "act");
-        assert!(g0["events"].as_array().unwrap().iter().all(|e| e["kind"] != "run_end"));
+        assert!(
+            g0["events"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|e| e["kind"] != "run_end")
+        );
     }
 
     #[test]
@@ -1154,12 +1574,24 @@ mod tests {
         let t = tl(Role::Owner, ACT);
         let groups = t["groups"].as_array().unwrap();
         assert_eq!(groups.len(), 8);
-        assert!(groups.iter().all(|g| g["steps"] == 1 && g["reconstructible"] == true && g["model_requests"].as_array().unwrap().is_empty()));
-        assert_eq!((groups[7]["tick_from"].as_u64(), groups[7]["tick_to"].as_u64(), t["end_tick"].as_u64()), (Some(30), Some(33), Some(33)));
+        assert!(groups.iter().all(|g| g["steps"] == 1
+            && g["reconstructible"] == true
+            && g["model_requests"].as_array().unwrap().is_empty()));
+        assert_eq!(
+            (
+                groups[7]["tick_from"].as_u64(),
+                groups[7]["tick_to"].as_u64(),
+                t["end_tick"].as_u64()
+            ),
+            (Some(30), Some(33), Some(33))
+        );
         assert_eq!(marks_of(&t, "place")[0]["label"], "Level 1, room 1");
         // No author on record: the command is shown, labelled.
         assert_eq!(groups[0]["command"]["author_unknown"], true);
-        assert_eq!(groups[0]["command"]["text"], "…/playtrace act …/20261125T045824Z-s0 step 12");
+        assert_eq!(
+            groups[0]["command"]["text"],
+            "…/playtrace act …/20261125T045824Z-s0 step 12"
+        );
         assert_eq!(tl(Role::Operator, ACT)["groups"], t["groups"]);
     }
 
@@ -1172,19 +1604,44 @@ mod tests {
     #[test]
     fn rule_two_merges_batches() {
         let batch = "playtrace act r hold right 3; wait 4";
-        let wall = vec![stamp(0, 3, 0, batch), stamp(3, 4, 30, batch), stamp(7, 2, 200, batch), stamp(9, 1, 210, "playtrace act r wait 1"), stamp(10, 1, 215, "playtrace act r wait 1")];
+        let wall = vec![
+            stamp(0, 3, 0, batch),
+            stamp(3, 4, 30, batch),
+            stamp(7, 2, 200, batch),
+            stamp(9, 1, 210, "playtrace act r wait 1"),
+            stamp(10, 1, 215, "playtrace act r wait 1"),
+        ];
         let g = group_lines(&wall, &[]);
-        assert_eq!(g.iter().map(|g| (g.from(), g.to(), g.lines.len())).collect::<Vec<_>>(), vec![(0, 7, 2), (7, 9, 1), (9, 10, 1), (10, 11, 1)]);
+        assert_eq!(
+            g.iter()
+                .map(|g| (g.from(), g.to(), g.lines.len()))
+                .collect::<Vec<_>>(),
+            vec![(0, 7, 2), (7, 9, 1), (9, 10, 1), (10, 11, 1)]
+        );
         let until = "playtrace act r wait-until retry --until x";
-        let w = vec![stamp(0, 1, 0, until), stamp(1, 1, 10, until), stamp(2, 1, 20, "playtrace act r look")];
-        assert_eq!(group_lines(&w, &[]).iter().map(|g| g.lines.len()).collect::<Vec<_>>(), vec![2, 1]);
+        let w = vec![
+            stamp(0, 1, 0, until),
+            stamp(1, 1, 10, until),
+            stamp(2, 1, 20, "playtrace act r look"),
+        ];
+        assert_eq!(
+            group_lines(&w, &[])
+                .iter()
+                .map(|g| g.lines.len())
+                .collect::<Vec<_>>(),
+            vec![2, 1]
+        );
         // A `;` inside a notebook path is not a batch, a negative gap never merges, `--until=` and `a;b` tokens are.
         let nb = "playtrace act r wait 3 --notebook /a/b;c.jsonl";
         let w = vec![stamp(0, 3, 0, nb), stamp(3, 3, 30, nb)];
         assert_eq!(group_lines(&w, &[]).len(), 2);
         let fwd = "playtrace act r hold right 30;wait 2";
         let w = vec![stamp(0, 3, 40, fwd), stamp(3, 3, 30, fwd)];
-        assert_eq!(group_lines(&w, &[]).len(), 2, "next starts before the previous ended");
+        assert_eq!(
+            group_lines(&w, &[]).len(),
+            2,
+            "next starts before the previous ended"
+        );
         assert!(
             is_batch(fwd)
                 && is_batch("playtrace act r wait-until x --until=y")
@@ -1192,8 +1649,15 @@ mod tests {
                 && !is_batch("playtrace act r wait 3 --notebook=/a;b")
                 && !is_batch("playtrace act r step --untilx")
         );
-        assert_eq!(subcommand("/a/b/playtrace session /g --seed 1"), Some("session"));
-        assert!(!reconstructible(None) && !reconstructible(Some("x/playtrace autoplay g")) && reconstructible(Some("playtrace act r")));
+        assert_eq!(
+            subcommand("/a/b/playtrace session /g --seed 1"),
+            Some("session")
+        );
+        assert!(
+            !reconstructible(None)
+                && !reconstructible(Some("x/playtrace autoplay g"))
+                && reconstructible(Some("playtrace act r"))
+        );
     }
 
     #[test]
@@ -1202,11 +1666,18 @@ mod tests {
         let groups = t["groups"].as_array().unwrap();
         assert_eq!(groups.len(), 240);
         assert!(groups.iter().all(|g| g["reconstructible"] == false));
-        assert_eq!(groups[0]["command"]["author"], "kev:0.8b-mlx-bf16", "a run with a model on record never labels its argv harness");
+        assert_eq!(
+            groups[0]["command"]["author"], "kev:0.8b-mlx-bf16",
+            "a run with a model on record never labels its argv harness"
+        );
         let obs = ok(Role::Owner, "run.observations", json!({"run": AUTO}));
         let rows = obs["observations"].as_array().unwrap();
         assert_eq!(rows.len(), 240);
-        assert!(rows.iter().all(|r| r["observation"]["status"] == "not_reconstructible" && r["observation"]["text"].is_null()));
+        assert!(
+            rows.iter()
+                .all(|r| r["observation"]["status"] == "not_reconstructible"
+                    && r["observation"]["text"].is_null())
+        );
     }
 
     #[test]
@@ -1214,29 +1685,83 @@ mod tests {
         let obs = ok(Role::Owner, "run.observations", json!({"run": P01}));
         let rows = obs["observations"].as_array().unwrap();
         assert_eq!(rows.len(), 47);
-        assert!(rows.iter().all(|r| r["observation"]["status"] == "not_replayed"));
-        assert_eq!((rows[0]["group"].as_str(), rows[0]["observation_tick"].as_u64()), (Some("mari0/probe-ckB-p01#0"), Some(1915)));
+        assert!(
+            rows.iter()
+                .all(|r| r["observation"]["status"] == "not_replayed")
+        );
+        assert_eq!(
+            (
+                rows[0]["group"].as_str(),
+                rows[0]["observation_tick"].as_u64()
+            ),
+            (Some("mari0/probe-ckB-p01#0"), Some(1915))
+        );
     }
 
     #[test]
     fn human_run_and_feedback_placement() {
-        assert_eq!(tl(Role::Operator, HUMAN)["groups"].as_array().unwrap().len(), 500, "the default page");
-        let t = ok(Role::Operator, "run.timeline", json!({"run": HUMAN, "limit": 1000}));
+        assert_eq!(
+            tl(Role::Operator, HUMAN)["groups"]
+                .as_array()
+                .unwrap()
+                .len(),
+            500,
+            "the default page"
+        );
+        let t = ok(
+            Role::Operator,
+            "run.timeline",
+            json!({"run": HUMAN, "limit": 1000}),
+        );
         let groups = t["groups"].as_array().unwrap();
         assert_eq!((groups.len(), t["end_tick"].as_u64()), (569, Some(3333)));
         assert_eq!(groups[0]["command"]["author"], "human");
-        assert_eq!(groups[0]["command"]["text"], "…/playtrace session …/sdlpop --seed 3039323710 --start 2 --mode blind");
+        assert_eq!(
+            groups[0]["command"]["text"],
+            "…/playtrace session …/sdlpop --seed 3039323710 --start 2 --mode blind"
+        );
         assert!(groups.iter().all(|g| g["reconstructible"] == false));
-        let ids: Vec<String> = ok(Role::Operator, "feedback.list", json!({"run": HUMAN}))["feedback"].as_array().unwrap().iter().map(|f| f["id"].as_str().unwrap().to_string()).collect();
+        let ids: Vec<String> =
+            ok(Role::Operator, "feedback.list", json!({"run": HUMAN}))["feedback"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|f| f["id"].as_str().unwrap().to_string())
+                .collect();
         assert!(ids.iter().all(|i| i.starts_with(&format!("{HUMAN}/fb-"))));
-        let fb: Vec<_> = marks_of(&t, "feedback").iter().map(|m| (m["tick"].as_u64().unwrap(), m["label"].as_str().unwrap())).collect();
-        assert_eq!(fb, vec![(3323, ids[0].as_str()), (3333, ids[1].as_str()), (3333, ids[2].as_str()), (3333, ids[3].as_str())]);
-        let g = |n: usize| ok(Role::Operator, "run.group", json!({"run": HUMAN, "group": format!("{HUMAN}#{n}")}));
-        let at3323 = groups.iter().position(|g| g["tick_to"].as_u64() >= Some(3323)).unwrap();
+        let fb: Vec<_> = marks_of(&t, "feedback")
+            .iter()
+            .map(|m| (m["tick"].as_u64().unwrap(), m["label"].as_str().unwrap()))
+            .collect();
+        assert_eq!(
+            fb,
+            vec![
+                (3323, ids[0].as_str()),
+                (3333, ids[1].as_str()),
+                (3333, ids[2].as_str()),
+                (3333, ids[3].as_str())
+            ]
+        );
+        let g = |n: usize| {
+            ok(
+                Role::Operator,
+                "run.group",
+                json!({"run": HUMAN, "group": format!("{HUMAN}#{n}")}),
+            )
+        };
+        let at3323 = groups
+            .iter()
+            .position(|g| g["tick_to"].as_u64() >= Some(3323))
+            .unwrap();
         assert_eq!(at3323, 568, "3323 is in the last group's range");
         let last = g(568);
         assert_eq!(
-            last["feedback"].as_array().unwrap().iter().map(|f| f["id"].as_str().unwrap()).collect::<Vec<_>>(),
+            last["feedback"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|f| f["id"].as_str().unwrap())
+                .collect::<Vec<_>>(),
             ids.iter().map(String::as_str).collect::<Vec<_>>(),
             "the same ids in feedback.list, the marks and run.group"
         );
@@ -1248,20 +1773,48 @@ mod tests {
 
     #[test]
     fn group_detail_for_probe() {
-        let v = ok(Role::Owner, "run.group", json!({"run": P01, "group": format!("{P01}#0")}));
+        let v = ok(
+            Role::Owner,
+            "run.group",
+            json!({"run": P01, "group": format!("{P01}#0")}),
+        );
         assert_eq!(v["summary"]["tick_from"], 1885);
         assert_eq!(v["observation"]["status"], "not_replayed");
         // No --notebook the game can reach (an absolute scratch path), so no notes.
-        assert_eq!((v["notes_shown"].as_array().unwrap().len(), v["notes_source"].as_str()), (0, Some("notebook not found")));
-        let events: Vec<(u64, &str)> = v["events"].as_array().unwrap().iter().map(|e| (e["tick"].as_u64().unwrap(), e["kind"].as_str().unwrap())).collect();
-        assert!(events.iter().all(|(t, _)| (1885..1915).contains(t)) && events.contains(&(1885, "act")), "{events:?}");
+        assert_eq!(
+            (
+                v["notes_shown"].as_array().unwrap().len(),
+                v["notes_source"].as_str()
+            ),
+            (0, Some("notebook not found"))
+        );
+        let events: Vec<(u64, &str)> = v["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| (e["tick"].as_u64().unwrap(), e["kind"].as_str().unwrap()))
+            .collect();
+        assert!(
+            events.iter().all(|(t, _)| (1885..1915).contains(t)) && events.contains(&(1885, "act")),
+            "{events:?}"
+        );
         assert_eq!(v["checks"].as_array().unwrap().len(), 0);
         assert_eq!(v["frames"].as_array().unwrap().len(), 0);
         let turn = &v["model_turns"][0];
-        assert_eq!((turn["model"].as_str(), turn["input_tokens"].as_u64(), turn["output_tokens"].as_u64()), (Some("claude-haiku-5-5"), Some(2), Some(472)));
+        assert_eq!(
+            (
+                turn["model"].as_str(),
+                turn["input_tokens"].as_u64(),
+                turn["output_tokens"].as_u64()
+            ),
+            (Some("claude-haiku-5-5"), Some(2), Some(472))
+        );
         assert_eq!(turn["text"]["hidden_reason"], "not stored: no turn log yet");
         assert_eq!(turn["reasoning"]["hidden_reason"], REASONING);
-        assert_eq!(turn["calls"][0]["args"]["text"], "playtrace act step 30 right");
+        assert_eq!(
+            turn["calls"][0]["args"]["text"],
+            "playtrace act step 30 right"
+        );
         assert_eq!(turn["calls"][0]["args"]["author"], "claude-haiku-5-5");
         let dumped = serde_json::to_string(&v).unwrap();
         assert!(!dumped.contains("/Users/") && !dumped.contains("/private/"));
@@ -1271,7 +1824,9 @@ mod tests {
     fn paths_are_clean_everywhere() {
         for run in [P01, K02, ACT, AUTO, HUMAN] {
             for role in [Role::Owner, Role::Operator] {
-                let s = serde_json::to_string(&tl(role, run)).unwrap() + &serde_json::to_string(&ok(role, "run.observations", json!({"run": run}))).unwrap();
+                let s = serde_json::to_string(&tl(role, run)).unwrap()
+                    + &serde_json::to_string(&ok(role, "run.observations", json!({"run": run})))
+                        .unwrap();
                 assert!(!s.contains("/Users/") && !s.contains("/private/"), "{run}");
             }
         }
@@ -1279,18 +1834,50 @@ mod tests {
 
     #[test]
     fn paging_and_errors() {
-        let first = ok(Role::Owner, "run.timeline", json!({"run": P01, "limit": 20}));
+        let first = ok(
+            Role::Owner,
+            "run.timeline",
+            json!({"run": P01, "limit": 20}),
+        );
         assert_eq!(first["groups"].as_array().unwrap().len(), 20);
-        assert_eq!(first["marks"].as_array().unwrap().len(), tl(Role::Owner, P01)["marks"].as_array().unwrap().len(), "marks are not paged");
+        assert_eq!(
+            first["marks"].as_array().unwrap().len(),
+            tl(Role::Owner, P01)["marks"].as_array().unwrap().len(),
+            "marks are not paged"
+        );
         let c = first["next_cursor"].as_str().unwrap();
-        let second = ok(Role::Owner, "run.timeline", json!({"run": P01, "limit": 20, "cursor": c}));
+        let second = ok(
+            Role::Owner,
+            "run.timeline",
+            json!({"run": P01, "limit": 20, "cursor": c}),
+        );
         assert_eq!(second["groups"][0]["index"], 20);
-        let e = |req: Value| super::super::call(&super::super::tests::ctx(Role::Owner), "run.group", req).error.unwrap();
-        assert_eq!(e(json!({"run": P01, "group": "mari0/other#1"})).code, super::super::Code::Usage);
-        assert_eq!(e(json!({"run": P01, "group": "mari0/probe-ckB-p01"})).code, super::super::Code::Usage);
-        assert_eq!(e(json!({"run": P01, "group": "mari0/probe-ckB-p01#x"})).code, super::super::Code::Usage);
-        assert_eq!(e(json!({"run": P01, "group": "mari0/probe-ckB-p01#999"})).code, super::super::Code::NotFound);
-        let over = super::super::call(&super::super::tests::ctx(Role::Owner), "run.timeline", json!({"run": P01, "limit": 1001}));
+        let e = |req: Value| {
+            super::super::call(&super::super::tests::ctx(Role::Owner), "run.group", req)
+                .error
+                .unwrap()
+        };
+        assert_eq!(
+            e(json!({"run": P01, "group": "mari0/other#1"})).code,
+            super::super::Code::Usage
+        );
+        assert_eq!(
+            e(json!({"run": P01, "group": "mari0/probe-ckB-p01"})).code,
+            super::super::Code::Usage
+        );
+        assert_eq!(
+            e(json!({"run": P01, "group": "mari0/probe-ckB-p01#x"})).code,
+            super::super::Code::Usage
+        );
+        assert_eq!(
+            e(json!({"run": P01, "group": "mari0/probe-ckB-p01#999"})).code,
+            super::super::Code::NotFound
+        );
+        let over = super::super::call(
+            &super::super::tests::ctx(Role::Owner),
+            "run.timeline",
+            json!({"run": P01, "limit": 1001}),
+        );
         assert_eq!(over.error.unwrap().code, super::super::Code::Usage);
     }
 
@@ -1298,8 +1885,16 @@ mod tests {
     fn checks_overlap_the_group() {
         let v = json!({"checks": [{"name": "overlap", "severity": "fail", "status": "fail", "findings": [
             {"tick": 10, "reason": "a", "evidence": {"last_tick": 50}}, {"tick": 70, "reason": "b"}, {"reason": "no tick"}]}]});
-        let got = |lo, hi| findings_in(&v, lo, hi).iter().map(|f| f.tick).collect::<Vec<_>>();
-        assert_eq!((got(0, 9), got(20, 30), got(51, 69), got(70, 70)), (vec![], vec![10], vec![], vec![70]));
+        let got = |lo, hi| {
+            findings_in(&v, lo, hi)
+                .iter()
+                .map(|f| f.tick)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            (got(0, 9), got(20, 30), got(51, 69), got(70, 70)),
+            (vec![], vec![10], vec![], vec![70])
+        );
         assert_eq!(findings_in(&v, 20, 30)[0].last_tick, Some(50));
     }
 
@@ -1307,7 +1902,8 @@ mod tests {
     /// notebook (inside the root) or one outside it.
     fn scratch_game(tag: &str, notebook_arg: impl Fn(&std::path::Path) -> String) -> Ctx {
         let fx = super::super::tests::fixtures();
-        let game = std::env::temp_dir().join(format!("pt-api-tl-{tag}-{}/mari0", std::process::id()));
+        let game =
+            std::env::temp_dir().join(format!("pt-api-tl-{tag}-{}/mari0", std::process::id()));
         let _ = std::fs::remove_dir_all(&game);
         let run = game.join("runs/probe-ckB-p01");
         std::fs::create_dir_all(&run).unwrap();
@@ -1317,97 +1913,329 @@ mod tests {
             std::fs::copy(src.join(f), run.join(f)).unwrap();
         }
         let nb = game.canonicalize().unwrap().join("runs/notebook.jsonl");
-        std::fs::copy(fx.join("mari0/runs/notebook.smoke.jsonl"), game.join("runs/notebook.jsonl")).unwrap();
+        std::fs::copy(
+            fx.join("mari0/runs/notebook.smoke.jsonl"),
+            game.join("runs/notebook.jsonl"),
+        )
+        .unwrap();
         let wall = std::fs::read_to_string(src.join("wall.jsonl")).unwrap();
-        let old = wall.split_whitespace().skip_while(|t| *t != "--notebook").nth(1).unwrap().trim_end_matches('"').to_string();
-        std::fs::write(run.join("wall.jsonl"), wall.replace(&old, &notebook_arg(&nb))).unwrap();
-        Ctx { role: Role::Owner, roots: super::super::Roots::new(&[game], &[]) }
+        let old = wall
+            .split_whitespace()
+            .skip_while(|t| *t != "--notebook")
+            .nth(1)
+            .unwrap()
+            .trim_end_matches('"')
+            .to_string();
+        std::fs::write(
+            run.join("wall.jsonl"),
+            wall.replace(&old, &notebook_arg(&nb)),
+        )
+        .unwrap();
+        Ctx {
+            role: Role::Owner,
+            roots: super::super::Roots::new(&[game], &[]),
+        }
     }
 
     #[test]
     fn notes_shown_come_from_a_notebook_inside_the_game() {
-        let get = |ctx: &Ctx| super::super::call(ctx, "run.group", json!({"run": P01, "group": format!("{P01}#0")})).data.unwrap();
+        let get = |ctx: &Ctx| {
+            super::super::call(
+                ctx,
+                "run.group",
+                json!({"run": P01, "group": format!("{P01}#0")}),
+            )
+            .data
+            .unwrap()
+        };
         let inside = get(&scratch_game("in", |nb| nb.display().to_string()));
         assert_eq!(inside["notes_source"], "notebook.jsonl");
         let n = inside["notes_shown"].as_array().unwrap();
         assert_eq!(n.len(), 1);
-        assert_eq!((n[0]["id"].as_str(), n[0]["created"].as_str(), n[0]["status_now"].as_str()), (Some("0bf528b0"), Some("2026-11-25T10:55:43Z"), Some("[unchecked]")));
-        assert_eq!(n[0]["fact"]["text"], "a tap jump is not enough for the first pipe");
+        assert_eq!(
+            (
+                n[0]["id"].as_str(),
+                n[0]["created"].as_str(),
+                n[0]["status_now"].as_str()
+            ),
+            (
+                Some("0bf528b0"),
+                Some("2026-11-25T10:55:43Z"),
+                Some("[unchecked]")
+            )
+        );
+        assert_eq!(
+            n[0]["fact"]["text"],
+            "a tap jump is not enough for the first pipe"
+        );
         assert!(n[0]["kind"].is_null());
-        assert!(!serde_json::to_string(&inside).unwrap().contains("/private/"));
+        assert!(
+            !serde_json::to_string(&inside)
+                .unwrap()
+                .contains("/private/")
+        );
         let outside = get(&scratch_game("out", |_| "/etc/passwd".into()));
-        assert_eq!((outside["notes_shown"].as_array().unwrap().len(), outside["notes_source"].as_str()), (0, Some("notebook not found")));
+        assert_eq!(
+            (
+                outside["notes_shown"].as_array().unwrap().len(),
+                outside["notes_source"].as_str()
+            ),
+            (0, Some("notebook not found"))
+        );
     }
 
     #[test]
     fn stored_run_groups_come_from_steps_and_join_on_step_seq() {
         use super::super::tests::{Ev, stored_run};
         // The look and the step observation are both at tick 22: only `step_seq` tells them apart.
-        let (ctx, _db) = stored_run("tl-stored", &[Ev::Look("start look"), Ev::Step("hold left 6; hold up 4", 22, "step one"), Ev::Look("look at 22"), Ev::Look("second look"), Ev::Step("hold up 4", 8, "step two")]);
-        let t = serde_json::to_value(timeline(&ctx, TimelineReq { run: "tl-stored/r1".into(), cursor: None, limit: None }).unwrap()).unwrap();
+        let (ctx, _db) = stored_run(
+            "tl-stored",
+            &[
+                Ev::Look("start look"),
+                Ev::Step("hold left 6; hold up 4", 22, "step one"),
+                Ev::Look("look at 22"),
+                Ev::Look("second look"),
+                Ev::Step("hold up 4", 8, "step two"),
+            ],
+        );
+        let t = serde_json::to_value(
+            timeline(
+                &ctx,
+                TimelineReq {
+                    run: "tl-stored/r1".into(),
+                    cursor: None,
+                    limit: None,
+                },
+            )
+            .unwrap(),
+        )
+        .unwrap();
         assert_eq!(t["store_warning"], Value::Null);
         let g = t["groups"].as_array().unwrap();
         assert_eq!(g.len(), 2, "one group per stored step, not per wall line");
-        assert_eq!((g[0]["command"]["text"].as_str(), g[0]["command"]["author"].as_str()), (Some("hold left 6; hold up 4"), Some("claude-haiku-5-5")));
-        assert_eq!((g[0]["tick_from"].as_u64(), g[0]["tick_to"].as_u64(), g[1]["tick_from"].as_u64(), g[1]["tick_to"].as_u64()), (Some(0), Some(22), Some(22), Some(30)));
+        assert_eq!(
+            (
+                g[0]["command"]["text"].as_str(),
+                g[0]["command"]["author"].as_str()
+            ),
+            (Some("hold left 6; hold up 4"), Some("claude-haiku-5-5"))
+        );
+        assert_eq!(
+            (
+                g[0]["tick_from"].as_u64(),
+                g[0]["tick_to"].as_u64(),
+                g[1]["tick_from"].as_u64(),
+                g[1]["tick_to"].as_u64()
+            ),
+            (Some(0), Some(22), Some(22), Some(30))
+        );
         assert_eq!(t["start_looks"].as_array().unwrap().len(), 1);
         assert_eq!(t["start_looks"][0]["text"]["text"], "start look");
         let page = run_page(&ctx, "tl-stored/r1").unwrap();
         let g0 = serde_json::to_value(&page.groups[0]).unwrap();
-        assert_eq!((g0["observation"]["status"].as_str(), g0["observation"]["text"]["text"].as_str()), (Some("stored"), Some("step one")));
+        assert_eq!(
+            (
+                g0["observation"]["status"].as_str(),
+                g0["observation"]["text"]["text"].as_str()
+            ),
+            (Some("stored"), Some("step one"))
+        );
         assert_eq!(g0["observation"]["sha256"].as_str().map(str::len), Some(64));
-        let looks: Vec<_> = g0["looks"].as_array().unwrap().iter().map(|l| l["text"]["text"].as_str().unwrap()).collect();
-        assert_eq!(looks, ["look at 22", "second look"], "looks follow their step, in n order");
-        assert_eq!(page.groups[1].observation.text.as_ref().and_then(|t| t.text.as_ref()).map(|t| t.0.as_str()), Some("step two"));
+        let looks: Vec<_> = g0["looks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|l| l["text"]["text"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            looks,
+            ["look at 22", "second look"],
+            "looks follow their step, in n order"
+        );
+        assert_eq!(
+            page.groups[1]
+                .observation
+                .text
+                .as_ref()
+                .and_then(|t| t.text.as_ref())
+                .map(|t| t.0.as_str()),
+            Some("step two")
+        );
         assert!(page.replay_error.is_none() && page.groups[1].looks.is_empty());
-        assert!(!serde_json::to_string(&page.timeline).unwrap().contains("/home/x"), "the wall decoy is never read");
+        assert!(
+            !serde_json::to_string(&page.timeline)
+                .unwrap()
+                .contains("/home/x"),
+            "the wall decoy is never read"
+        );
     }
 
     #[test]
     fn stored_turns_belong_to_the_step_they_made() {
         use super::super::tests::{Ev, stored_run};
         use crate::store::turns::{Call, Link, replace};
-        let (mut ctx, mut db) = stored_run("tl-turns", &[Ev::Step("hold left", 5, "one"), Ev::Step("hold up", 5, "two"), Ev::Step("hold up", 5, "three")]);
-        let id: String = db.query_row("SELECT id FROM runs", [], |r| r.get(0)).unwrap();
+        let (mut ctx, mut db) = stored_run(
+            "tl-turns",
+            &[
+                Ev::Step("hold left", 5, "one"),
+                Ev::Step("hold up", 5, "two"),
+                Ev::Step("hold up", 5, "three"),
+            ],
+        );
+        let id: String = db
+            .query_row("SELECT id FROM runs", [], |r| r.get(0))
+            .unwrap();
         crate::store::commit::close_run(&mut db, &id, crate::store::runs::EndReason::Quit).unwrap();
-        let call = |tool: &str, step: Option<u64>| Call { tool: tool.into(), args: Some(json!({"action": "x"})), result: Some(format!("answer to {tool}")), step: step.map(|s| (s, Link::ToolUseId)), ..Default::default() };
-        let turn = |reply: Option<&str>, calls: Vec<Call>| Turn { role: "player".into(), source: "claude_otel".into(), parser: "p".into(), model_reported: Some("claude-haiku-5-5".into()), cost_micro_usd: Some(250_000), reply: reply.map(Into::into), calls, ..Default::default() };
-        let planner = Turn { role: "planner".into(), source: "autoplay".into(), tick: Some(10), ..turn(Some("go up"), vec![]) };
-        replace(&mut db, &id, &[turn(Some("I look."), vec![call("look", None)]), turn(Some(""), vec![call("step", Some(1)), call("step", Some(2))]), planner, turn(None, vec![call("step", Some(3))])]).unwrap();
+        let call = |tool: &str, step: Option<u64>| Call {
+            tool: tool.into(),
+            args: Some(json!({"action": "x"})),
+            result: Some(format!("answer to {tool}")),
+            step: step.map(|s| (s, Link::ToolUseId)),
+            ..Default::default()
+        };
+        let turn = |reply: Option<&str>, calls: Vec<Call>| Turn {
+            role: "player".into(),
+            source: "claude_otel".into(),
+            parser: "p".into(),
+            model_reported: Some("claude-haiku-5-5".into()),
+            cost_micro_usd: Some(250_000),
+            reply: reply.map(Into::into),
+            calls,
+            ..Default::default()
+        };
+        let planner = Turn {
+            role: "planner".into(),
+            source: "autoplay".into(),
+            tick: Some(10),
+            ..turn(Some("go up"), vec![])
+        };
+        replace(
+            &mut db,
+            &id,
+            &[
+                turn(Some("I look."), vec![call("look", None)]),
+                turn(Some(""), vec![call("step", Some(1)), call("step", Some(2))]),
+                planner,
+                turn(None, vec![call("step", Some(3))]),
+            ],
+        )
+        .unwrap();
         let page = |ctx: &Ctx| {
             let p = run_page(ctx, "tl-turns/r1").unwrap();
-            (serde_json::to_value(&p.timeline).unwrap(), serde_json::to_value(&p.groups).unwrap())
+            (
+                serde_json::to_value(&p.timeline).unwrap(),
+                serde_json::to_value(&p.groups).unwrap(),
+            )
         };
         let (t, g) = page(&ctx);
-        let ns = |i: usize| g[i]["model_turns"].as_array().unwrap().iter().map(|t| t["n"].as_u64().unwrap()).collect::<Vec<_>>();
-        assert_eq!((ns(0), ns(1), ns(2)), (vec![2], vec![2], vec![3, 4]), "a turn is shown at every step it made, a goal at the step that began on its tick");
-        let costs: Vec<usize> = (0..3).map(|i| t["groups"][i]["model_requests"].as_array().unwrap().len()).collect();
+        let ns = |i: usize| {
+            g[i]["model_turns"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|t| t["n"].as_u64().unwrap())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            (ns(0), ns(1), ns(2)),
+            (vec![2], vec![2], vec![3, 4]),
+            "a turn is shown at every step it made, a goal at the step that began on its tick"
+        );
+        let costs: Vec<usize> = (0..3)
+            .map(|i| t["groups"][i]["model_requests"].as_array().unwrap().len())
+            .collect();
         assert_eq!(costs, [1, 0, 2], "its cost counts once");
         assert_eq!(t["unattributed"], json!({"requests": 1, "cost_usd": 0.25}));
         let look = &t["other_turns"][0];
-        assert_eq!((look["text"]["text"].as_str(), look["calls"][0]["result"]["text"].as_str()), (Some("I look."), Some("answer to look")));
-        assert_eq!(g[0]["model_turns"][0]["text"]["hidden_reason"], "no words, only tool calls");
-        assert_eq!(g[2]["model_turns"][1]["text"]["hidden_reason"], "not captured by this player");
+        assert_eq!(
+            (
+                look["text"]["text"].as_str(),
+                look["calls"][0]["result"]["text"].as_str()
+            ),
+            (Some("I look."), Some("answer to look"))
+        );
+        assert_eq!(
+            g[0]["model_turns"][0]["text"]["hidden_reason"],
+            "no words, only tool calls"
+        );
+        assert_eq!(
+            g[2]["model_turns"][1]["text"]["hidden_reason"],
+            "not captured by this player"
+        );
         let step = &g[0]["model_turns"][0]["calls"][1];
-        assert_eq!((step["step"].as_u64(), step["step_link"].as_str(), &step["result"]), (Some(2), Some("tool_use_id"), &Value::Null));
+        assert_eq!(
+            (
+                step["step"].as_u64(),
+                step["step_link"].as_str(),
+                &step["result"]
+            ),
+            (Some(2), Some("tool_use_id"), &Value::Null)
+        );
         // the reasoning is in the player's log, one line per turn; a log that does not match the turns gives none
-        let tool_loop = |reply: &str| Turn { source: "tool_loop".into(), ..turn(Some(reply), vec![]) };
-        replace(&mut db, &id, &[tool_loop("a"), tool_loop("b"), tool_loop("c"), turn(Some("d"), vec![])]).unwrap();
+        let tool_loop = |reply: &str| Turn {
+            source: "tool_loop".into(),
+            ..turn(Some(reply), vec![])
+        };
+        replace(
+            &mut db,
+            &id,
+            &[
+                tool_loop("a"),
+                tool_loop("b"),
+                tool_loop("c"),
+                turn(Some("d"), vec![]),
+            ],
+        )
+        .unwrap();
         let play = ctx.roots.run("tl-turns/r1").unwrap().dir.join("play");
         std::fs::create_dir_all(&play).unwrap();
         let shown = |log: &str| {
             std::fs::write(play.join("log.jsonl"), log).unwrap();
-            page(&ctx).0["other_turns"].as_array().unwrap().iter().map(|t| t["reasoning"]["text"].as_str().or(t["reasoning"]["hidden_reason"].as_str()).unwrap().to_string()).collect::<Vec<_>>()
+            page(&ctx).0["other_turns"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|t| {
+                    t["reasoning"]["text"]
+                        .as_str()
+                        .or(t["reasoning"]["hidden_reason"].as_str())
+                        .unwrap()
+                        .to_string()
+                })
+                .collect::<Vec<_>>()
         };
         let log = "{\"event\":\"model_skipped\"}\n{\"turn\":1,\"reasoning\":\"I THINK\"}\n{\"turn\":2,\"reasoning\":null}\n{\"turn\":3}\n";
         assert_eq!(shown(log), ["I THINK", NO_REASONING, REASONING, REASONING]);
-        assert_eq!(shown("{\"turn\":1,\"reasoning\":\"I THINK\"}\n"), [REASONING; 4]);
+        assert_eq!(
+            shown("{\"turn\":1,\"reasoning\":\"I THINK\"}\n"),
+            [REASONING; 4]
+        );
         // a turn whose model is not on record is shown to the operator too, labelled
-        replace(&mut db, &id, &[Turn { model_reported: None, ..turn(Some("WORDS"), vec![Call { tool: "TOOL".into(), ..call("ARGS", None) }]) }]).unwrap();
+        replace(
+            &mut db,
+            &id,
+            &[Turn {
+                model_reported: None,
+                ..turn(
+                    Some("WORDS"),
+                    vec![Call {
+                        tool: "TOOL".into(),
+                        ..call("ARGS", None)
+                    }],
+                )
+            }],
+        )
+        .unwrap();
         ctx.role = Role::Operator;
         let (t, _) = page(&ctx);
         let c = &t["other_turns"][0]["calls"][0];
-        assert_eq!((&c["tool"], &c["result"]), (&json!({"text": "TOOL", "author_unknown": true}), &json!({"text": "answer to ARGS", "author_unknown": true})));
+        assert_eq!(
+            (&c["tool"], &c["result"]),
+            (
+                &json!({"text": "TOOL", "author_unknown": true}),
+                &json!({"text": "answer to ARGS", "author_unknown": true})
+            )
+        );
     }
 
     #[test]
@@ -1416,11 +2244,32 @@ mod tests {
         let (ctx, _db) = stored_run("tl-missing", &[Ev::Step("hold left", 5, "x")]);
         let run = ctx.roots.run("tl-missing/r1").unwrap();
         std::fs::write(run.dir.join("run.id"), format!("{}\n", "0".repeat(32))).unwrap(); // a run id the database does not have
-        let t = serde_json::to_value(timeline(&ctx, TimelineReq { run: "tl-missing/r1".into(), cursor: None, limit: None }).unwrap()).unwrap();
+        let t = serde_json::to_value(
+            timeline(
+                &ctx,
+                TimelineReq {
+                    run: "tl-missing/r1".into(),
+                    cursor: None,
+                    limit: None,
+                },
+            )
+            .unwrap(),
+        )
+        .unwrap();
         let w = t["store_warning"].as_str().unwrap();
-        assert!(w.contains(&"0".repeat(32)) && w.contains("PLAYTRACE_WORKSPACE") && !w.contains("/var/") && !w.contains("/tmp/"), "{w}");
+        assert!(
+            w.contains(&"0".repeat(32))
+                && w.contains("PLAYTRACE_WORKSPACE")
+                && !w.contains("/var/")
+                && !w.contains("/tmp/"),
+            "{w}"
+        );
         let g = t["groups"].as_array().unwrap();
-        assert_eq!(g.len(), 1, "the file-derived timeline (the wall decoy), not the database's steps");
+        assert_eq!(
+            g.len(),
+            1,
+            "the file-derived timeline (the wall decoy), not the database's steps"
+        );
         assert_eq!(g[0]["command"]["text"], "…/playtrace mcp"); // path-stripped
     }
 
@@ -1429,19 +2278,40 @@ mod tests {
         // The fixture's adapter does not exist here, so the one replay fails.
         let page = run_page(&super::super::tests::ctx(Role::Owner), P01).unwrap();
         assert_eq!(page.groups.len(), 47);
-        assert!(page.groups.iter().all(|g| g.observation.status == ObsStatus::ReplayFailed && g.observation.text.is_none() && g.observation.sha256.is_none()));
+        assert!(
+            page.groups
+                .iter()
+                .all(|g| g.observation.status == ObsStatus::ReplayFailed
+                    && g.observation.text.is_none()
+                    && g.observation.sha256.is_none())
+        );
         let e = page.replay_error.expect("the replay's error");
-        assert!(!e.is_empty() && !e.contains("/Users/") && !e.contains("/private/") && !e.contains("/var/"), "{e}");
+        assert!(
+            !e.is_empty()
+                && !e.contains("/Users/")
+                && !e.contains("/private/")
+                && !e.contains("/var/"),
+            "{e}"
+        );
         // Groups that can't be rebuilt are not replayed, so a run of them has no replay error.
         let page = run_page(&super::super::tests::ctx(Role::Owner), AUTO).unwrap();
-        assert!(page.replay_error.is_none() && page.groups.iter().all(|g| g.observation.status == ObsStatus::NotReconstructible));
+        assert!(
+            page.replay_error.is_none()
+                && page
+                    .groups
+                    .iter()
+                    .all(|g| g.observation.status == ObsStatus::NotReconstructible)
+        );
     }
 
     #[test]
     fn typed_actions_are_never_argv() {
         use super::super::tests::{Ev, stored_run};
         // An action that reads like a harness command must not become a `harness` author or a reconstructible group.
-        let (ctx, _db) = stored_run("tl-typed", &[Ev::Step("/x/playtrace session /y --mode blind", 4, "obs")]);
+        let (ctx, _db) = stored_run(
+            "tl-typed",
+            &[Ev::Step("/x/playtrace session /y --mode blind", 4, "obs")],
+        );
         let page = run_page(&ctx, "tl-typed/r1").unwrap();
         let s = &page.timeline.groups[0];
         assert_eq!(s.command.author.as_deref(), Some("claude-haiku-5-5"));
@@ -1449,10 +2319,17 @@ mod tests {
         // No model on record: unknown author.
         let run = ctx.roots.run("tl-typed/r1").unwrap();
         std::fs::remove_file(run.dir.join("cycle/claude.json")).unwrap();
-        let op = Ctx { role: Role::Operator, roots: ctx.roots.clone() };
+        let op = Ctx {
+            role: Role::Operator,
+            roots: ctx.roots.clone(),
+        };
         let page = run_page(&op, "tl-typed/r1").unwrap();
         let o = &page.groups[0].observation;
-        assert!(page.timeline.groups[0].command.author_unknown && o.text.as_ref().unwrap().author_unknown && o.sha256.is_some());
+        assert!(
+            page.timeline.groups[0].command.author_unknown
+                && o.text.as_ref().unwrap().author_unknown
+                && o.sha256.is_some()
+        );
     }
 
     #[test]
@@ -1465,8 +2342,34 @@ mod tests {
         for f in ["trace.jsonl", "inputs.jsonl", "run.id"] {
             std::fs::copy(run.dir.join(f), other.join(f)).unwrap();
         }
-        let t = timeline(&ctx, TimelineReq { run: "tl-copied/r2".into(), cursor: None, limit: None }).unwrap();
-        assert!(t.store_warning.as_deref().is_some_and(|w| w.contains("another run folder")), "{:?}", t.store_warning);
-        assert!(timeline(&ctx, TimelineReq { run: "tl-copied/r1".into(), cursor: None, limit: None }).unwrap().store_warning.is_none());
+        let t = timeline(
+            &ctx,
+            TimelineReq {
+                run: "tl-copied/r2".into(),
+                cursor: None,
+                limit: None,
+            },
+        )
+        .unwrap();
+        assert!(
+            t.store_warning
+                .as_deref()
+                .is_some_and(|w| w.contains("another run folder")),
+            "{:?}",
+            t.store_warning
+        );
+        assert!(
+            timeline(
+                &ctx,
+                TimelineReq {
+                    run: "tl-copied/r1".into(),
+                    cursor: None,
+                    limit: None
+                }
+            )
+            .unwrap()
+            .store_warning
+            .is_none()
+        );
     }
 }

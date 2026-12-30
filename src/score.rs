@@ -26,7 +26,9 @@ pub fn run(
     let own = crate::player_text::read_knobs_or_default(dir, game)?.ends;
     let budget = budget.or(own.tick_budget.filter(|_| goal.is_none()));
     let lose = own.lose.filter(|_| goal.is_none());
-    let Some(goal) = goal.map(str::to_owned).or(own.goal) else { bail!("this run was started without a goal: name one with --goal") };
+    let Some(goal) = goal.map(str::to_owned).or(own.goal) else {
+        bail!("this run was started without a goal: name one with --goal")
+    };
     let goal = goal.as_str();
     let game = Game::for_run(dir, game)?;
     let trace = crate::run::read_jsonl(&dir.join(crate::run::TRACE))?;
@@ -54,13 +56,22 @@ pub fn run(
     let deadline = budget.map(|n| start.saturating_add(n));
     let end = deadline.unwrap_or(verified.ticks).min(verified.ticks);
     let eligible = |tick| fork.is_none_or(|f| tick > f) && tick <= end;
-    let first = |until: &Until| doc.beats.iter().find_map(|b| match &b.ev.kind {
-        EventKind::Game(kind) if eligible(b.ev.tick) && until.matches_data(kind, &b.ev.data) => Some(b.ev.tick),
-        _ => None,
-    });
+    let first = |until: &Until| {
+        doc.beats.iter().find_map(|b| match &b.ev.kind {
+            EventKind::Game(kind)
+                if eligible(b.ev.tick) && until.matches_data(kind, &b.ev.data) =>
+            {
+                Some(b.ev.tick)
+            }
+            _ => None,
+        })
+    };
     let reached = first(&condition);
     // As in play: the loss wins when both come on one tick.
-    let lost = lose.as_ref().and_then(first).filter(|&l| reached.is_none_or(|r| l <= r));
+    let lost = lose
+        .as_ref()
+        .and_then(first)
+        .filter(|&l| reached.is_none_or(|r| l <= r));
     let reached = reached.filter(|_| lost.is_none());
     let fails = doc
         .beats

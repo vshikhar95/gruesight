@@ -21,7 +21,9 @@ fn empty_object() -> Value {
 }
 
 /// Lua encoders emit an empty table as either `[]` or `{}`; both mean "empty" here.
-fn lenient<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned + Default>(d: D) -> Result<T, D::Error> {
+fn lenient<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned + Default>(
+    d: D,
+) -> Result<T, D::Error> {
     let v = Value::deserialize(d)?;
     let empty = match &v {
         Value::Null => true,
@@ -29,7 +31,11 @@ fn lenient<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned + De
         Value::Object(o) => o.is_empty(),
         _ => false,
     };
-    if empty { Ok(T::default()) } else { serde_path_to_error::deserialize(v).map_err(serde::de::Error::custom) }
+    if empty {
+        Ok(T::default())
+    } else {
+        serde_path_to_error::deserialize(v).map_err(serde::de::Error::custom)
+    }
 }
 
 // ---------------------------------------------------------------- requests
@@ -164,7 +170,9 @@ pub struct EventKindDecl {
 }
 
 /// The common event vocabulary generic projections (screenplay, gameplay) read.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum StandardKind {
     Scene,
@@ -183,7 +191,18 @@ pub enum StandardKind {
 
 impl StandardKind {
     pub const ALL_NAMES: [&'static str; 12] = [
-        "scene", "actor_enter", "actor_exit", "dialogue_line", "choice", "objective", "attempt", "fail", "retry", "success", "music_cue", "sfx",
+        "scene",
+        "actor_enter",
+        "actor_exit",
+        "dialogue_line",
+        "choice",
+        "objective",
+        "attempt",
+        "fail",
+        "retry",
+        "success",
+        "music_cue",
+        "sfx",
     ];
 
     #[cfg(test)]
@@ -208,10 +227,19 @@ impl StandardKind {
 #[serde(tag = "standard", content = "data", rename_all = "snake_case")]
 pub enum StandardEvent {
     /// A new scene begins (screenplay heading).
-    Scene { place: String, time: Option<String> },
+    Scene {
+        place: String,
+        time: Option<String>,
+    },
     /// A character comes into the scene (`from`: "left edge", "door", ...).
-    ActorEnter { actor: String, from: Option<String> },
-    ActorExit { actor: String, to: Option<String> },
+    ActorEnter {
+        actor: String,
+        from: Option<String>,
+    },
+    ActorExit {
+        actor: String,
+        to: Option<String>,
+    },
     /// A line of dialogue became visible. One event per page shown; `page`/`pages` (each optional,
     /// integers >= 1; page <= pages only when both are present) say which page of how many.
     DialogueLine {
@@ -231,29 +259,56 @@ pub enum StandardEvent {
         consequence: Option<String>,
     },
     /// The objective shown to the player changed.
-    Objective { text: String },
+    Objective {
+        text: String,
+    },
     /// The player started a challenge.
-    Attempt { challenge: String },
+    Attempt {
+        challenge: String,
+    },
     /// The player failed (died, fell, timed out). `challenge` defaults to the latest attempt.
-    Fail { challenge: Option<String>, reason: Option<String> },
+    Fail {
+        challenge: Option<String>,
+        reason: Option<String>,
+    },
     /// The player was put back to try again.
-    Retry { challenge: Option<String>, reason: Option<String> },
+    Retry {
+        challenge: Option<String>,
+        reason: Option<String>,
+    },
     /// The player cleared a challenge.
-    Success { challenge: String },
-    MusicCue { track: String, action: CueAction },
+    Success {
+        challenge: String,
+    },
+    MusicCue {
+        track: String,
+        action: CueAction,
+    },
     /// A sound effect fired (`name` is what a perceived sound's id or source should contain).
-    Sfx { name: String, source: Option<String> },
+    Sfx {
+        name: String,
+        source: Option<String>,
+    },
 }
 
 impl StandardEvent {
     /// Parse a mapped event's data as `kind`.
     pub fn parse(kind: StandardKind, data: &Value) -> Result<StandardEvent, serde_json::Error> {
-        let e: StandardEvent = serde_json::from_value(serde_json::json!({"standard": kind, "data": data}))?;
+        let e: StandardEvent =
+            serde_json::from_value(serde_json::json!({"standard": kind, "data": data}))?;
         if let StandardEvent::DialogueLine { page, pages, .. } = &e {
             use serde::de::Error;
             match (page, pages) {
-                (Some(0), _) | (_, Some(0)) => return Err(serde_json::Error::custom("page and pages must be integers >= 1")),
-                (Some(p), Some(n)) if p > n => return Err(serde_json::Error::custom(format!("page {p} exceeds pages {n}"))),
+                (Some(0), _) | (_, Some(0)) => {
+                    return Err(serde_json::Error::custom(
+                        "page and pages must be integers >= 1",
+                    ));
+                }
+                (Some(p), Some(n)) if p > n => {
+                    return Err(serde_json::Error::custom(format!(
+                        "page {p} exceeds pages {n}"
+                    )));
+                }
                 _ => {}
             }
         }
@@ -278,7 +333,9 @@ pub enum Capability {
     StateDump,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, clap::ValueEnum)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, clap::ValueEnum,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum Mode {
     /// Only what a human would perceive.
@@ -314,7 +371,9 @@ pub struct StepResponse {
 }
 
 /// Where a piece of perceived content comes from. Absent means unspecified (never an error).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum Source {
     /// Read directly from the running game: its state, its own names, text it draws.
@@ -339,7 +398,11 @@ pub struct Event {
     #[serde(default = "empty_object")]
     pub data: Value,
     /// Provenance of `data` fields (e.g. `{"place": "authored"}`); copied into the trace event.
-    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub sources: Option<Sources>,
 }
 
@@ -361,7 +424,11 @@ pub struct Perception {
     /// The observation an agent reads. With `lines`, the join of their texts with "\n".
     pub text: String,
     /// `text` split into lines with provenance (optional; `text` stays for compatibility).
-    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub lines: Option<Vec<Line>>,
     #[serde(default, deserialize_with = "lenient")]
     pub ui: Ui,
@@ -388,7 +455,11 @@ pub struct Ui {
     pub choices: Vec<Choice>,
     pub card: Option<Value>,
     /// Provenance by ui field name (objective, prompts, dialogue, choices, card, objective_target).
-    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub sources: Option<Sources>,
 }
 
@@ -426,7 +497,11 @@ pub struct Entity {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<Source>,
     /// Per-field override of `source` (e.g. `{"name": "authored", "screen": "game"}`).
-    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub sources: Option<Sources>,
 }
 
@@ -585,7 +660,11 @@ pub struct Header {
     #[serde(default, deserialize_with = "lenient")]
     pub event_kinds: Vec<EventKindDecl>,
     /// The adapter's `hello.hints`, recorded so the run reads on its own.
-    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub hints: Vec<String>,
     /// The game code the run is pinned to; absent in runs recorded before pinning (and non-git games).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -638,7 +717,9 @@ pub struct Header {
     pub lexicon: Option<LexiconRef>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, clap::ValueEnum)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, clap::ValueEnum,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum Window {
     /// EXPERIENCE uses every flight of the run.
@@ -647,14 +728,18 @@ pub enum Window {
     Fork,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, clap::ValueEnum)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, clap::ValueEnum,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum OnOff {
     Off,
     On,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, clap::ValueEnum)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, clap::ValueEnum,
+)]
 #[serde(rename_all = "kebab-case")]
 #[value(rename_all = "kebab-case")]
 pub enum MemWrite {
@@ -749,7 +834,10 @@ pub struct CoreStamp {
 
 impl CoreStamp {
     pub fn current() -> CoreStamp {
-        CoreStamp { version: env!("CARGO_PKG_VERSION").into(), sha: Some(env!("PLAYTRACE_CORE_SHA").to_string()).filter(|s| !s.is_empty()) }
+        CoreStamp {
+            version: env!("CARGO_PKG_VERSION").into(),
+            sha: Some(env!("PLAYTRACE_CORE_SHA").to_string()).filter(|s| !s.is_empty()),
+        }
     }
 }
 
@@ -930,7 +1018,13 @@ pub enum CoreKind {
 }
 
 impl CoreKind {
-    pub const ALL: [CoreKind; 5] = [CoreKind::Act, CoreKind::CheckFailed, CoreKind::RunEnd, CoreKind::Decision, CoreKind::Goal];
+    pub const ALL: [CoreKind; 5] = [
+        CoreKind::Act,
+        CoreKind::CheckFailed,
+        CoreKind::RunEnd,
+        CoreKind::Decision,
+        CoreKind::Goal,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -1080,7 +1174,9 @@ pub struct Defect {
     pub severity: DefectSeverity,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum DefectSeverity {
     Minor,
@@ -1113,8 +1209,16 @@ impl Review {
         {
             return Err(format!("score {v} is outside 1..=5"));
         }
-        if let Some((i, _)) = self.defects.iter().enumerate().find(|(_, d)| d.quote.is_none() && d.evidence_ref.is_none()) {
-            return Err(format!("defect {} has neither a quote nor an evidence_ref", i + 1));
+        if let Some((i, _)) = self
+            .defects
+            .iter()
+            .enumerate()
+            .find(|(_, d)| d.quote.is_none() && d.evidence_ref.is_none())
+        {
+            return Err(format!(
+                "defect {} has neither a quote nor an evidence_ref",
+                i + 1
+            ));
         }
         if let (Some(d), Some(s)) = (text.find("\"defects\""), text.find("\"score\""))
             && d > s
@@ -1140,29 +1244,63 @@ mod tests {
         let r: Review = serde_json::from_str(text).unwrap();
         assert_eq!(r.score, Score::Value(2));
         r.validate(text).unwrap();
-        let na: Review = serde_json::from_str(&text.replace(r#""score":2"#, r#""score":"not_assessable""#)).unwrap();
+        let na: Review =
+            serde_json::from_str(&text.replace(r#""score":2"#, r#""score":"not_assessable""#))
+                .unwrap();
         assert_eq!(na.score, Score::NotAssessable(NotAssessable::NotAssessable));
-        assert!(r.validate(&text.replace(r#""score":2,"summary""#, r#""summary""#).replace(r#"{"aspect""#, r#"{"score":2,"aspect""#)).is_err());
+        assert!(
+            r.validate(
+                &text
+                    .replace(r#""score":2,"summary""#, r#""summary""#)
+                    .replace(r#"{"aspect""#, r#"{"score":2,"aspect""#)
+            )
+            .is_err()
+        );
         let bare: Review = serde_json::from_str(&text.replace(r#""quote":"Halt!","#, "")).unwrap();
         assert!(bare.validate(text).unwrap_err().contains("neither a quote"));
-        assert!(serde_json::from_str::<Review>(&text.replace(r#""score":2"#, r#""score":"great""#)).is_err());
+        assert!(
+            serde_json::from_str::<Review>(&text.replace(r#""score":2"#, r#""score":"great""#))
+                .is_err()
+        );
     }
 
     #[test]
     fn request_wire_shape() {
-        let r = Request { id: 3, op: Op::Step { buttons: vec!["right".into()], frames: 30 } };
-        assert_eq!(serde_json::to_value(&r).unwrap(), json!({"id":3,"op":"step","buttons":["right"],"frames":30}));
-        let r = Request { id: 1, op: Op::Hello };
-        assert_eq!(serde_json::to_value(&r).unwrap(), json!({"id":1,"op":"hello"}));
+        let r = Request {
+            id: 3,
+            op: Op::Step {
+                buttons: vec!["right".into()],
+                frames: 30,
+            },
+        };
+        assert_eq!(
+            serde_json::to_value(&r).unwrap(),
+            json!({"id":3,"op":"step","buttons":["right"],"frames":30})
+        );
+        let r = Request {
+            id: 1,
+            op: Op::Hello,
+        };
+        assert_eq!(
+            serde_json::to_value(&r).unwrap(),
+            json!({"id":1,"op":"hello"})
+        );
     }
 
     #[test]
     fn response_envelope() {
         let ok: Response = serde_json::from_str(r#"{"id":2,"ok":{"tick":0}}"#).unwrap();
         assert_eq!(ok.outcome, Outcome::Ok(json!({"tick":0})));
-        let err: Response = serde_json::from_str(r#"{"error":{"code":"bad_request","message":"x"}}"#).unwrap();
+        let err: Response =
+            serde_json::from_str(r#"{"error":{"code":"bad_request","message":"x"}}"#).unwrap();
         assert_eq!(err.id, None);
-        assert!(matches!(err.outcome, Outcome::Error(AdapterError { code: ErrorCode::BadRequest, .. })));
+        assert!(matches!(
+            err.outcome,
+            Outcome::Error(AdapterError {
+                code: ErrorCode::BadRequest,
+                ..
+            })
+        ));
     }
 
     #[test]
@@ -1178,8 +1316,20 @@ mod tests {
 
     #[test]
     fn standard_events_parse_by_kind() {
-        let e = StandardEvent::parse(StandardKind::DialogueLine, &json!({"speaker":"Meera","line":"Hi","page":1})).unwrap();
-        assert_eq!(e, StandardEvent::DialogueLine { speaker: Some("Meera".into()), line: "Hi".into(), page: Some(1), pages: None });
+        let e = StandardEvent::parse(
+            StandardKind::DialogueLine,
+            &json!({"speaker":"Meera","line":"Hi","page":1}),
+        )
+        .unwrap();
+        assert_eq!(
+            e,
+            StandardEvent::DialogueLine {
+                speaker: Some("Meera".into()),
+                line: "Hi".into(),
+                page: Some(1),
+                pages: None
+            }
+        );
         let bad = |d| StandardEvent::parse(StandardKind::DialogueLine, &d).is_err();
         assert!(bad(json!({"line":"x","page":0})));
         assert!(bad(json!({"line":"x","page":1,"pages":0})));
@@ -1187,8 +1337,17 @@ mod tests {
         assert!(bad(json!({"line":"x","page":"1"})));
         assert!(!bad(json!({"line":"x","page":2,"pages":2})));
         assert!(!bad(json!({"line":"x","pages":2})));
-        assert!(StandardEvent::parse(StandardKind::Scene, &json!({"phase":"open"})).is_err(), "scene needs place");
-        assert!(StandardEvent::parse(StandardKind::MusicCue, &json!({"track":"t","action":"pause"})).is_err());
+        assert!(
+            StandardEvent::parse(StandardKind::Scene, &json!({"phase":"open"})).is_err(),
+            "scene needs place"
+        );
+        assert!(
+            StandardEvent::parse(
+                StandardKind::MusicCue,
+                &json!({"track":"t","action":"pause"})
+            )
+            .is_err()
+        );
         // every kind has a variant: minimal data with all required fields
         let minimal = json!({"place":"p","actor":"a","line":"l","picked":"x","text":"t","challenge":"c","track":"t","action":"start","name":"n"});
         for k in StandardKind::ALL {
@@ -1206,10 +1365,13 @@ mod tests {
         let s: StepResponse = serde_json::from_str(r#"{"tick":5}"#).unwrap();
         assert!(s.events.is_empty());
         // empty Lua tables encoded either way
-        let k: EventKindDecl = serde_json::from_str(r#"{"kind":"k","description":"d","fields":[]}"#).unwrap();
+        let k: EventKindDecl =
+            serde_json::from_str(r#"{"kind":"k","description":"d","fields":[]}"#).unwrap();
         assert!(k.fields.is_empty());
-        let p: Perception =
-            serde_json::from_str(r#"{"tick":1,"t_ms":16.6,"mode":"blind","text":"t","ui":[],"entities":{},"sounds":{}}"#).unwrap();
+        let p: Perception = serde_json::from_str(
+            r#"{"tick":1,"t_ms":16.6,"mode":"blind","text":"t","ui":[],"entities":{},"sounds":{}}"#,
+        )
+        .unwrap();
         assert_eq!(p.ui, Ui::default());
         assert!(p.entities.is_empty());
         let s: StepResponse = serde_json::from_str(r#"{"tick":5,"events":{}}"#).unwrap();

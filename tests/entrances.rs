@@ -13,34 +13,81 @@ fn game(name: &str, flags: &[&str]) -> PathBuf {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let mock = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/mock_adapter.py");
-    let mut argv = vec![format!("{:?}", "python3"), format!("{:?}", mock.to_str().unwrap())];
+    let mut argv = vec![
+        format!("{:?}", "python3"),
+        format!("{:?}", mock.to_str().unwrap()),
+    ];
     argv.extend(flags.iter().map(|f| format!("{f:?}")));
-    fs::write(dir.join("playtrace.toml"), format!("adapter = [{}]\nhash_interval = 30\n\n[settings]\nspeed = 2\n", argv.join(", "))).unwrap();
+    fs::write(
+        dir.join("playtrace.toml"),
+        format!(
+            "adapter = [{}]\nhash_interval = 30\n\n[settings]\nspeed = 2\n",
+            argv.join(", ")
+        ),
+    )
+    .unwrap();
     dir
 }
 
 fn pt(args: &[&str], stdin: &str) -> Output {
-    let mut child = Command::new(BIN).args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
-    child.stdin.take().unwrap().write_all(stdin.as_bytes()).unwrap();
+    let mut child = Command::new(BIN)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(stdin.as_bytes())
+        .unwrap();
     child.wait_with_output().unwrap()
 }
 
 /// Record the story with `flags`, run `check`, return (exit code, stdout).
 fn checked(name: &str, flags: &[&str]) -> (i32, String) {
     let g = game(name, flags);
-    let out = pt(&["session", g.to_str().unwrap(), "--start", "story", "--mode", "assisted"], STORY);
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let out = pt(
+        &[
+            "session",
+            g.to_str().unwrap(),
+            "--start",
+            "story",
+            "--mode",
+            "assisted",
+        ],
+        STORY,
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let stdout = String::from_utf8(out.stdout).unwrap();
-    let run = stdout.lines().next().unwrap().strip_prefix("run ").unwrap().to_string();
+    let run = stdout
+        .lines()
+        .next()
+        .unwrap()
+        .strip_prefix("run ")
+        .unwrap()
+        .to_string();
     let c = pt(&["check", &run], "");
-    (c.status.code().unwrap(), String::from_utf8(c.stdout).unwrap())
+    (
+        c.status.code().unwrap(),
+        String::from_utf8(c.stdout).unwrap(),
+    )
 }
 
 #[test]
 fn entrances_spawn_and_from() {
     let (code, out) = checked("ent_pop", &["--pop-in"]);
     assert_eq!(code, 1, "{out}");
-    assert!(out.contains("Guard claims to enter from the right edge but appears at (150,164)"), "{out}");
+    assert!(
+        out.contains("Guard claims to enter from the right edge but appears at (150,164)"),
+        "{out}"
+    );
 
     let (code, out) = checked("ent_spawn", &["--pop-in", "--spawn-feature"]);
     assert_eq!(code, 0, "a declared spawner explains the pop-in: {out}");
@@ -49,14 +96,32 @@ fn entrances_spawn_and_from() {
 
     let (code, out) = checked("ent_left", &["--pop-in", "--from-left"]);
     assert_eq!(code, 1, "{out}");
-    assert!(out.contains("Guard claims to enter from the left edge but appears at (150,164)"), "{out}");
+    assert!(
+        out.contains("Guard claims to enter from the left edge but appears at (150,164)"),
+        "{out}"
+    );
 }
 
 #[test]
 fn untrusted_from_is_a_finding() {
     let g = game("ent_untrusted", &["--pop-in", "--from-hatch"]);
-    fs::write(g.join("playtrace.toml"), fs::read_to_string(g.join("playtrace.toml")).unwrap() + "\n[checks]\nentrances_trust_from = false\n").unwrap();
-    let out = pt(&["session", g.to_str().unwrap(), "--start", "story", "--mode", "assisted"], STORY);
+    fs::write(
+        g.join("playtrace.toml"),
+        fs::read_to_string(g.join("playtrace.toml")).unwrap()
+            + "\n[checks]\nentrances_trust_from = false\n",
+    )
+    .unwrap();
+    let out = pt(
+        &[
+            "session",
+            g.to_str().unwrap(),
+            "--start",
+            "story",
+            "--mode",
+            "assisted",
+        ],
+        STORY,
+    );
     let stdout = String::from_utf8(out.stdout).unwrap();
     let run = stdout.lines().next().unwrap().strip_prefix("run ").unwrap();
     let c = pt(&["check", run], "");
@@ -70,5 +135,8 @@ fn sfx_coverage_keys_on_the_standard_kind() {
     assert_eq!(code, 0, "{out}");
     let (code, out) = checked("sfx_silent", &["--sfx", "--silent-sfx"]);
     assert_eq!(code, 1, "{out}");
-    assert!(out.contains("sound: sfx 'jump' is not audible when it fires"), "{out}");
+    assert!(
+        out.contains("sound: sfx 'jump' is not audible when it fires"),
+        "{out}"
+    );
 }

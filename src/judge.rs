@@ -72,7 +72,15 @@ macro_rules! builtin {
 }
 /// The core's starter rubrics; a game's `<game>/rubrics/<aspect>.toml` overrides one.
 const BUILTIN: &[(&str, &str)] = builtin!(
-    "story-dialogue", "staging-continuity", "mechanics-reason", "consequence-agency", "pacing", "difficulty", "ui-onboarding", "action-feel", "overall"
+    "story-dialogue",
+    "staging-continuity",
+    "mechanics-reason",
+    "consequence-agency",
+    "pacing",
+    "difficulty",
+    "ui-onboarding",
+    "action-feel",
+    "overall"
 );
 
 fn aspects(game: Option<&Game>) -> Vec<String> {
@@ -97,7 +105,10 @@ fn load_rubric(game: &Game, aspect: &str) -> Result<(String, Rubric)> {
     } else if let Some((_, t)) = BUILTIN.iter().find(|b| b.0 == aspect) {
         (t.to_string(), format!("built-in rubric {aspect}"))
     } else {
-        bail!("unknown aspect {aspect:?}; available: {}", aspects(Some(game)).join(" "));
+        bail!(
+            "unknown aspect {aspect:?}; available: {}",
+            aspects(Some(game)).join(" ")
+        );
     };
     let r: Rubric = toml::from_str(&text).with_context(|| format!("parsing {origin}"))?;
     if r.aspect != aspect {
@@ -183,17 +194,29 @@ pub fn judge(a: &JudgeArgs) -> Result<bool> {
     let mut bdir = run.join("bundles").join(format!("{from}-{to}"));
     if !bdir.join("manifest.json").is_file() {
         let r = game.cfg.renderer();
-        let o = bundle::Opts { from, to, frames_every: None, frames_at_events: r.frames.is_some(), audio: r.audio.is_some(), video: false };
+        let o = bundle::Opts {
+            from,
+            to,
+            frames_every: None,
+            frames_at_events: r.frames.is_some(),
+            audio: r.audio.is_some(),
+            video: false,
+        };
         bdir = bundle::run(&run, a.game, &o)?;
     }
 
     // projection
-    let popts = project::Opts { from, to: Some(to), detail: Detail::Short };
+    let popts = project::Opts {
+        from,
+        to: Some(to),
+        detail: Detail::Short,
+    };
     let mut projection = project::project(&run, a.game, rubric.projection(), &popts)?;
     let storyboard = matches!(rubric.projection, RubricProjection::Storyboard);
     if storyboard {
         // the projection returns the path of the .md it wrote; its frames live at ../frames/<tick>.png
-        let md = std::fs::read_to_string(projection.trim()).with_context(|| format!("reading storyboard {}", projection.trim()))?;
+        let md = std::fs::read_to_string(projection.trim())
+            .with_context(|| format!("reading storyboard {}", projection.trim()))?;
         projection = md.replace("](../frames/", "](bundle/frames/");
     }
 
@@ -206,8 +229,14 @@ pub fn judge(a: &JudgeArgs) -> Result<bool> {
     if storyboard {
         std::fs::create_dir_all(input.join("bundle/frames"))?;
         for (i, _) in projection.match_indices("](bundle/frames/") {
-            let name: String = projection[i + 16..].chars().take_while(|c| *c != ')').collect();
-            let (src, dst) = (run.join("frames").join(&name), input.join("bundle/frames").join(&name));
+            let name: String = projection[i + 16..]
+                .chars()
+                .take_while(|c| *c != ')')
+                .collect();
+            let (src, dst) = (
+                run.join("frames").join(&name),
+                input.join("bundle/frames").join(&name),
+            );
             if !dst.exists() && src.is_file() {
                 std::fs::copy(&src, &dst)?;
             }
@@ -221,14 +250,25 @@ pub fn judge(a: &JudgeArgs) -> Result<bool> {
     if let Some(n) = caps_note {
         ctx["note"] = json!(n);
     }
-    std::fs::write(input.join("context.json"), serde_json::to_string_pretty(&ctx)? + "\n")?;
+    std::fs::write(
+        input.join("context.json"),
+        serde_json::to_string_pretty(&ctx)? + "\n",
+    )?;
     std::fs::write(input.join("rubric.toml"), &rubric_text)?;
     std::fs::write(input.join("projection.md"), &projection)?;
-    std::fs::write(input.join("review.schema.json"), serde_json::to_string_pretty(&schema_for!(Review))? + "\n")?;
+    std::fs::write(
+        input.join("review.schema.json"),
+        serde_json::to_string_pretty(&schema_for!(Review))? + "\n",
+    )?;
     std::fs::write(input.join("instructions.md"), instructions(&rubric, &ctx))?;
 
     // k judge runs
-    let cap_names: Vec<String> = ctx["caps_in_range"].as_array().into_iter().flatten().filter_map(|c| c["check"].as_str().map(String::from)).collect();
+    let cap_names: Vec<String> = ctx["caps_in_range"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|c| c["check"].as_str().map(String::from))
+        .collect();
     let mut s = Summary {
         aspect: a.aspect.into(),
         judge: a.judge.into(),
@@ -246,7 +286,11 @@ pub fn judge(a: &JudgeArgs) -> Result<bool> {
     };
     for i in 0..a.k {
         let base = dir.join(format!("{}-{i}", a.judge));
-        let (raw, ok, err) = (base.with_extension("raw.json"), base.with_extension("json"), base.with_extension("error.txt"));
+        let (raw, ok, err) = (
+            base.with_extension("raw.json"),
+            base.with_extension("json"),
+            base.with_extension("error.txt"),
+        );
         for p in [&raw, &ok, &err] {
             let _ = std::fs::remove_file(p);
         }
@@ -271,9 +315,18 @@ pub fn judge(a: &JudgeArgs) -> Result<bool> {
         let n = s.scores.len() as f64;
         let mean = s.scores.iter().map(|&x| f64::from(x)).sum::<f64>() / n;
         s.mean = Some(mean);
-        s.variance = Some(s.scores.iter().map(|&x| (f64::from(x) - mean).powi(2)).sum::<f64>() / n);
+        s.variance = Some(
+            s.scores
+                .iter()
+                .map(|&x| (f64::from(x) - mean).powi(2))
+                .sum::<f64>()
+                / n,
+        );
     }
-    std::fs::write(dir.join(format!("{}-summary.json", a.judge)), serde_json::to_string_pretty(&s)? + "\n")?;
+    std::fs::write(
+        dir.join(format!("{}-summary.json", a.judge)),
+        serde_json::to_string_pretty(&s)? + "\n",
+    )?;
     println!(
         "{} {} ticks {from}-{to}: {} valid, {} invalid, {} not assessable, scores {:?}{}{}",
         a.aspect,
@@ -283,7 +336,11 @@ pub fn judge(a: &JudgeArgs) -> Result<bool> {
         s.not_assessable,
         s.scores,
         s.mean.map(|m| format!(", mean {m:.2}")).unwrap_or_default(),
-        if s.capped > 0 { format!(", {} capped by checks", s.capped) } else { String::new() },
+        if s.capped > 0 {
+            format!(", {} capped by checks", s.capped)
+        } else {
+            String::new()
+        },
     );
     Ok(s.invalid > 0)
 }
@@ -291,39 +348,79 @@ pub fn judge(a: &JudgeArgs) -> Result<bool> {
 /// Failing checks named in `caps` with findings in range: ([{check, findings: count}], note).
 fn caps_in_range(run: &Path, caps: &[String], from: u64, to: u64) -> (Vec<Value>, Option<String>) {
     let Ok(text) = std::fs::read_to_string(run.join("checks.json")) else {
-        return (vec![], Some("no checks.json: run `playtrace check` first; no check cap applied".into()));
+        return (
+            vec![],
+            Some("no checks.json: run `playtrace check` first; no check cap applied".into()),
+        );
     };
     let Ok(report) = serde_json::from_str::<Value>(&text) else {
-        return (vec![], Some("checks.json is unreadable; no check cap applied".into()));
+        return (
+            vec![],
+            Some("checks.json is unreadable; no check cap applied".into()),
+        );
     };
     let out = report["checks"]
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|c| c["status"] == "fail" && c["name"].as_str().is_some_and(|n| caps.iter().any(|x| x == n)))
+        .filter(|c| {
+            c["status"] == "fail"
+                && c["name"]
+                    .as_str()
+                    .is_some_and(|n| caps.iter().any(|x| x == n))
+        })
         .filter_map(|c| {
-            let n = c["findings"].as_array()?.iter().filter(|f| f["tick"].as_u64().is_some_and(|t| (from..=to).contains(&t))).count();
+            let n = c["findings"]
+                .as_array()?
+                .iter()
+                .filter(|f| f["tick"].as_u64().is_some_and(|t| (from..=to).contains(&t)))
+                .count();
             (n > 0).then(|| json!({"check": c["name"], "findings": n}))
         })
         .collect();
     (out, None)
 }
 
-fn run_one(jc: &JudgeConfig, index: usize, input: &Path, out: &Path, ctx: &Value, cap_names: &[String]) -> Result<Review> {
+fn run_one(
+    jc: &JudgeConfig,
+    index: usize,
+    input: &Path,
+    out: &Path,
+    ctx: &Value,
+    cap_names: &[String],
+) -> Result<Review> {
     let mut cmd = Command::new(&jc.cmd[0]);
-    cmd.args(&jc.cmd[1..]).arg(input).arg(out).current_dir(input).env("PLAYTRACE_REVIEW_INDEX", index.to_string());
+    cmd.args(&jc.cmd[1..])
+        .arg(input)
+        .arg(out)
+        .current_dir(input)
+        .env("PLAYTRACE_REVIEW_INDEX", index.to_string());
     if let Some(m) = &jc.model {
         cmd.env("PLAYTRACE_JUDGE_MODEL", m);
     }
-    let o = cmd.output().with_context(|| format!("running judge {:?}", jc.cmd[0]))?;
+    let o = cmd
+        .output()
+        .with_context(|| format!("running judge {:?}", jc.cmd[0]))?;
     if !o.status.success() {
-        bail!("judge failed ({}):\n{}", o.status, String::from_utf8_lossy(&o.stderr).trim());
+        bail!(
+            "judge failed ({}):\n{}",
+            o.status,
+            String::from_utf8_lossy(&o.stderr).trim()
+        );
     }
-    let text = std::fs::read_to_string(out).with_context(|| format!("judge exited 0 but wrote no review at {}", out.display()))?;
-    let mut r: Review = serde_json::from_str(&text).context("review.json does not match review.schema.json")?;
+    let text = std::fs::read_to_string(out)
+        .with_context(|| format!("judge exited 0 but wrote no review at {}", out.display()))?;
+    let mut r: Review =
+        serde_json::from_str(&text).context("review.json does not match review.schema.json")?;
     let want = |k: &str| ctx[k].clone();
     let got = json!({"aspect": r.aspect, "rubric_version": r.rubric_version, "run": r.run, "range": r.range, "judge": r.judge.name});
-    for (k, w) in [("aspect", want("aspect")), ("rubric_version", want("rubric_version")), ("run", want("run")), ("range", want("range")), ("judge", want("judge")["name"].clone())] {
+    for (k, w) in [
+        ("aspect", want("aspect")),
+        ("rubric_version", want("rubric_version")),
+        ("run", want("run")),
+        ("range", want("range")),
+        ("judge", want("judge")["name"].clone()),
+    ] {
         if got[k] != w {
             bail!("review field {k} is {} but context.json says {w}", got[k]);
         }
@@ -332,16 +429,23 @@ fn run_one(jc: &JudgeConfig, index: usize, input: &Path, out: &Path, ctx: &Value
     if let Some(m) = want("judge")["model"].as_str()
         && r.judge.model.as_deref() != Some(m)
     {
-        bail!("review judge.model is {:?} but the configured model is {m:?}", r.judge.model);
+        bail!(
+            "review judge.model is {:?} but the configured model is {m:?}",
+            r.judge.model
+        );
     }
-    r.validate(&text).map_err(|e| anyhow::anyhow!("invalid review: {e}"))?;
+    r.validate(&text)
+        .map_err(|e| anyhow::anyhow!("invalid review: {e}"))?;
     r.capped = None;
     if let Score::Value(v) = r.score
         && v > 3
         && !cap_names.is_empty()
     {
         r.score = Score::Value(3);
-        r.capped = Some(Cap { judge_score: v, checks: cap_names.to_vec() });
+        r.capped = Some(Cap {
+            judge_score: v,
+            checks: cap_names.to_vec(),
+        });
     }
     Ok(r)
 }
@@ -362,17 +466,27 @@ You are an independent reviewer of a video game playtest. You judge only the run
     for l in &r.look_for {
         let _ = writeln!(s, "- {l}");
     }
-    s += "\n## Scoring anchors\n\nScore 1..=5 (whole numbers). 2 and 4 sit between the anchors.\n\n";
+    s +=
+        "\n## Scoring anchors\n\nScore 1..=5 (whole numbers). 2 and 4 sit between the anchors.\n\n";
     for (k, v) in &r.anchors {
         let _ = writeln!(s, "- **{k}**: {}", v.trim());
     }
-    let _ = write!(s, "\n## Not assessable\n\n{}\n\nIf that applies, set `score` to the string \"not_assessable\" and say why in `summary`. Do not guess a number.\n\n", r.not_assessable.trim());
+    let _ = write!(
+        s,
+        "\n## Not assessable\n\n{}\n\nIf that applies, set `score` to the string \"not_assessable\" and say why in `summary`. Do not guess a number.\n\n",
+        r.not_assessable.trim()
+    );
     s += "## Check cap\n\nA failing automated check in range caps this aspect at 3 (the core applies the cap; still report what you see).\n";
     match ctx["caps_in_range"].as_array().filter(|c| !c.is_empty()) {
         Some(c) => {
             s += "Failing checks in this range:\n";
             for c in c {
-                let _ = writeln!(s, "- `{}`: {} finding(s) (details in bundle/checks.json)", c["check"].as_str().unwrap_or(""), c["findings"]);
+                let _ = writeln!(
+                    s,
+                    "- `{}`: {} finding(s) (details in bundle/checks.json)",
+                    c["check"].as_str().unwrap_or(""),
+                    c["findings"]
+                );
             }
         }
         None => s += "No capping check failures in this range.\n",
@@ -408,7 +522,12 @@ fn cell(s: &str) -> String {
 }
 
 fn sorted_dir(p: &Path) -> Vec<PathBuf> {
-    let mut v: Vec<PathBuf> = std::fs::read_dir(p).into_iter().flatten().flatten().map(|e| e.path()).collect();
+    let mut v: Vec<PathBuf> = std::fs::read_dir(p)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .collect();
     v.sort();
     v
 }
@@ -420,16 +539,33 @@ pub fn report(run: &Path) -> Result<String> {
     let mut details = String::new();
     let mut reviewed: BTreeSet<String> = BTreeSet::new();
     for adir in sorted_dir(&reviews).into_iter().filter(|p| p.is_dir()) {
-        let aspect = adir.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        let caps: Vec<Value> = read_json::<Value>(&adir.join("input/context.json")).and_then(|c| c["caps_in_range"].as_array().cloned()).unwrap_or_default();
+        let aspect = adir
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        let caps: Vec<Value> = read_json::<Value>(&adir.join("input/context.json"))
+            .and_then(|c| c["caps_in_range"].as_array().cloned())
+            .unwrap_or_default();
         let caps_txt = if caps.is_empty() {
             "none".to_string()
         } else {
-            caps.iter().map(|c| format!("{} ({})", c["check"].as_str().unwrap_or("?"), c["findings"])).collect::<Vec<_>>().join(", ")
+            caps.iter()
+                .map(|c| format!("{} ({})", c["check"].as_str().unwrap_or("?"), c["findings"]))
+                .collect::<Vec<_>>()
+                .join(", ")
         };
         for sp in sorted_dir(&adir) {
-            let Some(judge) = sp.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix("-summary.json")) else { continue };
-            let Some(s) = read_json::<Summary>(&sp) else { continue };
+            let Some(judge) = sp
+                .file_name()
+                .and_then(|n| n.to_str())
+                .and_then(|n| n.strip_suffix("-summary.json"))
+            else {
+                continue;
+            };
+            let Some(s) = read_json::<Summary>(&sp) else {
+                continue;
+            };
             reviewed.insert(aspect.clone());
             let revs: Vec<(String, Review)> = sorted_dir(&adir)
                 .into_iter()
@@ -447,7 +583,11 @@ pub fn report(run: &Path) -> Result<String> {
                     "{m:.2} ± {:.2} (k={}{})",
                     s.variance.unwrap_or(0.0).sqrt(),
                     s.scores.len(),
-                    if s.not_assessable > 0 { format!(", {} not assessable", s.not_assessable) } else { String::new() }
+                    if s.not_assessable > 0 {
+                        format!(", {} not assessable", s.not_assessable)
+                    } else {
+                        String::new()
+                    }
                 ),
             };
             let mut defects: Vec<(DefectSeverity, String)> = vec![];
@@ -464,7 +604,16 @@ pub fn report(run: &Path) -> Result<String> {
                 }
             }
             defects.sort_by_key(|d| std::cmp::Reverse(d.0));
-            let top = if defects.is_empty() { "none".to_string() } else { defects.iter().take(3).map(|(_, l)| l.as_str()).collect::<Vec<_>>().join("<br>") };
+            let top = if defects.is_empty() {
+                "none".to_string()
+            } else {
+                defects
+                    .iter()
+                    .take(3)
+                    .map(|(_, l)| l.as_str())
+                    .collect::<Vec<_>>()
+                    .join("<br>")
+            };
             let _ = writeln!(
                 rows,
                 "| {aspect} | {judge} | {} | {}/{} | {} | {} | {} |",
@@ -475,7 +624,11 @@ pub fn report(run: &Path) -> Result<String> {
                 top.replace('|', "\\|").replace('\n', " "),
                 cell(&caps_txt)
             );
-            let _ = writeln!(details, "## {aspect} ({judge}, ticks {}-{})\n", s.range[0], s.range[1]);
+            let _ = writeln!(
+                details,
+                "## {aspect} ({judge}, ticks {}-{})\n",
+                s.range[0], s.range[1]
+            );
             if revs.is_empty() {
                 let _ = writeln!(details, "No valid reviews.\n");
             }
@@ -484,9 +637,27 @@ pub fn report(run: &Path) -> Result<String> {
                     Score::Value(v) => v.to_string(),
                     Score::NotAssessable(_) => "not assessable".into(),
                 };
-                let cap = r.capped.as_ref().map(|c| format!(" (capped from {} by {})", c.judge_score, c.checks.join(", "))).unwrap_or_default();
-                let verdict = r.verdict.as_deref().map(|v| format!(" {v}.")).unwrap_or_default();
-                let _ = writeln!(details, "- **{name}**: {sc}{cap}.{verdict} {}", r.summary.trim().replace('\n', " "));
+                let cap = r
+                    .capped
+                    .as_ref()
+                    .map(|c| {
+                        format!(
+                            " (capped from {} by {})",
+                            c.judge_score,
+                            c.checks.join(", ")
+                        )
+                    })
+                    .unwrap_or_default();
+                let verdict = r
+                    .verdict
+                    .as_deref()
+                    .map(|v| format!(" {v}."))
+                    .unwrap_or_default();
+                let _ = writeln!(
+                    details,
+                    "- **{name}**: {sc}{cap}.{verdict} {}",
+                    r.summary.trim().replace('\n', " ")
+                );
             }
             let _ = writeln!(details);
         }
@@ -495,7 +666,10 @@ pub fn report(run: &Path) -> Result<String> {
     let mut out = format!("# Review report: run `{}`\n\n", doc.id);
     out += "| aspect | judge | score | not assessable | capped | top defects | check findings in range |\n|---|---|---|---|---|---|---|\n";
     out += &rows;
-    for a in aspects(game.as_ref()).into_iter().filter(|a| !reviewed.contains(a)) {
+    for a in aspects(game.as_ref())
+        .into_iter()
+        .filter(|a| !reviewed.contains(a))
+    {
         let _ = writeln!(out, "| {a} | - | not reviewed | - | - | - | - |");
     }
     out.push('\n');

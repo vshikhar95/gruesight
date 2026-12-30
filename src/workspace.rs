@@ -33,7 +33,10 @@ pub(crate) fn workspace_of(dir: &Path, game: Option<&Path>) -> Result<std::path:
 pub(crate) fn locate(dir: &Path, game: Option<&Path>) -> Result<(std::path::PathBuf, String)> {
     let Some(id) = crate::store::runs::read_run_id(dir)? else {
         ensure!(dir.is_dir(), "no such directory: {}", dir.display());
-        return Err(RunRefusal::Legacy { dir: dir.to_path_buf() }.into());
+        return Err(RunRefusal::Legacy {
+            dir: dir.to_path_buf(),
+        }
+        .into());
     };
     Ok((workspace_of(dir, game)?, id))
 }
@@ -45,7 +48,11 @@ pub(crate) fn open_by_arg(arg: &str) -> Result<(Connection, String)> {
     let dir = Path::new(arg);
     if dir.is_dir() {
         let (workspace, id) = locate(dir, None)?;
-        ensure!(workspace.join(crate::store::DB_FILE).exists(), "no workspace database at {}; the run {id} is not in that workspace (set PLAYTRACE_WORKSPACE to the one it was created in)", workspace.join(crate::store::DB_FILE).display());
+        ensure!(
+            workspace.join(crate::store::DB_FILE).exists(),
+            "no workspace database at {}; the run {id} is not in that workspace (set PLAYTRACE_WORKSPACE to the one it was created in)",
+            workspace.join(crate::store::DB_FILE).display()
+        );
         return Ok((crate::store::open(&workspace)?, id));
     }
     Ok((crate::store::open_existing()?, arg.to_owned()))
@@ -56,7 +63,13 @@ pub(crate) fn open_by_arg(arg: &str) -> Result<(Connection, String)> {
 /// so a daemon holding the engine makes it `run_busy`.
 pub fn close_command(dir: &Path, game: Option<&Path>, reason: EndReason) -> Result<()> {
     ensure!(
-        matches!(reason, EndReason::Quit | EndReason::ClosedByHarness | EndReason::TurnCap | EndReason::PlayerStuck),
+        matches!(
+            reason,
+            EndReason::Quit
+                | EndReason::ClosedByHarness
+                | EndReason::TurnCap
+                | EndReason::PlayerStuck
+        ),
         "`close` ends a run for {}, {}, {} or {}; {} is written by the harness itself",
         EndReason::Quit.as_str(),
         EndReason::ClosedByHarness.as_str(),
@@ -84,24 +97,37 @@ pub fn migrate_command(allow_unsealed: bool) -> Result<()> {
     ensure!(db.exists(), "no workspace database at {}", db.display());
     {
         let c = Connection::open_with_flags(&db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-        if c.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? == crate::store::SCHEMA_VERSION {
+        if c.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))?
+            == crate::store::SCHEMA_VERSION
+        {
             println!("already up to date");
             return Ok(());
         }
-        let list = |sql: &str| -> Result<Vec<String>> { Ok(c.prepare(sql)?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?) };
+        let list = |sql: &str| -> Result<Vec<String>> {
+            Ok(c.prepare(sql)?
+                .query_map([], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?)
+        };
         for id in list("SELECT id FROM runs WHERE closed = 0")? {
             if RunLock::acquire(&workspace, &id, None).is_err() {
                 bail!("run {id} is being played: migrate when nothing is running");
             }
         }
-        let open = list("SELECT id FROM experiments e WHERE coalesce((SELECT event FROM seal_events WHERE experiment = e.id ORDER BY n DESC LIMIT 1), 'unseal') <> 'seal' ORDER BY id")?;
+        let open = list(
+            "SELECT id FROM experiments e WHERE coalesce((SELECT event FROM seal_events WHERE experiment = e.id ORDER BY n DESC LIMIT 1), 'unseal') <> 'seal' ORDER BY id",
+        )?;
         if !open.is_empty() && !allow_unsealed {
-            bail!("not sealed: {}. The binary these experiments pinned cannot open a migrated database, so finish them first, or pass --allow-unsealed when they will not be continued", open.join(", "));
+            bail!(
+                "not sealed: {}. The binary these experiments pinned cannot open a migrated database, so finish them first, or pass --allow-unsealed when they will not be continued",
+                open.join(", ")
+            );
         }
     }
     match crate::store::migrate(&workspace)? {
         crate::store::Migrated::Already => println!("already up to date"),
-        crate::store::Migrated::Done { backup } => println!("migrated; the database as it was is {}", backup.display()),
+        crate::store::Migrated::Done { backup } => {
+            println!("migrated; the database as it was is {}", backup.display())
+        }
     }
     Ok(())
 }
@@ -112,8 +138,17 @@ const ORPHAN_MIN_AGE: Duration = Duration::from_secs(300);
 /// Whether the run's ROW was inserted less than `age` ago (`runs.created_at`, set by the store). A time that cannot be
 /// read, or is in the future, counts as young: a doubtful run is skipped, never closed.
 fn created_within(c: &Connection, id: &str, age: Duration) -> bool {
-    let at = c.query_row("SELECT created_at FROM runs WHERE id = ?1", [id], |r| r.get::<_, String>(0)).ok().and_then(|t| humantime::parse_rfc3339(&t).ok());
-    at.is_none_or(|t| std::time::SystemTime::now().duration_since(t).map_or(true, |d| d < age))
+    let at = c
+        .query_row("SELECT created_at FROM runs WHERE id = ?1", [id], |r| {
+            r.get::<_, String>(0)
+        })
+        .ok()
+        .and_then(|t| humantime::parse_rfc3339(&t).ok());
+    at.is_none_or(|t| {
+        std::time::SystemTime::now()
+            .duration_since(t)
+            .map_or(true, |d| d < age)
+    })
 }
 
 /// `playtrace workspace check --runs DIR...`: the open runs whose directory (`<DIR>/<label>`) has no `run.id` naming
@@ -123,17 +158,30 @@ fn created_within(c: &Connection, id: &str, age: Duration) -> bool {
 /// only its directory's name, so the folders to look in must be named: with `PLAYTRACE_WORKSPACE` unset the single
 /// `--runs` folder is the workspace too; with it set, any number of folders are searched.
 pub fn workspace_check(runs: &[std::path::PathBuf], close_orphans: bool) -> Result<()> {
-    ensure!(!runs.is_empty(), "name the runs folder(s) to look in with --runs <dir>: a run's row holds only its directory's name, so without folders every run would look orphaned");
+    ensure!(
+        !runs.is_empty(),
+        "name the runs folder(s) to look in with --runs <dir>: a run's row holds only its directory's name, so without folders every run would look orphaned"
+    );
     let workspace = match std::env::var_os("PLAYTRACE_WORKSPACE").filter(|v| !v.is_empty()) {
         Some(_) => crate::store::workspace()?,
         None => {
-            ensure!(runs.len() == 1, "without PLAYTRACE_WORKSPACE the runs folder is the workspace: pass exactly one --runs");
+            ensure!(
+                runs.len() == 1,
+                "without PLAYTRACE_WORKSPACE the runs folder is the workspace: pass exactly one --runs"
+            );
             crate::store::workspace_for(&runs[0])?
         }
     };
-    ensure!(workspace.join(crate::store::DB_FILE).exists(), "no workspace database at {}", workspace.join(crate::store::DB_FILE).display());
+    ensure!(
+        workspace.join(crate::store::DB_FILE).exists(),
+        "no workspace database at {}",
+        workspace.join(crate::store::DB_FILE).display()
+    );
     let mut conn = crate::store::open(&workspace)?;
-    let open: Vec<(String, Option<String>)> = conn.prepare("SELECT id, label FROM runs WHERE closed = 0 ORDER BY rowid")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+    let open: Vec<(String, Option<String>)> = conn
+        .prepare("SELECT id, label FROM runs WHERE closed = 0 ORDER BY rowid")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
     let (mut orphans, mut unlocated) = (0, 0);
     for (id, label) in &open {
         let Some(label) = label else {
@@ -141,7 +189,13 @@ pub fn workspace_check(runs: &[std::path::PathBuf], close_orphans: bool) -> Resu
             println!("unlocated {id} (no label: cannot tell where its directory is)");
             continue;
         };
-        let found = runs.iter().any(|d| crate::store::runs::read_run_id(&d.join(label)).ok().flatten().as_deref() == Some(id.as_str()));
+        let found = runs.iter().any(|d| {
+            crate::store::runs::read_run_id(&d.join(label))
+                .ok()
+                .flatten()
+                .as_deref()
+                == Some(id.as_str())
+        });
         if found {
             continue;
         }
@@ -152,15 +206,25 @@ pub fn workspace_check(runs: &[std::path::PathBuf], close_orphans: bool) -> Resu
         }
         // A run is created row first, then `run.id`, then its lock: a row that young may be a run being made right now.
         if created_within(&conn, id, ORPHAN_MIN_AGE) {
-            println!("orphan {id} {label}: created less than {} minutes ago (it may be being created), left open", ORPHAN_MIN_AGE.as_secs() / 60);
+            println!(
+                "orphan {id} {label}: created less than {} minutes ago (it may be being created), left open",
+                ORPHAN_MIN_AGE.as_secs() / 60
+            );
             continue;
         }
         match RunLock::acquire(&workspace, id, None) {
             Err(_) => println!("orphan {id} {label}: held by another process, left open"),
             Ok(_lock) => {
                 // Under the lock, look again: the creator may have written `run.id` or the run may have closed.
-                let still_open = crate::store::runs::read_run(&conn, id)?.is_some_and(|r| !r.closed);
-                let found = runs.iter().any(|d| crate::store::runs::read_run_id(&d.join(label)).ok().flatten().as_deref() == Some(id.as_str()));
+                let still_open =
+                    crate::store::runs::read_run(&conn, id)?.is_some_and(|r| !r.closed);
+                let found = runs.iter().any(|d| {
+                    crate::store::runs::read_run_id(&d.join(label))
+                        .ok()
+                        .flatten()
+                        .as_deref()
+                        == Some(id.as_str())
+                });
                 if !still_open || found {
                     println!("orphan {id} {label}: no longer an orphan, left alone");
                     continue;
@@ -170,6 +234,9 @@ pub fn workspace_check(runs: &[std::path::PathBuf], close_orphans: bool) -> Resu
             }
         }
     }
-    println!("{} open run(s), {orphans} orphan(s), {unlocated} unlocated", open.len());
+    println!(
+        "{} open run(s), {orphans} orphan(s), {unlocated} unlocated",
+        open.len()
+    );
     Ok(())
 }

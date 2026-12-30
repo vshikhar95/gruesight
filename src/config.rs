@@ -56,7 +56,9 @@ pub struct AutoplayConfig {
 
 fn secs<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<f64>, D::Error> {
     use serde::de::Error;
-    Option::<String>::deserialize(d)?.map(|s| crate::autoplay::parse_secs(&s).map_err(D::Error::custom)).transpose()
+    Option::<String>::deserialize(d)?
+        .map(|s| crate::autoplay::parse_secs(&s).map_err(D::Error::custom))
+        .transpose()
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -131,11 +133,26 @@ impl Default for CheckConfig {
             dead_walk_px: 2400.0,
             stuck_s: 30.0,
             stuck_bucket_px: 96.0,
-            hud_words: ["optional", "todo", "tbd", "placeholder", "lorem", "fixme", "debug", "wip", "temp"].map(String::from).into(),
+            hud_words: [
+                "optional",
+                "todo",
+                "tbd",
+                "placeholder",
+                "lorem",
+                "fixme",
+                "debug",
+                "wip",
+                "temp",
+            ]
+            .map(String::from)
+            .into(),
             key_names: [
-                "enter", "return", "space", "esc", "escape", "tab", "shift", "ctrl", "alt", "up", "down", "left", "right", "x", "z", "c", "v", "a", "s", "d", "w", "e",
-                "q", "f", "j", "k", "l", "arrows", "mouse", "click", "lmb", "rmb",
-            ].map(String::from).into(),
+                "enter", "return", "space", "esc", "escape", "tab", "shift", "ctrl", "alt", "up",
+                "down", "left", "right", "x", "z", "c", "v", "a", "s", "d", "w", "e", "q", "f",
+                "j", "k", "l", "arrows", "mouse", "click", "lmb", "rmb",
+            ]
+            .map(String::from)
+            .into(),
             max_hud_panels: 2,
             provenance_px: 4.0,
         }
@@ -177,7 +194,11 @@ impl Config {
     pub fn renderer(&self) -> Renderer {
         match &self.renderer {
             None => Renderer::default(),
-            Some(RendererConfig::Frames(f)) => Renderer { frames: Some(f.clone()), audio: None, log: false },
+            Some(RendererConfig::Frames(f)) => Renderer {
+                frames: Some(f.clone()),
+                audio: None,
+                log: false,
+            },
             Some(RendererConfig::Table(t)) => t.clone(),
         }
     }
@@ -199,13 +220,26 @@ pub const PLUGINS_ENV: &str = "PLAYTRACE_PLUGINS";
 
 /// `--plugins` if given, else env PLAYTRACE_PLUGINS (when non-empty).
 pub fn plugins_path(flag: Option<&Path>) -> Option<PathBuf> {
-    flag.map(Path::to_path_buf).or_else(|| std::env::var_os(PLUGINS_ENV).filter(|v| !v.is_empty()).map(PathBuf::from))
+    flag.map(Path::to_path_buf).or_else(|| {
+        std::env::var_os(PLUGINS_ENV)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    })
 }
 
-fn merge_into(kind: &str, dst: &mut std::collections::BTreeMap<String, JudgeConfig>, src: std::collections::BTreeMap<String, JudgeConfig>, base: &Path, file: &Path) -> Result<()> {
+fn merge_into(
+    kind: &str,
+    dst: &mut std::collections::BTreeMap<String, JudgeConfig>,
+    src: std::collections::BTreeMap<String, JudgeConfig>,
+    base: &Path,
+    file: &Path,
+) -> Result<()> {
     for (name, mut jc) in src {
         if dst.contains_key(&name) {
-            bail!("[{kind}.{name}] is defined in both the game's playtrace.toml and {}", file.display());
+            bail!(
+                "[{kind}.{name}] is defined in both the game's playtrace.toml and {}",
+                file.display()
+            );
         }
         // A cmd element naming an existing file relative to the plugin file's directory becomes absolute.
         for el in &mut jc.cmd {
@@ -229,8 +263,10 @@ pub struct Game {
 impl Game {
     pub fn load(dir: &Path) -> Result<Game> {
         let path = dir.join(FILE);
-        let text = std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
-        let cfg: Config = toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
+        let text = std::fs::read_to_string(&path)
+            .with_context(|| format!("reading {}", path.display()))?;
+        let cfg: Config =
+            toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
         if cfg.adapter.is_empty() {
             bail!("{}: adapter must name a command", path.display());
         }
@@ -238,22 +274,32 @@ impl Game {
             bail!("{}: prepare must name a command", path.display());
         }
         let r = cfg.renderer();
-        if r.frames.as_ref().is_some_and(|c| c.is_empty()) || r.audio.as_ref().is_some_and(|c| c.is_empty()) {
+        if r.frames.as_ref().is_some_and(|c| c.is_empty())
+            || r.audio.as_ref().is_some_and(|c| c.is_empty())
+        {
             bail!("{}: renderer commands must not be empty", path.display());
         }
         if cfg.hash_interval == 0 {
             bail!("{}: hash_interval must be >= 1", path.display());
         }
-        Ok(Game { dir: dir.to_path_buf(), cfg, pinned: None })
+        Ok(Game {
+            dir: dir.to_path_buf(),
+            cfg,
+            pinned: None,
+        })
     }
 
     /// Merge the policies/planners/judges of a `--plugins` file (or env PLAYTRACE_PLUGINS) into
     /// this game's. A name defined in both is an error. Relative `cmd` elements that name a file
     /// next to the plugin file (or below its directory) are made absolute, so the file works from any cwd.
     pub fn with_plugins(mut self, flag: Option<&Path>) -> Result<Game> {
-        let Some(path) = plugins_path(flag) else { return Ok(self) };
-        let text = std::fs::read_to_string(&path).with_context(|| format!("reading plugins file {}", path.display()))?;
-        let f: PluginFile = toml::from_str(&text).with_context(|| format!("parsing plugins file {}", path.display()))?;
+        let Some(path) = plugins_path(flag) else {
+            return Ok(self);
+        };
+        let text = std::fs::read_to_string(&path)
+            .with_context(|| format!("reading plugins file {}", path.display()))?;
+        let f: PluginFile = toml::from_str(&text)
+            .with_context(|| format!("parsing plugins file {}", path.display()))?;
         let abs = std::path::absolute(&path)?;
         let base = abs.parent().unwrap_or(Path::new("/"));
         merge_into("policies", &mut self.cfg.policies, f.policies, base, &path)?;
@@ -267,12 +313,21 @@ impl Game {
     /// The game's workdir is the run's pinned snapshot when its header has a `build`.
     pub fn for_run(run_dir: &Path, game: Option<&Path>) -> Result<Game> {
         let mut g = Game::for_run_live(run_dir, game)?;
-        let first = std::fs::read_to_string(run_dir.join(crate::run::TRACE)).ok().and_then(|t| t.lines().next().map(String::from));
-        if let Some(crate::protocol::TraceRecord::Header(h)) = first.and_then(|l| serde_json::from_str(&l).ok()) {
+        let first = std::fs::read_to_string(run_dir.join(crate::run::TRACE))
+            .ok()
+            .and_then(|t| t.lines().next().map(String::from));
+        if let Some(crate::protocol::TraceRecord::Header(h)) =
+            first.and_then(|l| serde_json::from_str(&l).ok())
+        {
             match h.build {
                 Some(b) => {
                     g.use_recorded_argv(&b);
-                    g.pinned = Some(crate::pin::resolve(run_dir, &g.workdir(), &b, g.cfg.prepare.as_deref())?);
+                    g.pinned = Some(crate::pin::resolve(
+                        run_dir,
+                        &g.workdir(),
+                        &b,
+                        g.cfg.prepare.as_deref(),
+                    )?);
                 }
                 None => crate::lexicon::warn("note: run is not pinned to a commit"),
             }
@@ -288,7 +343,13 @@ impl Game {
         }
         self.cfg.adapter = b.adapter.clone();
         self.cfg.prepare = b.prepare.clone();
-        self.cfg.renderer = b.renderer.clone().map(|r| RendererConfig::Table(Renderer { frames: r.frames, audio: r.audio, log: r.log }));
+        self.cfg.renderer = b.renderer.clone().map(|r| {
+            RendererConfig::Table(Renderer {
+                frames: r.frames,
+                audio: r.audio,
+                log: r.log,
+            })
+        });
     }
 
     /// `for_run` without pinning: the live working tree.
@@ -297,9 +358,17 @@ impl Game {
             return Game::load(g);
         }
         let abs = std::path::absolute(run_dir)?;
-        match abs.ancestors().skip(1).take(2).find(|d| d.join(FILE).is_file()) {
+        match abs
+            .ancestors()
+            .skip(1)
+            .take(2)
+            .find(|d| d.join(FILE).is_file())
+        {
             Some(d) => Game::load(d),
-            None => bail!("no {FILE} one or two levels above {}; pass --game <dir>", run_dir.display()),
+            None => bail!(
+                "no {FILE} one or two levels above {}; pass --game <dir>",
+                run_dir.display()
+            ),
         }
     }
 

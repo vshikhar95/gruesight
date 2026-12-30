@@ -26,14 +26,13 @@
 //! This file holds the protocol both sides see (`Cmd`, `Request`, `ViewOpts`, `NotesCfg`, `receipt_json`, the socket path, `run`);
 //! `client` is the `act`/`close` side, `start` spawns a daemon, `server` is the request loop and `ops` the handlers it calls.
 
-
 mod client;
 mod ops;
 mod server;
 mod start;
 
-pub use client::{Act, act, answer_saved, close, saved_in};
 use client::call;
+pub use client::{Act, act, answer_saved, close, saved_in};
 use server::serve;
 use start::start;
 
@@ -168,7 +167,10 @@ fn socket_path(workspace: &Path, run_id: &str) -> Result<PathBuf> {
         base = Path::new("/tmp").join(format!("playtrace-sockets-{uid}"));
     }
     if base.join(&name).as_os_str().len() > 100 {
-        bail!("socket path {} is too long for a Unix socket (macOS sun_path is 104 bytes)", base.join(&name).display());
+        bail!(
+            "socket path {} is too long for a Unix socket (macOS sun_path is 104 bytes)",
+            base.join(&name).display()
+        );
     }
     private_dir(&base, uid)?;
     Ok(base.join(name))
@@ -184,7 +186,10 @@ fn private_dir(base: &Path, uid: u32) -> Result<()> {
     }
     let meta = std::fs::symlink_metadata(base)?;
     if !meta.is_dir() || meta.uid() != uid || meta.permissions().mode() & 0o077 != 0 {
-        bail!("{} is not a private directory of uid {uid} (want owner us, mode 0700, not a symlink); refusing to use it", base.display());
+        bail!(
+            "{} is not a private directory of uid {uid} (want owner us, mode 0700, not a symlink); refusing to use it",
+            base.display()
+        );
     }
     Ok(())
 }
@@ -199,7 +204,12 @@ pub(crate) fn socket_for(dir: &Path, game: Option<&Path>) -> Result<PathBuf> {
 
 pub fn run(cmd: Cmd) -> Result<()> {
     match cmd {
-        Cmd::Start { run, game, idle_secs, ready_secs } => start(&run, game.as_deref(), idle_secs, ready_secs),
+        Cmd::Start {
+            run,
+            game,
+            idle_secs,
+            ready_secs,
+        } => start(&run, game.as_deref(), idle_secs, ready_secs),
         Cmd::Stop { run } => {
             match call(&run, None, &Request::Stop) {
                 Some(_) => println!("stopped"),
@@ -221,7 +231,12 @@ pub fn run(cmd: Cmd) -> Result<()> {
             println!("{}", socket_for(&run, game.as_deref())?.display());
             Ok(())
         }
-        Cmd::Serve { run, game, idle_secs, ready_secs } => serve(&run, game.as_deref(), idle_secs, ready_secs),
+        Cmd::Serve {
+            run,
+            game,
+            idle_secs,
+            ready_secs,
+        } => serve(&run, game.as_deref(), idle_secs, ready_secs),
     }
 }
 

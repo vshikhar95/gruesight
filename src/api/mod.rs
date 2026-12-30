@@ -7,13 +7,13 @@ mod envelope;
 mod feedback;
 pub(crate) mod ids;
 // ponytail: not called until `playtrace api` / serve / the operator MCP role land (B5/B7); the role matrix and schemas are tested.
+mod author;
 #[allow(dead_code)]
 mod notebook;
-mod author;
 mod rules;
 pub(crate) mod runs;
-pub(crate) mod sealed;
 mod schema;
+pub(crate) mod sealed;
 mod stored;
 pub(crate) mod studies;
 pub(crate) mod timeline;
@@ -52,8 +52,17 @@ pub struct Entry {
 }
 
 #[allow(dead_code)] // ponytail: see Kind
-fn typed<Q: DeserializeOwned, R: Serialize>(ctx: &Ctx, req: Value, f: fn(&Ctx, Q) -> Result<R, ApiError>) -> Result<Value, ApiError> {
-    let q: Q = serde_path_to_error::deserialize(req).map_err(|e| ApiError::usage(format!("bad request: {e}"), "see the request schema in schema/api/"))?;
+fn typed<Q: DeserializeOwned, R: Serialize>(
+    ctx: &Ctx,
+    req: Value,
+    f: fn(&Ctx, Q) -> Result<R, ApiError>,
+) -> Result<Value, ApiError> {
+    let q: Q = serde_path_to_error::deserialize(req).map_err(|e| {
+        ApiError::usage(
+            format!("bad request: {e}"),
+            "see the request schema in schema/api/",
+        )
+    })?;
     serde_json::to_value(f(ctx, q)?).map_err(ApiError::internal)
 }
 
@@ -92,8 +101,22 @@ registry! {
 /// Call a resource by name. The role is checked against the registry before the request is parsed.
 pub fn call(ctx: &Ctx, name: &str, req: Value) -> Envelope {
     let r = match REGISTRY.iter().find(|e| e.name == name) {
-        None => Err(ApiError::usage(format!("no resource {name:?}"), format!("one of: {}", REGISTRY.iter().map(|e| e.name).collect::<Vec<_>>().join(", ")))),
-        Some(e) if !e.roles.contains(&ctx.role) => Err(ApiError::new(Code::NotInRole, format!("{name} is not open to this role"), "ask the owner")),
+        None => Err(ApiError::usage(
+            format!("no resource {name:?}"),
+            format!(
+                "one of: {}",
+                REGISTRY
+                    .iter()
+                    .map(|e| e.name)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        )),
+        Some(e) if !e.roles.contains(&ctx.role) => Err(ApiError::new(
+            Code::NotInRole,
+            format!("{name} is not open to this role"),
+            "ask the owner",
+        )),
         Some(_) => dispatch(ctx, name, req),
     };
     Envelope::of(name, r)

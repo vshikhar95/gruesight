@@ -44,8 +44,12 @@ pub struct StoredRun {
 /// The workspace database for a game's runs folder, read-only, or why not (path-free).
 pub fn open(runs_dir: &Path) -> Result<(Connection, String), String> {
     let ws = crate::store::workspace_for(runs_dir).map_err(|e| strip_paths(&format!("{e:#}")))?;
-    let name = ws.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned());
-    crate::store::open_ro(&ws).map(|c| (c, name)).map_err(|e| strip_paths(&format!("{e:#}")))
+    let name = ws
+        .file_name()
+        .map_or(String::new(), |n| n.to_string_lossy().into_owned());
+    crate::store::open_ro(&ws)
+        .map(|c| (c, name))
+        .map_err(|e| strip_paths(&format!("{e:#}")))
 }
 
 /// `None` for a run with no `run.id` (a file-only run). Otherwise its rows, or the warning that explains why
@@ -57,11 +61,16 @@ pub fn run(run: &RunRef) -> Option<Result<StoredRun, String>> {
         Err(e) => return Some(Err(strip_paths(&format!("run.id: {e:#}")))),
     };
     let name = run.name.clone();
-    let missing = |ws: &str| format!("run {id} not found in workspace {ws}; set PLAYTRACE_WORKSPACE");
+    let missing =
+        |ws: &str| format!("run {id} not found in workspace {ws}; set PLAYTRACE_WORKSPACE");
     Some(match open(&run.game.runs_dir) {
-        Err(e) => Err(format!("run {id}: workspace database unavailable ({e}); set PLAYTRACE_WORKSPACE")),
+        Err(e) => Err(format!(
+            "run {id}: workspace database unavailable ({e}); set PLAYTRACE_WORKSPACE"
+        )),
         Ok((c, ws)) => match rows(&c, &id) {
-            Ok(Some(_)) if label(&c, &id).as_deref() != Some(name.as_str()) => Err(format!("run {id} in workspace {ws} belongs to another run folder (its label is not {name}); the run.id file was copied or the workspace is the wrong one")),
+            Ok(Some(_)) if label(&c, &id).as_deref() != Some(name.as_str()) => Err(format!(
+                "run {id} in workspace {ws} belongs to another run folder (its label is not {name}); the run.id file was copied or the workspace is the wrong one"
+            )),
             Ok(Some(r)) => Ok(r),
             Ok(None) => Err(missing(&ws)),
             Err(e) => Err(strip_paths(&format!("run {id}: {e}"))),
@@ -71,11 +80,16 @@ pub fn run(run: &RunRef) -> Option<Result<StoredRun, String>> {
 
 /// `runs.label`: the run folder's name, which the store sets at creation.
 fn label(c: &Connection, id: &str) -> Option<String> {
-    c.query_row("SELECT label FROM runs WHERE id = ?1", [id], |r| r.get(0)).ok().flatten()
+    c.query_row("SELECT label FROM runs WHERE id = ?1", [id], |r| r.get(0))
+        .ok()
+        .flatten()
 }
 
 fn rows(c: &Connection, id: &str) -> rusqlite::Result<Option<StoredRun>> {
-    if c.query_row("SELECT 1 FROM runs WHERE id = ?1", [id], |_| Ok(())).optional()?.is_none() {
+    if c.query_row("SELECT 1 FROM runs WHERE id = ?1", [id], |_| Ok(()))
+        .optional()?
+        .is_none()
+    {
         return Ok(None);
     }
     let steps: Vec<Step> = c
@@ -83,10 +97,25 @@ fn rows(c: &Connection, id: &str) -> rusqlite::Result<Option<StoredRun>> {
         .query_map(params![id], |r| Ok(Step { seq: r.get(0)?, action: r.get(1)?, tick_before: r.get(2)?, tick_after: r.get(3)?, wall_start: r.get(4)?, wall_end: r.get(5)? }))?
         .collect::<rusqlite::Result<_>>()?;
     let obs: Vec<Obs> = c
-        .prepare("SELECT n, step_seq, tick, text, sha256 FROM observations WHERE run_id = ?1 ORDER BY n")?
-        .query_map(params![id], |r| Ok(Obs { n: r.get(0)?, step_seq: r.get(1)?, tick: r.get(2)?, text: r.get(3)?, sha256: r.get(4)? }))?
+        .prepare(
+            "SELECT n, step_seq, tick, text, sha256 FROM observations WHERE run_id = ?1 ORDER BY n",
+        )?
+        .query_map(params![id], |r| {
+            Ok(Obs {
+                n: r.get(0)?,
+                step_seq: r.get(1)?,
+                tick: r.get(2)?,
+                text: r.get(3)?,
+                sha256: r.get(4)?,
+            })
+        })?
         .collect::<rusqlite::Result<_>>()?;
-    let mut out = StoredRun { turns: turns::read(c, id)?, obs: vec![None; steps.len()], looks: vec![vec![]; steps.len()], ..Default::default() };
+    let mut out = StoredRun {
+        turns: turns::read(c, id)?,
+        obs: vec![None; steps.len()],
+        looks: vec![vec![]; steps.len()],
+        ..Default::default()
+    };
     let mut cur: Option<usize> = None;
     for o in obs {
         match o.step_seq {

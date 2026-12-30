@@ -1,7 +1,9 @@
 //! Convert a run trace into Chrome trace-event JSON (load at ui.perfetto.dev).
 
 use crate::agent::wall_ms;
-use crate::protocol::{AgentEvent, AgentKind, CoreKind, EventKind, TraceEvent, TraceRecord, WallStamp};
+use crate::protocol::{
+    AgentEvent, AgentKind, CoreKind, EventKind, TraceEvent, TraceRecord, WallStamp,
+};
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
 
@@ -12,8 +14,14 @@ pub fn export(trace: &[TraceRecord]) -> Result<Value> {
 }
 
 /// `export`, plus process 2 "agent (wall clock)" when wall stamps or agent events are given.
-pub fn export_with(trace: &[TraceRecord], wall: &[WallStamp], agent: &[AgentEvent]) -> Result<Value> {
-    let Some(TraceRecord::Header(h)) = trace.first() else { bail!("trace must start with a header record") };
+pub fn export_with(
+    trace: &[TraceRecord],
+    wall: &[WallStamp],
+    agent: &[AgentEvent],
+) -> Result<Value> {
+    let Some(TraceRecord::Header(h)) = trace.first() else {
+        bail!("trace must start with a header record")
+    };
     if h.tick_rate == 0 {
         bail!("header tick_rate is 0");
     }
@@ -28,7 +36,11 @@ pub fn export_with(trace: &[TraceRecord], wall: &[WallStamp], agent: &[AgentEven
     let frames = |e: &TraceEvent| e.data.get("frames").and_then(Value::as_u64).unwrap_or(0);
     let is_act = |e: &TraceEvent| e.kind == EventKind::Core(CoreKind::Act);
 
-    let end_tick = events.iter().map(|e| e.tick + if is_act(e) { frames(e) } else { 0 }).max().unwrap_or(0);
+    let end_tick = events
+        .iter()
+        .map(|e| e.tick + if is_act(e) { frames(e) } else { 0 })
+        .max()
+        .unwrap_or(0);
 
     let mut out = vec![
         json!({"ph":"M","pid":1,"name":"process_name","args":{"name":h.game}}),
@@ -53,9 +65,19 @@ pub fn export_with(trace: &[TraceRecord], wall: &[WallStamp], agent: &[AgentEven
 
     for e in &events {
         if is_act(e) {
-            let buttons: Vec<&str> =
-                e.data.get("buttons").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
-            let name = if buttons.is_empty() { "wait".to_string() } else { buttons.join("+") };
+            let buttons: Vec<&str> = e
+                .data
+                .get("buttons")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect();
+            let name = if buttons.is_empty() {
+                "wait".to_string()
+            } else {
+                buttons.join("+")
+            };
             out.push(json!({"ph":"X","pid":1,"tid":2,"name":name,"ts":ts(e.tick),
                 "dur":ts(e.tick + frames(e)) - ts(e.tick),"args":e.data}));
         } else {
@@ -63,8 +85,10 @@ pub fn export_with(trace: &[TraceRecord], wall: &[WallStamp], agent: &[AgentEven
                 EventKind::Core(k) => k.name(),
                 EventKind::Game(s) => s,
             };
-            out.push(json!({"ph":"i","s":"t","pid":1,"tid":3,"name":kind,"ts":ts(e.tick),
-                "args":{"data":e.data,"span":e.span}}));
+            out.push(
+                json!({"ph":"i","s":"t","pid":1,"tid":3,"name":kind,"ts":ts(e.tick),
+                "args":{"data":e.data,"span":e.span}}),
+            );
         }
     }
 
@@ -86,7 +110,12 @@ fn agent_tracks(out: &mut Vec<Value>, wall: &[WallStamp], agent: &[AgentEvent]) 
     let t0 = starts.into_iter().min().unwrap_or(0);
     let us = |ms: i64| (ms - t0) as f64 * 1000.0;
     out.push(json!({"ph":"M","pid":2,"name":"process_name","args":{"name":"agent (wall clock)"}}));
-    for (tid, name) in [(1, "prompts"), (2, "model requests"), (3, "tool calls"), (4, "acts")] {
+    for (tid, name) in [
+        (1, "prompts"),
+        (2, "model requests"),
+        (3, "tool calls"),
+        (4, "acts"),
+    ] {
         out.push(json!({"ph":"M","pid":2,"tid":tid,"name":"thread_name","args":{"name":name}}));
     }
     for a in agent {
@@ -94,8 +123,12 @@ fn agent_tracks(out: &mut Vec<Value>, wall: &[WallStamp], agent: &[AgentEvent]) 
         let dur = a.duration_ms.unwrap_or(0) as i64;
         let args = serde_json::to_value(a)?;
         match a.kind {
-            AgentKind::Prompt => out.push(json!({"ph":"i","s":"t","pid":2,"tid":1,"name":"prompt","ts":us(end),"args":args})),
-            AgentKind::Reply => out.push(json!({"ph":"i","s":"t","pid":2,"tid":1,"name":"reply","ts":us(end),"args":args})),
+            AgentKind::Prompt => out.push(
+                json!({"ph":"i","s":"t","pid":2,"tid":1,"name":"prompt","ts":us(end),"args":args}),
+            ),
+            AgentKind::Reply => out.push(
+                json!({"ph":"i","s":"t","pid":2,"tid":1,"name":"reply","ts":us(end),"args":args}),
+            ),
             AgentKind::ModelRequest | AgentKind::ModelError => {
                 let name = a.model.clone().unwrap_or_else(|| "model".into());
                 out.push(json!({"ph":"X","pid":2,"tid":2,"name":name,"ts":us(end - dur),"dur":dur as f64 * 1000.0,"args":args}));
@@ -129,9 +162,11 @@ mod tests {
     #[test]
     fn slices_and_instants() {
         let trace = vec![
-            rec(json!({"type":"header","protocol":"playtrace/0","game":"g","game_version":"1","git":null,"seed":1,
+            rec(
+                json!({"type":"header","protocol":"playtrace/0","game":"g","game_version":"1","git":null,"seed":1,
                 "start":"s","settings":{},"tick_rate":1000,"screen":{"w":1,"h":1},"mode":"blind",
-                "hash_interval":60,"created":"2026-01-01T00:00:00Z"})),
+                "hash_interval":60,"created":"2026-01-01T00:00:00Z"}),
+            ),
             ev(0, "act", None, json!({"buttons":["right"],"frames":10})),
             ev(2, "coin", Some("a"), json!({})),
             ev(5, "coin", Some("a"), json!({})),
@@ -142,17 +177,34 @@ mod tests {
         let v = export(&trace).unwrap();
         let all = v["traceEvents"].as_array().unwrap();
         let on = |tid: u64, ph: &str| -> Vec<&Value> {
-            all.iter().filter(|e| e["tid"] == tid && e["ph"] == ph).collect()
+            all.iter()
+                .filter(|e| e["tid"] == tid && e["ph"] == ph)
+                .collect()
         };
         let slices = |tid| -> Vec<(String, f64, f64)> {
             on(tid, "X")
                 .iter()
-                .map(|e| (e["name"].as_str().unwrap().to_string(), e["ts"].as_f64().unwrap(), e["dur"].as_f64().unwrap()))
+                .map(|e| {
+                    (
+                        e["name"].as_str().unwrap().to_string(),
+                        e["ts"].as_f64().unwrap(),
+                        e["dur"].as_f64().unwrap(),
+                    )
+                })
                 .collect()
         };
         // tick_rate 1000 => 1 tick = 1000 us; "a" runs 2..12, "b" runs 12..20 (run end = 20)
-        assert_eq!(slices(1), vec![("a".into(), 2000.0, 10000.0), ("b".into(), 12000.0, 8000.0)]);
-        assert_eq!(slices(2), vec![("right".into(), 0.0, 10000.0), ("wait".into(), 10000.0, 10000.0)]);
+        assert_eq!(
+            slices(1),
+            vec![("a".into(), 2000.0, 10000.0), ("b".into(), 12000.0, 8000.0)]
+        );
+        assert_eq!(
+            slices(2),
+            vec![
+                ("right".into(), 0.0, 10000.0),
+                ("wait".into(), 10000.0, 10000.0)
+            ]
+        );
         assert_eq!(on(3, "i").len(), 4); // 3 coins + run_end
     }
 }

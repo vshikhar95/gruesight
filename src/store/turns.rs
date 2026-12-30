@@ -80,7 +80,10 @@ pub fn micro_usd(usd: f64) -> Option<u64> {
 pub fn replace(c: &mut Connection, run: &str, turns: &[Turn]) -> Result<String> {
     super::write_tx(c, |tx| {
         let r = read_run(tx, run)?.with_context(|| format!("no such run {run}"))?;
-        ensure!(r.closed, "run {run} is still open: its turns are written after it closes");
+        ensure!(
+            r.closed,
+            "run {run} is still open: its turns are written after it closes"
+        );
         tx.execute("DELETE FROM turn_calls WHERE run_id = ?1", [run])?;
         tx.execute("DELETE FROM model_turns WHERE run_id = ?1", [run])?;
         // the steps of a legacy import are single inputs, not calls: nothing can point at one
@@ -98,8 +101,24 @@ pub fn replace(c: &mut Connection, run: &str, turns: &[Turn]) -> Result<String> 
             let step = t.step_seq.filter(|_| linkable);
             turn_row
                 .execute(params![
-                    run, n, t.role, t.source, t.parser, t.model_requested, t.model_reported, t.t_wall, t.input_tokens, t.output_tokens, t.cache_read_tokens, t.cost_micro_usd, t.latency_ms, t.finish_reason, t.reply,
-                    t.reply.as_ref().map(|x| sha_hex(x.as_bytes())), t.tick, step
+                    run,
+                    n,
+                    t.role,
+                    t.source,
+                    t.parser,
+                    t.model_requested,
+                    t.model_reported,
+                    t.t_wall,
+                    t.input_tokens,
+                    t.output_tokens,
+                    t.cache_read_tokens,
+                    t.cost_micro_usd,
+                    t.latency_ms,
+                    t.finish_reason,
+                    t.reply,
+                    t.reply.as_ref().map(|x| sha_hex(x.as_bytes())),
+                    t.tick,
+                    step
                 ])
                 .with_context(|| format!("run {run}, turn {n}"))?;
             for (idx, k) in t.calls.iter().enumerate() {
@@ -107,10 +126,26 @@ pub fn replace(c: &mut Connection, run: &str, turns: &[Turn]) -> Result<String> 
                 let step = k.step.filter(|_| linkable);
                 call_row
                     .execute(params![
-                        run, n, idx as u64, k.call_id, k.tool, args, args.as_ref().map(|a| sha_hex(a.as_bytes())), k.result, k.result.as_ref().map(|a| sha_hex(a.as_bytes())), k.is_error, step.map(|s| s.0),
+                        run,
+                        n,
+                        idx as u64,
+                        k.call_id,
+                        k.tool,
+                        args,
+                        args.as_ref().map(|a| sha_hex(a.as_bytes())),
+                        k.result,
+                        k.result.as_ref().map(|a| sha_hex(a.as_bytes())),
+                        k.is_error,
+                        step.map(|s| s.0),
                         step.map_or("none", |s| s.1.as_str())
                     ])
-                    .with_context(|| format!("run {run}, turn {n}, call {idx}{}", k.step.map_or(String::new(), |(s, _)| format!(" (step {s})"))))?;
+                    .with_context(|| {
+                        format!(
+                            "run {run}, turn {n}, call {idx}{}",
+                            k.step
+                                .map_or(String::new(), |(s, _)| format!(" (step {s})"))
+                        )
+                    })?;
             }
         }
         let sha = turns_sha256(tx, run)?;
@@ -118,7 +153,9 @@ pub fn replace(c: &mut Connection, run: &str, turns: &[Turn]) -> Result<String> 
             .query_row("SELECT json_extract(row_json, '$.turns_sha256') FROM experiment_runs WHERE run_id = ?1 AND json_extract(row_json, '$.turns_sha256') IS NOT ?2 AND json_extract(row_json, '$.turns_sha256') IS NOT NULL", params![run, sha], |x| x.get(0))
             .optional()?;
         if let Some(p) = pinned {
-            bail!("run {run}: a ledger row pins its turns with sha256 {p}, and these have {sha}: nothing was changed");
+            bail!(
+                "run {run}: a ledger row pins its turns with sha256 {p}, and these have {sha}: nothing was changed"
+            );
         }
         Ok(sha)
     })
@@ -186,7 +223,9 @@ pub fn read(c: &Connection, run: &str) -> rusqlite::Result<Vec<Turn>> {
         let call = Call {
             call_id: r.get(1)?,
             tool: r.get(2)?,
-            args: r.get::<_, Option<String>>(3)?.and_then(|a| serde_json::from_str(&a).ok()),
+            args: r
+                .get::<_, Option<String>>(3)?
+                .and_then(|a| serde_json::from_str(&a).ok()),
             result: r.get(4)?,
             is_error: r.get(5)?,
             step: r.get::<_, Option<u64>>(6)?.zip(link),
@@ -206,11 +245,26 @@ mod tests {
     use super::*;
 
     fn turn(calls: Vec<Call>) -> Turn {
-        Turn { role: "player".into(), source: "tool_loop".into(), parser: "t".into(), reply: Some("go".into()), input_tokens: Some(5), calls, ..Turn::default() }
+        Turn {
+            role: "player".into(),
+            source: "tool_loop".into(),
+            parser: "t".into(),
+            reply: Some("go".into()),
+            input_tokens: Some(5),
+            calls,
+            ..Turn::default()
+        }
     }
 
     fn call(seq: u64) -> Call {
-        Call { tool: "step".into(), args: Some(json!({"action": "wait"})), result: Some("tick".into()), is_error: Some(false), step: Some((seq, Link::Envelope)), ..Call::default() }
+        Call {
+            tool: "step".into(),
+            args: Some(json!({"action": "wait"})),
+            result: Some("tick".into()),
+            is_error: Some(false),
+            step: Some((seq, Link::Envelope)),
+            ..Call::default()
+        }
     }
 
     #[test]
@@ -223,12 +277,20 @@ mod tests {
         let e = replace(&mut c, &run, &two).unwrap_err().to_string();
         assert!(e.contains("still open"), "{e}");
         assert!(c.execute("INSERT INTO model_turns (run_id, n, role, source, parser) VALUES (?1, 1, 'player', 'tool_loop', 't')", [&run]).unwrap_err().to_string().contains("turns_need_a_closed_run"));
-        assert_eq!(turns_sha256(&c, &run).unwrap(), sha_hex(b""), "no turns: the empty dump");
+        assert_eq!(
+            turns_sha256(&c, &run).unwrap(),
+            sha_hex(b""),
+            "no turns: the empty dump"
+        );
         close_run(&mut c, &run, EndReason::Quit).unwrap();
 
         let sha = replace(&mut c, &run, &two).unwrap();
         assert_eq!(read(&c, &run).unwrap(), two);
-        assert_eq!(replace(&mut c, &run, &two).unwrap(), sha, "the same rows, the same sha");
+        assert_eq!(
+            replace(&mut c, &run, &two).unwrap(),
+            sha,
+            "the same rows, the same sha"
+        );
         // a call that names a step the run does not have is refused, and the old rows stay
         assert!(replace(&mut c, &run, &[turn(vec![call(3)])]).is_err());
         assert_eq!(read(&c, &run).unwrap(), two);
@@ -236,9 +298,17 @@ mod tests {
         let mut other = two.clone();
         other[0].calls[0].step = Some((1, Link::WallWindow));
         other[0].cost_micro_usd = Some(9);
-        assert_eq!(replace(&mut c, &run, &other).unwrap(), sha, "a link or a cost is not in the sha");
+        assert_eq!(
+            replace(&mut c, &run, &other).unwrap(),
+            sha,
+            "a link or a cost is not in the sha"
+        );
         other[0].reply = Some("stop".into());
-        assert_ne!(replace(&mut c, &run, &other).unwrap(), sha, "the reply's sha is");
+        assert_ne!(
+            replace(&mut c, &run, &other).unwrap(),
+            sha,
+            "the reply's sha is"
+        );
     }
 
     #[test]
@@ -254,7 +324,10 @@ mod tests {
             s("tick"),
             s("go")
         );
-        assert_eq!(replace(&mut c, &run, &[turn(vec![call(1)])]).unwrap(), s(&line));
+        assert_eq!(
+            replace(&mut c, &run, &[turn(vec![call(1)])]).unwrap(),
+            s(&line)
+        );
     }
 
     #[test]
@@ -266,7 +339,11 @@ mod tests {
         let sha = replace(&mut c, &run, &[turn(vec![])]).unwrap();
         c.execute("INSERT INTO experiments (id, manifest_sha256, plan_sha256, git_commit, schema_version) VALUES ('g/e', 'm', 'p', 'c', 2)", []).unwrap();
         c.execute("INSERT INTO experiment_runs (experiment, row_json) VALUES ('g/e', ?1)", [json!({"idx": 1, "arm": "a", "role": "reader", "status": "ok", "run_id": run, "turns_sha256": sha}).to_string()]).unwrap();
-        assert_eq!(replace(&mut c, &run, &[turn(vec![])]).unwrap(), sha, "the same turns may be written again");
+        assert_eq!(
+            replace(&mut c, &run, &[turn(vec![])]).unwrap(),
+            sha,
+            "the same turns may be written again"
+        );
         let e = replace(&mut c, &run, &[]).unwrap_err().to_string();
         assert!(e.contains("pins its turns"), "{e}");
         assert_eq!(read(&c, &run).unwrap().len(), 1, "nothing was changed");
@@ -275,7 +352,13 @@ mod tests {
     #[test]
     fn a_legacy_import_is_never_linked() {
         let (_d, mut c) = open_tmp();
-        let run = new_run(&mut c, NewRun { step_grain: "input".into(), ..NewRun::default() });
+        let run = new_run(
+            &mut c,
+            NewRun {
+                step_grain: "input".into(),
+                ..NewRun::default()
+            },
+        );
         step(&mut c, &run, 0, 0, 3, vec![]);
         close_run(&mut c, &run, EndReason::Quit).unwrap();
         replace(&mut c, &run, &[turn(vec![call(1)])]).unwrap();

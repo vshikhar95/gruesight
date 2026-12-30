@@ -35,11 +35,18 @@ impl RunLock {
     /// Take the lock for `run_id` in `workspace`. With `wait = None` a held lock fails at once (the daemon);
     /// with `Some(d)` it is retried until `d` has passed. Either way the failure is the coded error `run_busy`.
     pub fn acquire(workspace: &Path, run_id: &str, wait: Option<Duration>) -> Result<RunLock> {
-        ensure!(super::runs::is_run_id(run_id), "run id {run_id:?} is not 32 lowercase hex");
+        ensure!(
+            super::runs::is_run_id(run_id),
+            "run id {run_id:?} is not 32 lowercase hex"
+        );
         let dir = workspace.join("locks");
         std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
         let path = dir.join(format!("{run_id}.lock"));
-        let file = OpenOptions::new().create(true).append(true).open(&path).with_context(|| crate::player_text::opening(&path))?;
+        let file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+            .with_context(|| crate::player_text::opening(&path))?;
         OPENS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let start = Instant::now();
         loop {
@@ -53,8 +60,21 @@ impl RunLock {
             }
             match wait {
                 Some(d) if start.elapsed() < d => std::thread::sleep(POLL),
-                Some(d) => return Err(crate::outcome::coded("run_busy", format!("another process has held run {run_id} for {} s; try again", d.as_secs()))),
-                None => return Err(crate::outcome::coded("run_busy", format!("run {run_id} is held by another process"))),
+                Some(d) => {
+                    return Err(crate::outcome::coded(
+                        "run_busy",
+                        format!(
+                            "another process has held run {run_id} for {} s; try again",
+                            d.as_secs()
+                        ),
+                    ));
+                }
+                None => {
+                    return Err(crate::outcome::coded(
+                        "run_busy",
+                        format!("run {run_id} is held by another process"),
+                    ));
+                }
             }
         }
     }
@@ -81,20 +101,27 @@ mod tests {
         // A second holder of the same run is refused at once (no wait) or after the wait; another run is free.
         assert!(busy(&RunLock::acquire(ws.path(), A, None).unwrap_err()));
         let t = Instant::now();
-        assert!(busy(&RunLock::acquire(ws.path(), A, Some(Duration::from_millis(150))).unwrap_err()));
+        assert!(busy(
+            &RunLock::acquire(ws.path(), A, Some(Duration::from_millis(150))).unwrap_err()
+        ));
         assert!(t.elapsed() >= Duration::from_millis(150));
         let other = RunLock::acquire(ws.path(), B, None).unwrap();
 
         // A waiter gets the lock as soon as the holder lets go.
         let dir = ws.path().to_path_buf();
-        let waiter = std::thread::spawn(move || RunLock::acquire(&dir, A, Some(Duration::from_secs(10))).map(|_| ()));
+        let waiter = std::thread::spawn(move || {
+            RunLock::acquire(&dir, A, Some(Duration::from_secs(10))).map(|_| ())
+        });
         std::thread::sleep(Duration::from_millis(100));
         // A child spawned while the lock is held must not keep it after the guard drops.
         let mut child = Command::new("sleep").arg("30").spawn().unwrap();
         drop(first);
         waiter.join().unwrap().unwrap();
         // (the waiter's guard is gone too) the child still runs, and the lock is free
-        assert!(child.try_wait().unwrap().is_none(), "the child must still be running");
+        assert!(
+            child.try_wait().unwrap().is_none(),
+            "the child must still be running"
+        );
         let again = RunLock::acquire(ws.path(), A, None).unwrap();
         drop(again);
         drop(other);
@@ -114,7 +141,12 @@ mod tests {
     #[test]
     fn a_run_id_is_a_file_name_and_nothing_else() {
         let ws = tempfile::tempdir().unwrap();
-        for bad in ["", "../x", "ABCDEF0123456789abcdef0123456789", &"a".repeat(31)] {
+        for bad in [
+            "",
+            "../x",
+            "ABCDEF0123456789abcdef0123456789",
+            &"a".repeat(31),
+        ] {
             assert!(RunLock::acquire(ws.path(), bad, None).is_err(), "{bad}");
         }
         assert!(!ws.path().join("locks").exists());

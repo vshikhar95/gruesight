@@ -2,9 +2,9 @@
 //! notebook, the per-session pre/post snapshots. Every note's `fact` is model-written and goes out with its author.
 
 use super::Ctx;
+use super::author::{Author, Authored, authored};
 use super::envelope::{ApiError, Code, Untrusted, limit, page};
 use super::ids::{component, confined, lines, read_text};
-use super::author::{Author, Authored, authored};
 use crate::notebook::{self, Entry as Note};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -440,7 +440,11 @@ mod tests {
         assert!(e.iter().all(|x| x["kind"].is_null()
             && x["retracted"] == false
             && x.get("replaces").is_none()));
-        assert_eq!(show_b(Role::Operator, json!({}))["entries"], d["entries"], "the operator reads the same");
+        assert_eq!(
+            show_b(Role::Operator, json!({}))["entries"],
+            d["entries"],
+            "the operator reads the same"
+        );
     }
 
     #[test]
@@ -649,10 +653,7 @@ mod tests {
             )
         );
         assert_eq!(
-            (
-                e[3]["retracted"].clone(),
-                e[0]["fact"]["text"].is_string()
-            ),
+            (e[3]["retracted"].clone(), e[0]["fact"]["text"].is_string()),
             (json!(true), true)
         );
         let amb = show(

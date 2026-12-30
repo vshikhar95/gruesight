@@ -138,7 +138,12 @@ pub fn deaths_of<'a>(header: &Header, events: &[&'a TraceEvent]) -> Vec<&'a Trac
 /// counts them by the run store's rule (`store::counts`, the one the ledger's `deaths` uses); a directory with
 /// no `run.id` is a legacy run and keeps today's rule (`deaths_of`). So does a run whose row is not in the
 /// resolved database (ruling W1: a read-only tool keeps working on any directory), with one warning line on stderr.
-pub fn death_ticks(dir: &Path, runs_dir: &Path, header: &Header, events: &[&TraceEvent]) -> Result<Vec<u64>> {
+pub fn death_ticks(
+    dir: &Path,
+    runs_dir: &Path,
+    header: &Header,
+    events: &[&TraceEvent],
+) -> Result<Vec<u64>> {
     let legacy = || deaths_of(header, events).iter().map(|e| e.tick).collect();
     if crate::store::runs::read_run_id(dir)?.is_none() {
         return Ok(legacy());
@@ -146,14 +151,20 @@ pub fn death_ticks(dir: &Path, runs_dir: &Path, header: &Header, events: &[&Trac
     match crate::run_store::open_stored(dir, &crate::store::workspace_for(runs_dir)?) {
         Ok((conn, row)) => crate::store::counts::death_ticks(&conn, &row.id),
         Err(e) => {
-            crate::lexicon::warn(&format!("warning: deaths are counted from the run's own files (the store's rule needs the run's database): {e:#}"));
+            crate::lexicon::warn(&format!(
+                "warning: deaths are counted from the run's own files (the store's rule needs the run's database): {e:#}"
+            ));
             Ok(legacy())
         }
     }
 }
 
 /// The last scene event at or before `tick`.
-pub fn scene_at<'a>(header: &Header, events: &[&'a TraceEvent], tick: u64) -> Option<&'a TraceEvent> {
+pub fn scene_at<'a>(
+    header: &Header,
+    events: &[&'a TraceEvent],
+    tick: u64,
+) -> Option<&'a TraceEvent> {
     let scene = kinds(header, StandardKind::Scene, "scene");
     events
         .iter()
@@ -175,7 +186,12 @@ fn tiles(tenths: i64) -> String {
 /// The `--json` document of a run's deaths, built in-process (what `playtrace recap RUN --json` prints, lexicon-mapped, path-free).
 /// Nothing is printed and no `view.log` line is written, so a read-only viewer never touches the run dir.
 pub fn deaths_doc(run: &Path, game: Option<&Path>) -> Result<Value> {
-    let a = Args { run: run.to_path_buf(), last_turns: None, json: true, game: game.map(Path::to_path_buf) };
+    let a = Args {
+        run: run.to_path_buf(),
+        last_turns: None,
+        json: true,
+        game: game.map(Path::to_path_buf),
+    };
     Ok(recap(&a, false)?.unwrap_or_default())
 }
 
@@ -271,7 +287,10 @@ fn recap(a: &Args, print: bool) -> Result<Option<Value>> {
         }
         None => {
             let mut deaths = vec![];
-            for (i, &d_tick) in death_ticks(dir, &runs_dir, &header, &events)?.iter().enumerate() {
+            for (i, &d_tick) in death_ticks(dir, &runs_dir, &header, &events)?
+                .iter()
+                .enumerate()
+            {
                 let span = scene_at(&header, &events, d_tick);
                 let t0 = span.map_or(0, |s| s.tick);
                 let x = events
@@ -318,7 +337,10 @@ fn recap(a: &Args, print: bool) -> Result<Option<Value>> {
         }
         return Ok(Some(v));
     }
-    let mut full = format!("{text}\nlast place: {}\n", last_place.as_deref().unwrap_or("-"));
+    let mut full = format!(
+        "{text}\nlast place: {}\n",
+        last_place.as_deref().unwrap_or("-")
+    );
     for l in &exp {
         full += &format!("{l}\n");
     }

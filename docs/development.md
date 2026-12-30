@@ -5,7 +5,7 @@ cargo test
 ```
 
 ```bash
-cargo clippy --all-targets -- -D warnings   # or: make lint (not part of `make test`)
+make lint   # cargo fmt --check && cargo clippy --all-targets -- -D warnings
 ```
 
 The tests need `python3`, which runs the mock adapter.

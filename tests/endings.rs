@@ -19,14 +19,24 @@ fn game(name: &str) -> PathBuf {
 }
 
 fn pt(args: &[&str], stdin: &str) -> Output {
-    let mut c = Command::new(BIN).args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    let mut c = Command::new(BIN)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
     c.stdin.take().unwrap().write_all(stdin.as_bytes()).unwrap();
     c.wait_with_output().unwrap()
 }
 
 fn ok(args: &[&str]) -> String {
     let o = pt(args, "");
-    assert!(o.status.success(), "{args:?}: {}", String::from_utf8_lossy(&o.stderr));
+    assert!(
+        o.status.success(),
+        "{args:?}: {}",
+        String::from_utf8_lossy(&o.stderr)
+    );
     String::from_utf8(o.stdout).unwrap()
 }
 
@@ -37,19 +47,34 @@ fn config(g: &Path, store: &str) -> String {
 }
 
 fn run_of(out: &str) -> String {
-    out.lines().find_map(|l| l.strip_prefix("run ")).unwrap().to_owned()
+    out.lines()
+        .find_map(|l| l.strip_prefix("run "))
+        .unwrap()
+        .to_owned()
 }
 
 /// Seed 0 has coins at x = 20, 40 and 60; the hero moves 2 a tick, so right for 10, 20 and 30 ticks.
 fn new(g: &Path, store: &str) -> String {
-    run_of(&ok(&["new", g.to_str().unwrap(), "--seed", "0", "--config", &config(g, store)]))
+    run_of(&ok(&[
+        "new",
+        g.to_str().unwrap(),
+        "--seed",
+        "0",
+        "--config",
+        &config(g, store),
+    ]))
 }
 
 /// The reason and the tick of the run's `run_end`; `None` while it is open.
 fn end(run: &str) -> Option<(String, u64)> {
     let trace = fs::read_to_string(Path::new(run).join("trace.jsonl")).unwrap();
     let last: Value = serde_json::from_str(trace.lines().last().unwrap()).unwrap();
-    (last["kind"] == "run_end").then(|| (last["data"]["reason"].as_str().unwrap().to_owned(), last["tick"].as_u64().unwrap()))
+    (last["kind"] == "run_end").then(|| {
+        (
+            last["data"]["reason"].as_str().unwrap().to_owned(),
+            last["tick"].as_u64().unwrap(),
+        )
+    })
 }
 
 fn ended(why: &str, tick: u64) -> Option<(String, u64)> {
@@ -59,16 +84,33 @@ fn ended(why: &str, tick: u64) -> Option<(String, u64)> {
 #[test]
 fn the_goal_ends_the_run_on_its_tick_in_the_middle_of_a_step() {
     let g = game("end-goal");
-    let run = new(&g, "goal = \"coin[at=40]\"\ngoal_text = \"Pick up the second coin\"\ntick_budget = 500");
-    assert!(ok(&["act", &run, "help"]).contains("Goal: Pick up the second coin. The game itself decides"));
+    let run = new(
+        &g,
+        "goal = \"coin[at=40]\"\ngoal_text = \"Pick up the second coin\"\ntick_budget = 500",
+    );
+    assert!(
+        ok(&["act", &run, "help"])
+            .contains("Goal: Pick up the second coin. The game itself decides")
+    );
     let out = ok(&["act", &run, "hold right 5; hold right 100; wait 4"]);
-    assert!(out.contains("tick 20\n") && out.ends_with("Goal reached.\nclosed\n") && !out.contains("wait 4"), "{out}");
+    assert!(
+        out.contains("tick 20\n")
+            && out.ends_with("Goal reached.\nclosed\n")
+            && !out.contains("wait 4"),
+        "{out}"
+    );
     assert_eq!(end(&run), ended("goal_reached", 20));
     ok(&["replay", &run]);
-    assert!(!pt(&["act", &run, "wait 1"], "").status.success(), "the run is closed");
+    assert!(
+        !pt(&["act", &run, "wait 1"], "").status.success(),
+        "the run is closed"
+    );
     // scored by its own goal, with nothing to name
     let s: Value = serde_json::from_str(&ok(&["score", &run])).unwrap();
-    assert_eq!((&s["status"], &s["goal_tick"], &s["budget_ticks"]), (&"reached".into(), &20.into(), &500.into()));
+    assert_eq!(
+        (&s["status"], &s["goal_tick"], &s["budget_ticks"]),
+        (&"reached".into(), &20.into(), &500.into())
+    );
 }
 
 #[test]
@@ -77,8 +119,15 @@ fn the_tick_budget_ends_the_run_on_its_last_tick_and_a_goal_there_still_counts()
     let run = new(&g, "tick_budget = 50\nstep_budget = 2");
     ok(&["act", &run, "wait 20"]);
     let out = ok(&["act", &run, "wait 40; wait 3"]);
-    assert!(out.contains("tick 50\n") && out.ends_with("closed\n") && !out.contains("wait 3"), "{out}");
-    assert_eq!(end(&run), ended("tick_budget", 50), "the ticks come before the steps when one step uses up both");
+    assert!(
+        out.contains("tick 50\n") && out.ends_with("closed\n") && !out.contains("wait 3"),
+        "{out}"
+    );
+    assert_eq!(
+        end(&run),
+        ended("tick_budget", 50),
+        "the ticks come before the steps when one step uses up both"
+    );
     let run = new(&g, "goal = \"coin[at=40]\"\ntick_budget = 20");
     ok(&["act", &run, "hold right 60"]);
     assert_eq!(end(&run), ended("goal_reached", 20));
@@ -92,9 +141,19 @@ fn the_losing_event_beats_a_goal_on_the_same_tick() {
     assert!(out.ends_with("The run is lost.\nclosed\n"), "{out}");
     assert_eq!(end(&run), ended("lost", 10));
     // its own score agrees; a goal named by hand asks only for that event
-    let score = |args: &[&str]| serde_json::from_str::<Value>(&ok(&[&["score", &run], args].concat())).unwrap();
+    let score = |args: &[&str]| {
+        serde_json::from_str::<Value>(&ok(&[&["score", &run], args].concat())).unwrap()
+    };
     let s = score(&[]);
-    assert_eq!((s["status"].as_str(), s["reached"].as_bool(), s["goal_tick"].is_null()), (Some("lost"), Some(false), true), "{s}");
+    assert_eq!(
+        (
+            s["status"].as_str(),
+            s["reached"].as_bool(),
+            s["goal_tick"].is_null()
+        ),
+        (Some("lost"), Some(false), true),
+        "{s}"
+    );
     assert_eq!(score(&["--goal", "coin"])["status"], "reached");
     // the plumbing twin's events that never come are ones the mock game takes
     new(&g, "goal = \"coin[at=-1]\"\nlose = \"coin[at=-2]\"");
@@ -106,11 +165,22 @@ fn a_fork_counts_from_its_cut() {
     let g = game("end-fork");
     let run = new(&g, "tick_budget = 40");
     ok(&["act", &run, "hold right 15"]);
-    let child = run_of(&ok(&["fork", &run, "--at", "12", "--config", &config(&g, "goal = \"coin[at=60]\"")]));
+    let child = run_of(&ok(&[
+        "fork",
+        &run,
+        "--at",
+        "12",
+        "--config",
+        &config(&g, "goal = \"coin[at=60]\""),
+    ]));
     ok(&["act", &child, "wait 30"]);
     assert_eq!(end(&child), None);
     ok(&["act", &child, "wait 30"]);
-    assert_eq!(end(&child), ended("tick_budget", 52), "the parent's ticks, from the cut");
+    assert_eq!(
+        end(&child),
+        ended("tick_budget", 52),
+        "the parent's ticks, from the cut"
+    );
 }
 
 /// A person's recorder feeds `session`, a policy plays through `autoplay`: the same goal ends both.
@@ -118,15 +188,41 @@ fn a_fork_counts_from_its_cut() {
 fn session_and_autoplay_end_the_same_way() {
     let g = game("end-others");
     let cfg = config(&g, "goal = \"coin[at=20]\"");
-    let o = pt(&["session", g.to_str().unwrap(), "--seed", "0", "--config", &cfg], "hold right 60\nwait 3\n");
+    let o = pt(
+        &[
+            "session",
+            g.to_str().unwrap(),
+            "--seed",
+            "0",
+            "--config",
+            &cfg,
+        ],
+        "hold right 60\nwait 3\n",
+    );
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let out = String::from_utf8(o.stdout).unwrap();
-    assert!(out.contains("Goal: make the game report `coin[at=20]`.") && out.ends_with("Goal reached.\nclosed\n"), "{out}");
+    assert!(
+        out.contains("Goal: make the game report `coin[at=20]`.")
+            && out.ends_with("Goal reached.\nclosed\n"),
+        "{out}"
+    );
     assert_eq!(end(&run_of(&out)), ended("goal_reached", 10));
 
     let run = new(&g, "tick_budget = 25");
-    let out = ok(&["autoplay", &run, "--action-space", "combos", "--policy", "mock", "--max-time", "5s"]);
-    assert!(out.contains("the tick budget ended the run at tick 25"), "{out}");
+    let out = ok(&[
+        "autoplay",
+        &run,
+        "--action-space",
+        "combos",
+        "--policy",
+        "mock",
+        "--max-time",
+        "5s",
+    ]);
+    assert!(
+        out.contains("the tick budget ended the run at tick 25"),
+        "{out}"
+    );
     assert_eq!(end(&run), ended("tick_budget", 25));
     ok(&["replay", &run]);
 }
@@ -134,11 +230,30 @@ fn session_and_autoplay_end_the_same_way() {
 #[test]
 fn an_event_the_game_does_not_report_is_refused_before_a_run_exists() {
     let g = game("end-refused");
-    for (store, why) in [("goal = \"coim\"", "store.goal"), ("lose = \"coin[at\"", "store.lose"), ("goal_text = \"Win\"", "goal_text needs"), ("tick_budget = 0", "at least 1")] {
-        let o = pt(&["new", g.to_str().unwrap(), "--config", &config(&g, store)], "");
-        assert!(!o.status.success() && String::from_utf8_lossy(&o.stderr).contains(why), "{store}: {}", String::from_utf8_lossy(&o.stderr));
+    for (store, why) in [
+        ("goal = \"coim\"", "store.goal"),
+        ("lose = \"coin[at\"", "store.lose"),
+        ("goal_text = \"Win\"", "goal_text needs"),
+        ("tick_budget = 0", "at least 1"),
+    ] {
+        let o = pt(
+            &["new", g.to_str().unwrap(), "--config", &config(&g, store)],
+            "",
+        );
+        assert!(
+            !o.status.success() && String::from_utf8_lossy(&o.stderr).contains(why),
+            "{store}: {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
     }
-    assert!(!g.join("runs").exists() || fs::read_dir(g.join("runs")).unwrap().all(|e| !e.unwrap().path().join("trace.jsonl").exists()));
+    assert!(
+        !g.join("runs").exists()
+            || fs::read_dir(g.join("runs")).unwrap().all(|e| !e
+                .unwrap()
+                .path()
+                .join("trace.jsonl")
+                .exists())
+    );
 }
 
 /// `stop-if` at the start of a call gives the player control back at the event; the run goes on.
@@ -147,12 +262,19 @@ fn stop_if_ends_the_call_at_the_event_and_drops_the_rest() {
     let g = game("end-stop-if");
     let run = run_of(&ok(&["new", g.to_str().unwrap(), "--seed", "0"]));
     assert!(ok(&["act", &run, "help"]).contains("This game's event kinds: coin, jump,"));
-    let out = ok(&["act", &run, "stop-if coin[at=40]; stop-if fail; hold right 5; hold right 100; wait 4"]);
+    let out = ok(&[
+        "act",
+        &run,
+        "stop-if coin[at=40]; stop-if fail; hold right 5; hold right 100; wait 4",
+    ]);
     assert!(out.contains("tick 20\n") && out.contains("You stand at x=40") && out.contains("Stopped by coin at tick 20, as you asked. Whatever was left of this step was not run."), "{out}");
     assert!(!out.contains("wait 4"), "{out}");
     // it held for that call only, and the call was one step
     let out = ok(&["act", &run, "hold right 15"]);
-    assert!(out.contains("tick 35\n") && !out.contains("Stopped"), "{out}");
+    assert!(
+        out.contains("tick 35\n") && !out.contains("Stopped"),
+        "{out}"
+    );
     assert_eq!(end(&run), None);
     ok(&["replay", &run]);
 }

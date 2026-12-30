@@ -100,7 +100,11 @@ pub struct RunOpen(pub String);
 
 impl std::fmt::Display for RunOpen {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "run {} is still open, so its counts are not final; close it (or let it end) first", self.0)
+        write!(
+            f,
+            "run {} is still open, so its counts are not final; close it (or let it end) first",
+            self.0
+        )
     }
 }
 
@@ -158,10 +162,19 @@ fn derive(c: &Connection, r: &RunRow) -> Result<Derived> {
     let mut cuts: Vec<(u64, Outcome)> = vec![];
     let mut episode_start = start;
     let mut stmt = c.prepare("SELECT tick, standard_kind FROM events WHERE run_id = ?1 AND standard_kind IN ('fail', 'success') AND tick > ?2 ORDER BY tick, ordinal")?;
-    for e in stmt.query_map(params![r.id, start], |x| Ok((x.get::<_, u64>(0)?, x.get::<_, String>(1)?)))? {
+    for e in stmt.query_map(params![r.id, start], |x| {
+        Ok((x.get::<_, u64>(0)?, x.get::<_, String>(1)?))
+    })? {
         let (tick, kind) = e?;
         if tick > episode_start {
-            cuts.push((tick, if kind == "fail" { Outcome::Death } else { Outcome::Success }));
+            cuts.push((
+                tick,
+                if kind == "fail" {
+                    Outcome::Death
+                } else {
+                    Outcome::Success
+                },
+            ));
             episode_start = tick;
         }
     }
@@ -181,7 +194,12 @@ fn derive(c: &Connection, r: &RunRow) -> Result<Derived> {
             None => (EpisodeEnd::Truncated, None),
         };
         if end == EpisodeEnd::Terminated || to > from || n > 0 {
-            episodes.push(Episode { steps: n, ticks: to - from, end, outcome });
+            episodes.push(Episode {
+                steps: n,
+                ticks: to - from,
+                end,
+                outcome,
+            });
         }
         from = to;
     }
@@ -189,7 +207,15 @@ fn derive(c: &Connection, r: &RunRow) -> Result<Derived> {
     // A death must fall inside a played step; if none does, the run's rows disagree with each other.
     let first_death_step = match cuts.iter().find(|c| c.1 == Outcome::Death) {
         None => None,
-        Some(&(t, _)) => Some(steps.iter().find(|s| s.1 < t && t <= s.2).map(|s| s.0 - r.fork_seq).with_context(|| format!("run {}: a death at tick {t} is inside no played step", r.id))?),
+        Some(&(t, _)) => Some(
+            steps
+                .iter()
+                .find(|s| s.1 < t && t <= s.2)
+                .map(|s| s.0 - r.fork_seq)
+                .with_context(|| {
+                    format!("run {}: a death at tick {t} is inside no played step", r.id)
+                })?,
+        ),
     };
     Ok(Derived {
         steps: steps.len() as u64,
@@ -197,7 +223,11 @@ fn derive(c: &Connection, r: &RunRow) -> Result<Derived> {
         deaths: cuts.iter().filter(|c| c.1 == Outcome::Death).count() as u64,
         first_death_step,
         episodes,
-        death_ticks: cuts.iter().filter(|c| c.1 == Outcome::Death).map(|c| c.0).collect(),
+        death_ticks: cuts
+            .iter()
+            .filter(|c| c.1 == Outcome::Death)
+            .map(|c| c.0)
+            .collect(),
     })
 }
 
@@ -209,7 +239,16 @@ mod tests {
     use super::*;
 
     fn ep(steps: u64, ticks: u64, outcome: Option<Outcome>) -> Episode {
-        Episode { steps, ticks, end: if outcome.is_some() { EpisodeEnd::Terminated } else { EpisodeEnd::Truncated }, outcome }
+        Episode {
+            steps,
+            ticks,
+            end: if outcome.is_some() {
+                EpisodeEnd::Terminated
+            } else {
+                EpisodeEnd::Truncated
+            },
+            outcome,
+        }
     }
 
     fn closed_run(c: &mut Connection, steps: &[(u64, Vec<EventRow>)]) -> String {
@@ -230,21 +269,39 @@ mod tests {
         let run = closed_run(&mut c, &[(10, vec![]), (10, vec![]), (10, vec![])]);
         assert_eq!(episodes(&c, &run).unwrap(), [ep(3, 30, None)]);
         let n = run_counts(&c, &run).unwrap();
-        assert_eq!((n.steps, n.ticks, n.deaths, n.first_death_step), (3, 30, 0, None));
+        assert_eq!(
+            (n.steps, n.ticks, n.deaths, n.first_death_step),
+            (3, 30, 0, None)
+        );
 
         // A death ends an episode at its tick; the next one starts there. The death step stops at tick 25.
-        let run = closed_run(&mut c, &[(10, vec![]), (15, vec![ev(25, Some("fail"))]), (15, vec![])]);
-        assert_eq!(episodes(&c, &run).unwrap(), [ep(2, 25, Some(Outcome::Death)), ep(1, 15, None)]);
+        let run = closed_run(
+            &mut c,
+            &[(10, vec![]), (15, vec![ev(25, Some("fail"))]), (15, vec![])],
+        );
+        assert_eq!(
+            episodes(&c, &run).unwrap(),
+            [ep(2, 25, Some(Outcome::Death)), ep(1, 15, None)]
+        );
         let n = run_counts(&c, &run).unwrap();
-        assert_eq!((n.steps, n.ticks, n.deaths, n.first_death_step), (3, 40, 1, Some(2)));
+        assert_eq!(
+            (n.steps, n.ticks, n.deaths, n.first_death_step),
+            (3, 40, 1, Some(2))
+        );
 
         // A death on the last step leaves no empty episode behind it.
         let run = closed_run(&mut c, &[(10, vec![]), (15, vec![ev(25, Some("fail"))])]);
-        assert_eq!(episodes(&c, &run).unwrap(), [ep(2, 25, Some(Outcome::Death))]);
+        assert_eq!(
+            episodes(&c, &run).unwrap(),
+            [ep(2, 25, Some(Outcome::Death))]
+        );
 
         // A success also ends an episode, but is not a death.
         let run = closed_run(&mut c, &[(10, vec![ev(10, Some("success"))]), (5, vec![])]);
-        assert_eq!(episodes(&c, &run).unwrap(), [ep(1, 10, Some(Outcome::Success)), ep(1, 5, None)]);
+        assert_eq!(
+            episodes(&c, &run).unwrap(),
+            [ep(1, 10, Some(Outcome::Success)), ep(1, 5, None)]
+        );
         let n = run_counts(&c, &run).unwrap();
         assert_eq!((n.deaths, n.first_death_step), (0, None));
 
@@ -252,15 +309,42 @@ mod tests {
         // a kind merely named like a standard kind (no standard_kind) ends nothing.
         let mut named_fail = ev(5, None);
         named_fail.kind = "fail".into();
-        let run = closed_run(&mut c, &[(10, vec![ev(0, Some("fail")), named_fail, ev(8, Some("fail")), ev(8, Some("success"))]), (10, vec![ev(18, Some("fail"))])]);
-        assert_eq!(episodes(&c, &run).unwrap(), [ep(1, 8, Some(Outcome::Death)), ep(1, 10, Some(Outcome::Death)), ep(0, 2, None)]);
+        let run = closed_run(
+            &mut c,
+            &[
+                (
+                    10,
+                    vec![
+                        ev(0, Some("fail")),
+                        named_fail,
+                        ev(8, Some("fail")),
+                        ev(8, Some("success")),
+                    ],
+                ),
+                (10, vec![ev(18, Some("fail"))]),
+            ],
+        );
+        assert_eq!(
+            episodes(&c, &run).unwrap(),
+            [
+                ep(1, 8, Some(Outcome::Death)),
+                ep(1, 10, Some(Outcome::Death)),
+                ep(0, 2, None)
+            ]
+        );
         assert_eq!(run_counts(&c, &run).unwrap().deaths, 2);
 
         // A run with no steps has no episodes. Zero-tick steps are kept, in the episode they started in.
         let run = closed_run(&mut c, &[]);
         assert_eq!(episodes(&c, &run).unwrap(), []);
-        let run = closed_run(&mut c, &[(0, vec![]), (4, vec![ev(4, Some("fail"))]), (0, vec![])]);
-        assert_eq!(episodes(&c, &run).unwrap(), [ep(2, 4, Some(Outcome::Death)), ep(1, 0, None)]);
+        let run = closed_run(
+            &mut c,
+            &[(0, vec![]), (4, vec![ev(4, Some("fail"))]), (0, vec![])],
+        );
+        assert_eq!(
+            episodes(&c, &run).unwrap(),
+            [ep(2, 4, Some(Outcome::Death)), ep(1, 0, None)]
+        );
     }
 
     #[test]
@@ -272,7 +356,8 @@ mod tests {
         let bad = new_run(&mut c, NewRun::default());
         step(&mut c, &bad, 0, 0, 10, vec![]);
         c.execute("INSERT INTO events (run_id, tick, ordinal, kind, standard_kind, data_json) VALUES (?1, 50, 0, 'fall', 'fail', '{}')", [&bad]).unwrap();
-        c.execute("UPDATE runs SET tick = 60 WHERE id = ?1", [&bad]).unwrap();
+        c.execute("UPDATE runs SET tick = 60 WHERE id = ?1", [&bad])
+            .unwrap();
         let e = episodes(&c, &bad).unwrap_err().to_string();
         assert!(e.contains("inside no played step"), "{e}");
     }
@@ -282,13 +367,32 @@ mod tests {
         let (_d, mut c) = open_tmp();
         // Step 2 runs from tick 10 to 40 and the death is at tick 30 (nothing stopped it): it is episode 1's.
         // Step 3 starts at tick 40 and is episode 2's. first_death_step names the step the death happened in.
-        let run = closed_run(&mut c, &[(10, vec![]), (30, vec![ev(30, Some("fail"))]), (10, vec![])]);
-        assert_eq!(episodes(&c, &run).unwrap(), [ep(2, 30, Some(Outcome::Death)), ep(1, 20, None)]);
+        let run = closed_run(
+            &mut c,
+            &[(10, vec![]), (30, vec![ev(30, Some("fail"))]), (10, vec![])],
+        );
+        assert_eq!(
+            episodes(&c, &run).unwrap(),
+            [ep(2, 30, Some(Outcome::Death)), ep(1, 20, None)]
+        );
         assert_eq!(run_counts(&c, &run).unwrap().first_death_step, Some(2));
 
         // A step that starts exactly at the death tick belongs to the next episode.
-        let run = closed_run(&mut c, &[(10, vec![ev(10, Some("fail"))]), (10, vec![]), (10, vec![ev(30, Some("fail"))])]);
-        assert_eq!(episodes(&c, &run).unwrap(), [ep(1, 10, Some(Outcome::Death)), ep(2, 20, Some(Outcome::Death))]);
+        let run = closed_run(
+            &mut c,
+            &[
+                (10, vec![ev(10, Some("fail"))]),
+                (10, vec![]),
+                (10, vec![ev(30, Some("fail"))]),
+            ],
+        );
+        assert_eq!(
+            episodes(&c, &run).unwrap(),
+            [
+                ep(1, 10, Some(Outcome::Death)),
+                ep(2, 20, Some(Outcome::Death))
+            ]
+        );
         let n = run_counts(&c, &run).unwrap();
         assert_eq!((n.deaths, n.first_death_step), (2, Some(1)));
     }
@@ -299,7 +403,16 @@ mod tests {
         let parent = closed_run(&mut c, &[(3, vec![]), (2, vec![])]);
         // A fork of the parent at tick 5 that inherited both steps (copied by hand: the fork command copies them),
         // including a death at tick 4 and an event at the checkpoint tick 5, neither of which is the fork's.
-        let run = new_run(&mut c, NewRun { parent_run: Some(parent.clone()), parent_tick: Some(5), fork_seq: 2, step_budget: Some(2), ..NewRun::default() });
+        let run = new_run(
+            &mut c,
+            NewRun {
+                parent_run: Some(parent.clone()),
+                parent_tick: Some(5),
+                fork_seq: 2,
+                step_budget: Some(2),
+                ..NewRun::default()
+            },
+        );
         c.execute_batch(&format!(
             "INSERT INTO steps (run_id, seq, action, tick_before, tick_after) VALUES ('{run}', 1, 'tap right', 0, 3), ('{run}', 2, 'tap right', 3, 5);
              INSERT INTO inputs VALUES ('{run}', 0, 3, '[\"right\"]', 1), ('{run}', 3, 2, '[\"right\"]', 2);
@@ -310,8 +423,14 @@ mod tests {
         let t = step(&mut c, &run, 2, 5, 10, vec![ev(9, Some("fail"))]);
         step(&mut c, &run, 3, t, 6, vec![]); // the second played step spends the budget and closes the run
         let n = run_counts(&c, &run).unwrap();
-        assert_eq!((n.steps, n.ticks, n.deaths, n.end_reason, n.first_death_step), (2, 16, 1, EndReason::StepBudget, Some(1)));
-        assert_eq!(n.episodes, [ep(1, 4, Some(Outcome::Death)), ep(1, 12, None)]);
+        assert_eq!(
+            (n.steps, n.ticks, n.deaths, n.end_reason, n.first_death_step),
+            (2, 16, 1, EndReason::StepBudget, Some(1))
+        );
+        assert_eq!(
+            n.episodes,
+            [ep(1, 4, Some(Outcome::Death)), ep(1, 12, None)]
+        );
         // The fork inherited neither the parent's closed state nor its end reason; the parent's own counts are unchanged.
         assert_eq!(run_counts(&c, &parent).unwrap().end_reason, EndReason::Quit);
         assert_eq!(run_counts(&c, &parent).unwrap().steps, 2);
@@ -321,14 +440,37 @@ mod tests {
     fn run_records_transport() {
         let (_d, mut c) = open_tmp();
         for t in ["mcp", "cli", "tool_loop", "none"] {
-            let run = new_run(&mut c, NewRun { transport: t.into(), ..NewRun::default() });
+            let run = new_run(
+                &mut c,
+                NewRun {
+                    transport: t.into(),
+                    ..NewRun::default()
+                },
+            );
             close_run(&mut c, &run, EndReason::ClosedByHarness).unwrap();
             let n = run_counts(&c, &run).unwrap();
-            assert_eq!((n.transport.as_str(), n.step_grain.as_str(), n.end_reason), (t, "call", EndReason::ClosedByHarness));
-            assert!(serde_json::to_string(&n).unwrap().contains(&format!(r#""transport":"{t}""#)));
+            assert_eq!(
+                (n.transport.as_str(), n.step_grain.as_str(), n.end_reason),
+                (t, "call", EndReason::ClosedByHarness)
+            );
+            assert!(
+                serde_json::to_string(&n)
+                    .unwrap()
+                    .contains(&format!(r#""transport":"{t}""#))
+            );
         }
         // An unknown transport cannot be recorded (the schema CHECK).
-        assert!(create_run(&mut c, &NewRun { transport: "carrier_pigeon".into(), header_json: HEADER.into(), ..NewRun::default() }).is_err());
+        assert!(
+            create_run(
+                &mut c,
+                &NewRun {
+                    transport: "carrier_pigeon".into(),
+                    header_json: HEADER.into(),
+                    ..NewRun::default()
+                }
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -336,12 +478,30 @@ mod tests {
         let (_d, mut c) = open_tmp();
         let run = closed_run(&mut c, &[(10, vec![ev(10, Some("fail"))]), (5, vec![])]);
         let j = serde_json::to_string(&run_counts(&c, &run).unwrap()).unwrap();
-        let keys = ["steps", "ticks", "deaths", "end_reason", "transport", "step_grain", "first_death_step", "episodes", "run_sha256"];
-        let at: Vec<usize> = keys.iter().map(|k| j.find(&format!("\"{k}\":")).unwrap()).collect();
+        let keys = [
+            "steps",
+            "ticks",
+            "deaths",
+            "end_reason",
+            "transport",
+            "step_grain",
+            "first_death_step",
+            "episodes",
+            "run_sha256",
+        ];
+        let at: Vec<usize> = keys
+            .iter()
+            .map(|k| j.find(&format!("\"{k}\":")).unwrap())
+            .collect();
         assert!(at.windows(2).all(|w| w[0] < w[1]), "{j}");
         // the run row's effective settings follow the original keys
         assert!(j.find("\"budget_shown\":").unwrap() > at[8], "{j}");
-        assert!(j.contains(r#""claims_told":"#) && j.contains(r#""note_limit":"#) && j.contains(r#""turn_cap":null"#), "{j}");
+        assert!(
+            j.contains(r#""claims_told":"#)
+                && j.contains(r#""note_limit":"#)
+                && j.contains(r#""turn_cap":null"#),
+            "{j}"
+        );
         assert!(!j.contains("measures") && !j.contains("step_id"), "{j}");
         assert!(j.contains(r#""episodes":[{"steps":1,"ticks":10,"end":"terminated","outcome":"death"},{"steps":1,"ticks":5,"end":"truncated","outcome":null}]"#), "{j}");
     }
@@ -353,9 +513,17 @@ mod tests {
         step(&mut c, &run, 0, 0, 3, vec![]);
         let e = run_counts(&c, &run).unwrap_err().to_string();
         assert!(e.contains("still open"), "{e}");
-        assert!(run_counts(&c, &run).unwrap_err().is::<RunOpen>(), "an open run is its own error type: the binary exits {RUN_OPEN_EXIT} for it");
+        assert!(
+            run_counts(&c, &run).unwrap_err().is::<RunOpen>(),
+            "an open run is its own error type: the binary exits {RUN_OPEN_EXIT} for it"
+        );
         assert!(!run_counts(&c, &"0".repeat(32)).unwrap_err().is::<RunOpen>());
-        assert!(run_counts(&c, &"0".repeat(32)).unwrap_err().to_string().contains("no such run"));
+        assert!(
+            run_counts(&c, &"0".repeat(32))
+                .unwrap_err()
+                .to_string()
+                .contains("no such run")
+        );
         assert!(episodes(&c, &"0".repeat(32)).is_err());
     }
 }

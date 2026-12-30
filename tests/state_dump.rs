@@ -11,9 +11,16 @@ fn game(name: &str, flags: &[&str]) -> PathBuf {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let mock = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/mock_adapter.py");
-    let mut argv = vec![format!("{:?}", "python3"), format!("{:?}", mock.to_str().unwrap())];
+    let mut argv = vec![
+        format!("{:?}", "python3"),
+        format!("{:?}", mock.to_str().unwrap()),
+    ];
     argv.extend(flags.iter().map(|f| format!("{f:?}")));
-    fs::write(dir.join("playtrace.toml"), format!("adapter = [{}]\nhash_interval = 30\n", argv.join(", "))).unwrap();
+    fs::write(
+        dir.join("playtrace.toml"),
+        format!("adapter = [{}]\nhash_interval = 30\n", argv.join(", ")),
+    )
+    .unwrap();
     dir
 }
 
@@ -23,14 +30,25 @@ fn pt(args: &[&str]) -> Output {
 
 fn ok(args: &[&str]) -> String {
     let out = pt(args);
-    assert!(out.status.success(), "{args:?} failed: {}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{args:?} failed: {}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
     String::from_utf8(out.stdout).unwrap()
 }
 
 /// A run of 40 steps right (hashes at 0, 30, 40).
 fn make_run(g: &Path) -> String {
     let out = ok(&["new", g.to_str().unwrap()]);
-    let run = out.lines().next().unwrap().strip_prefix("run ").unwrap().to_string();
+    let run = out
+        .lines()
+        .next()
+        .unwrap()
+        .strip_prefix("run ")
+        .unwrap()
+        .to_string();
     ok(&["act", &run, "hold", "right", "40"]);
     run
 }
@@ -42,10 +60,19 @@ fn nondeterministic_adapter_shows_the_differing_field() {
     let out = pt(&["replay", &run]);
     assert!(!out.status.success());
     let err = String::from_utf8(out.stderr).unwrap();
-    assert!(err.contains("hash mismatch at tick 30 (last match: tick 0)"), "{err}");
-    assert!(err.contains("two fresh replays disagree at tick 30"), "{err}");
+    assert!(
+        err.contains("hash mismatch at tick 30 (last match: tick 0)"),
+        "{err}"
+    );
+    assert!(
+        err.contains("two fresh replays disagree at tick 30"),
+        "{err}"
+    );
     assert!(err.contains("first difference at dump line"), "{err}");
-    assert!(err.contains("\"pid\""), "the differing field is named: {err}");
+    assert!(
+        err.contains("\"pid\""),
+        "the differing field is named: {err}"
+    );
 }
 
 #[test]
@@ -59,9 +86,18 @@ fn corrupted_recording_says_replays_agree() {
     fs::write(&hashes, lines.join("\n") + "\n").unwrap();
     let err = String::from_utf8(pt(&["replay", &run]).stderr).unwrap();
     assert!(err.contains("hash mismatch at tick 30"), "{err}");
-    assert!(err.contains("two fresh replays agree with each other at tick 30"), "{err}");
-    assert!(err.contains("different build, or a nondeterministic recording"), "{err}");
-    assert!(err.contains("lines changed since tick 0 (last match)"), "{err}");
+    assert!(
+        err.contains("two fresh replays agree with each other at tick 30"),
+        "{err}"
+    );
+    assert!(
+        err.contains("different build, or a nondeterministic recording"),
+        "{err}"
+    );
+    assert!(
+        err.contains("lines changed since tick 0 (last match)"),
+        "{err}"
+    );
 }
 
 #[test]
@@ -70,5 +106,8 @@ fn diff_flag_checks_a_good_run() {
     let run = make_run(&g);
     let out = ok(&["replay", &run, "--diff"]);
     assert!(out.contains("ok: replayed 40 ticks"), "{out}");
-    assert!(out.contains("two fresh replays agree with each other at tick 40"), "{out}");
+    assert!(
+        out.contains("two fresh replays agree with each other at tick 40"),
+        "{out}"
+    );
 }

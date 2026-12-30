@@ -372,7 +372,12 @@ player_text! {
 
 /// A sentence about a path: the operator's (`operator`, with `{path}`), or, under any player role, the entry that has no path slot (`player`; `slots` fill its other
 /// slots). Not a scrubbed copy: a player's text is never built from a path, so nothing about a path with spaces, a relative path or `key=/x` can leak through a scrub.
-pub fn with_path(player: Tpl, operator: Tpl, slots: &[(&str, &str)], path: &std::path::Path) -> String {
+pub fn with_path(
+    player: Tpl,
+    operator: Tpl,
+    slots: &[(&str, &str)],
+    path: &std::path::Path,
+) -> String {
     if crate::settings::role().is_some() {
         return fill(player, slots).into_string();
     }
@@ -398,7 +403,10 @@ pub fn fill(t: Tpl, slots: &[(&str, &str)]) -> PlayerText {
 
 /// The refusal for a name that is not one of the session's tools (a three-line tool result and the protocol error say the same).
 pub fn unknown_tool(name: &str, names: &[&str]) -> PlayerText {
-    fill(UNKNOWN_TOOL, &[("name", name), ("names", &names.join(", "))])
+    fill(
+        UNKNOWN_TOOL,
+        &[("name", name), ("names", &names.join(", "))],
+    )
 }
 
 /// The fix line of an error code.
@@ -424,7 +432,9 @@ pub fn fix_of(code: &str) -> Tpl {
 
 /// `error[code]: msg`, then `ran_line`, then `fix: ...`.
 pub fn three_lines(code: &str, msg: &PlayerText, ran_line: &PlayerText, fix: Tpl) -> PlayerText {
-    fill(ERROR_LINE, &[("code", code), ("msg", msg.as_str())]).then(ran_line).then(&fill(FIX_LINE, &[("fix", fix.0)]))
+    fill(ERROR_LINE, &[("code", code), ("msg", msg.as_str())])
+        .then(ran_line)
+        .then(&fill(FIX_LINE, &[("fix", fix.0)]))
 }
 
 /// The settings of a run a player can feel (the run row's `budget_shown`, `claims_told`, `note_limit` and the budget).
@@ -448,8 +458,13 @@ pub fn read_knobs(dir: &Path, game: Option<&Path>) -> Result<Knobs> {
         return Ok(Knobs::default());
     }
     let (workspace, id) = crate::workspace::locate(dir, game)?;
-    ensure!(workspace.join(crate::store::DB_FILE).exists(), "no workspace database at {}: run {id} is not in that workspace", workspace.join(crate::store::DB_FILE).display());
-    let r = crate::store::runs::read_run(&crate::store::open(&workspace)?, &id)?.with_context(|| format!("no such run {id}"))?;
+    ensure!(
+        workspace.join(crate::store::DB_FILE).exists(),
+        "no workspace database at {}: run {id} is not in that workspace",
+        workspace.join(crate::store::DB_FILE).display()
+    );
+    let r = crate::store::runs::read_run(&crate::store::open(&workspace)?, &id)?
+        .with_context(|| format!("no such run {id}"))?;
     Ok(Knobs::of(r))
 }
 
@@ -466,29 +481,51 @@ pub fn read_knobs_or_default(dir: &Path, game: Option<&Path>) -> Result<Knobs> {
     }
     match crate::store::runs::read_run(&crate::store::open(&workspace)?, &id)? {
         Some(r) => Ok(Knobs::of(r)),
-        None => bail!("run {id} is in no row of {}: a stored run's settings are not guessed", workspace.join(crate::store::DB_FILE).display()),
+        None => bail!(
+            "run {id} is in no row of {}: a stored run's settings are not guessed",
+            workspace.join(crate::store::DB_FILE).display()
+        ),
     }
 }
 
 impl Default for Knobs {
     fn default() -> Knobs {
-        Knobs { ends: Default::default(), from_tick: 0, step_budget: None, fork_seq: 0, note_limit: 500, budget_shown: "hidden".into(), claims_told: false }
+        Knobs {
+            ends: Default::default(),
+            from_tick: 0,
+            step_budget: None,
+            fork_seq: 0,
+            note_limit: 500,
+            budget_shown: "hidden".into(),
+            claims_told: false,
+        }
     }
 }
 
 impl Knobs {
     /// Steps still to play after the receipt with sequence `seq`; `None` when the run has no budget.
     pub fn left_after(&self, seq: u64) -> Option<u64> {
-        self.step_budget.map(|b| b.saturating_sub(seq.saturating_sub(self.fork_seq)))
+        self.step_budget
+            .map(|b| b.saturating_sub(seq.saturating_sub(self.fork_seq)))
     }
 
     pub(crate) fn of(r: crate::store::runs::RunRow) -> Knobs {
-        Knobs { from_tick: r.parent_tick.unwrap_or(0), ends: r.ends, step_budget: r.step_budget, fork_seq: r.fork_seq, note_limit: r.note_limit, budget_shown: r.budget_shown, claims_told: r.claims_told }
+        Knobs {
+            from_tick: r.parent_tick.unwrap_or(0),
+            ends: r.ends,
+            step_budget: r.step_budget,
+            fork_seq: r.fork_seq,
+            note_limit: r.note_limit,
+            budget_shown: r.budget_shown,
+            claims_told: r.claims_told,
+        }
     }
 
     /// Ticks still to play when the run is at `tick`; `None` when the run has no tick budget.
     pub fn ticks_left(&self, tick: u64) -> Option<u64> {
-        self.ends.tick_budget.map(|b| b.saturating_sub(tick.saturating_sub(self.from_tick)))
+        self.ends
+            .tick_budget
+            .map(|b| b.saturating_sub(tick.saturating_sub(self.from_tick)))
     }
 
     /// The line `every_step` adds to a result that left the run open at `tick`; nothing for any other setting.
@@ -496,8 +533,12 @@ impl Knobs {
         if self.budget_shown != "every_step" {
             return None;
         }
-        let steps = self.left_after(seq).map(|n| fill(STEPS_LEFT, &[("left", &n.to_string())]));
-        let ticks = self.ticks_left(tick).map(|n| fill(TICKS_LEFT, &[("left", &n.to_string())]));
+        let steps = self
+            .left_after(seq)
+            .map(|n| fill(STEPS_LEFT, &[("left", &n.to_string())]));
+        let ticks = self
+            .ticks_left(tick)
+            .map(|n| fill(TICKS_LEFT, &[("left", &n.to_string())]));
         match (steps, ticks) {
             (Some(s), Some(t)) => Some(s.then_space(&t)),
             (s, t) => s.or(t),
@@ -506,9 +547,19 @@ impl Knobs {
 
     /// The run's goal and how it is lost, in one line: what every player of the run reads. `None` for a run without either.
     pub fn goal_line(&self) -> Option<PlayerText> {
-        let lose = self.ends.lose.as_ref().map(|e| fill(LOSE_RULE, &[("event", e)]));
-        let Some(event) = &self.ends.goal else { return lose.map(|l| PlayerText(l.0.trim_start().to_owned())) };
-        let words = self.ends.goal_text.clone().unwrap_or_else(|| fill(GOAL_EVENT, &[("event", event)]).into_string());
+        let lose = self
+            .ends
+            .lose
+            .as_ref()
+            .map(|e| fill(LOSE_RULE, &[("event", e)]));
+        let Some(event) = &self.ends.goal else {
+            return lose.map(|l| PlayerText(l.0.trim_start().to_owned()));
+        };
+        let words = self
+            .ends
+            .goal_text
+            .clone()
+            .unwrap_or_else(|| fill(GOAL_EVENT, &[("event", event)]).into_string());
         let mut t = fill(GOAL, &[("goal", words.trim())]);
         if !t.0.ends_with(['.', '!', '?']) {
             t.0.push('.');
@@ -521,9 +572,16 @@ impl Knobs {
     /// What the run's settings add to the server instructions (MCP) and the system prompt (`play`): the goal, always, and under `start` the budgets.
     /// Empty for a run with neither. `playing`: false for the reflect role, which comes after the run and has no goal to reach.
     pub fn instructions(&self, playing: bool) -> String {
-        let mut s = self.goal_line().filter(|_| playing).map(|g| format!(" {g}")).unwrap_or_default();
+        let mut s = self
+            .goal_line()
+            .filter(|_| playing)
+            .map(|g| format!(" {g}"))
+            .unwrap_or_default();
         if self.budget_shown == "start" {
-            for (t, b) in [(INSTRUCTIONS_BUDGET, self.step_budget), (INSTRUCTIONS_TICKS, self.ends.tick_budget)] {
+            for (t, b) in [
+                (INSTRUCTIONS_BUDGET, self.step_budget),
+                (INSTRUCTIONS_TICKS, self.ends.tick_budget),
+            ] {
                 if let Some(b) = b {
                     s.push_str(fill(t, &[("budget", &b.to_string())]).as_str());
                 }
@@ -538,7 +596,11 @@ impl Knobs {
     pub fn envelope_end_reason(&self, r: Option<crate::store::runs::EndReason>) -> Value {
         match r {
             Some(r) if ending_line(r).is_some() => json!(r.as_str()),
-            Some(r) if self.budget_shown != "hidden" && r != crate::store::runs::EndReason::TurnCap => json!(r.as_str()),
+            Some(r)
+                if self.budget_shown != "hidden" && r != crate::store::runs::EndReason::TurnCap =>
+            {
+                json!(r.as_str())
+            }
             _ => Value::Null,
         }
     }
@@ -560,7 +622,11 @@ pub fn ending_line(r: crate::store::runs::EndReason) -> Option<PlayerText> {
 
 /// `{constant name: text}` for `surface.json`.
 pub fn table() -> Value {
-    Value::Object(ALL.iter().map(|(k, v)| ((*k).to_owned(), json!(v))).collect())
+    Value::Object(
+        ALL.iter()
+            .map(|(k, v)| ((*k).to_owned(), json!(v)))
+            .collect(),
+    )
 }
 
 #[cfg(test)]
@@ -579,37 +645,84 @@ mod tests {
     #[test]
     fn the_goal_line_names_the_goal_and_how_the_run_ends() {
         use crate::store::runs::Ends;
-        let line = |goal: Option<&str>, text: Option<&str>, lose: Option<&str>| Knobs { ends: Ends { goal: goal.map(Into::into), goal_text: text.map(Into::into), lose: lose.map(Into::into), tick_budget: None }, ..Knobs::default() }.goal_line().map(PlayerText::into_string);
+        let line = |goal: Option<&str>, text: Option<&str>, lose: Option<&str>| {
+            Knobs {
+                ends: Ends {
+                    goal: goal.map(Into::into),
+                    goal_text: text.map(Into::into),
+                    lose: lose.map(Into::into),
+                    tick_budget: None,
+                },
+                ..Knobs::default()
+            }
+            .goal_line()
+            .map(PlayerText::into_string)
+        };
         const RULE: &str = "The game itself decides when it is reached, and the run ends there. Keep playing until the run ends.";
         assert_eq!(line(None, None, None), None);
-        assert_eq!(line(Some("coin"), None, None).unwrap(), format!("Goal: make the game report `coin`. {RULE}"));
-        assert_eq!(line(Some("coin"), Some("Pick up a coin"), Some("fall")).unwrap(), format!("Goal: Pick up a coin. {RULE} The run is lost if the game reports `fall`."));
-        assert_eq!(line(None, None, Some("fall")).unwrap(), "The run is lost if the game reports `fall`.");
+        assert_eq!(
+            line(Some("coin"), None, None).unwrap(),
+            format!("Goal: make the game report `coin`. {RULE}")
+        );
+        assert_eq!(
+            line(Some("coin"), Some("Pick up a coin"), Some("fall")).unwrap(),
+            format!("Goal: Pick up a coin. {RULE} The run is lost if the game reports `fall`.")
+        );
+        assert_eq!(
+            line(None, None, Some("fall")).unwrap(),
+            "The run is lost if the game reports `fall`."
+        );
     }
 
     #[test]
     fn ticks_left_count_from_the_forks_cut() {
-        let mut k = Knobs { step_budget: Some(10), from_tick: 100, budget_shown: "every_step".into(), ..Knobs::default() };
+        let mut k = Knobs {
+            step_budget: Some(10),
+            from_tick: 100,
+            budget_shown: "every_step".into(),
+            ..Knobs::default()
+        };
         k.ends.tick_budget = Some(60);
-        assert_eq!(k.left_line(3, 130).as_deref(), Some("Steps left: 7. Ticks left: 30."));
+        assert_eq!(
+            k.left_line(3, 130).as_deref(),
+            Some("Steps left: 7. Ticks left: 30.")
+        );
         k.step_budget = None;
         assert_eq!(k.left_line(3, 160).as_deref(), Some("Ticks left: 0."));
         k.budget_shown = "start".into();
-        assert_eq!(k.instructions(true), " You have 60 ticks of game time; the run ends after the last one.");
+        assert_eq!(
+            k.instructions(true),
+            " You have 60 ticks of game time; the run ends after the last one."
+        );
     }
 
     #[test]
     fn budget_lines_follow_the_setting() {
-        let mut k = Knobs { step_budget: Some(10), fork_seq: 2, ..Knobs::default() };
-        assert_eq!((k.left_line(5, 0), k.instructions(true).as_str()), (None, ""), "hidden shows nothing");
+        let mut k = Knobs {
+            step_budget: Some(10),
+            fork_seq: 2,
+            ..Knobs::default()
+        };
+        assert_eq!(
+            (k.left_line(5, 0), k.instructions(true).as_str()),
+            (None, ""),
+            "hidden shows nothing"
+        );
         k.budget_shown = "every_step".into();
         assert_eq!(k.left_line(5, 0).as_deref(), Some("Steps left: 7."));
         assert_eq!(k.left_line(12, 0).as_deref(), Some("Steps left: 0."));
         assert_eq!(k.instructions(true), "");
         k.budget_shown = "start".into();
-        assert_eq!((k.left_line(5, 0), k.instructions(true).as_str()), (None, " You have 10 steps; the run ends after the last one."));
+        assert_eq!(
+            (k.left_line(5, 0), k.instructions(true).as_str()),
+            (None, " You have 10 steps; the run ends after the last one.")
+        );
         k.step_budget = None;
-        assert_eq!((k.left_line(5, 0), k.instructions(true).as_str()), (None, ""), "no budget, nothing to show");
+        assert_eq!(
+            (k.left_line(5, 0), k.instructions(true).as_str()),
+            (None, ""),
+            "no budget, nothing to show"
+        );
     }
 
     /// The player-facing envelope carries an end reason only when the run shows its budget, and never the turn cap.
@@ -617,19 +730,37 @@ mod tests {
     fn the_envelope_end_reason_follows_budget_shown() {
         use crate::store::runs::EndReason::*;
         for (mode, shown) in [("hidden", false), ("start", true), ("every_step", true)] {
-            let k = Knobs { budget_shown: mode.into(), ..Knobs::default() };
+            let k = Knobs {
+                budget_shown: mode.into(),
+                ..Knobs::default()
+            };
             assert_eq!(k.envelope_end_reason(None), Value::Null, "{mode}");
             for r in [StepBudget, Quit, ClosedByHarness, AdapterFailed] {
-                assert_eq!(k.envelope_end_reason(Some(r)), if shown { json!(r.as_str()) } else { Value::Null }, "{mode} {r:?}");
+                assert_eq!(
+                    k.envelope_end_reason(Some(r)),
+                    if shown {
+                        json!(r.as_str())
+                    } else {
+                        Value::Null
+                    },
+                    "{mode} {r:?}"
+                );
             }
-            assert_eq!(k.envelope_end_reason(Some(TurnCap)), Value::Null, "{mode}: the turn cap is never shown");
+            assert_eq!(
+                k.envelope_end_reason(Some(TurnCap)),
+                Value::Null,
+                "{mode}: the turn cap is never shown"
+            );
         }
     }
 
     /// A text with no slot is not changed by `fill`, and a slot is replaced everywhere it appears; `Tpl` and `PlayerText` print as their text.
     #[test]
     fn fill_replaces_slots_and_types_print_as_text() {
-        assert_eq!(fill(STEPS_LEFT, &[("left", "3")]).as_str(), "Steps left: 3.");
+        assert_eq!(
+            fill(STEPS_LEFT, &[("left", "3")]).as_str(),
+            "Steps left: 3."
+        );
         assert_eq!(CLOSED_WORD.text().to_string(), "closed");
         assert_eq!(format!("{CLOSED_WORD}"), "closed");
     }
@@ -637,21 +768,62 @@ mod tests {
     /// The operator's sentence names the path; the player's entry has no path slot at all (a path with spaces, a relative path and `key=/x` cannot leak: nothing is scrubbed).
     #[test]
     fn the_command_context_is_the_tables_words() {
-        assert_eq!(fill(CMD_FAILED_CTX, &[("n", "2"), ("of", "3"), ("seg", "hold right 4"), ("tick", "17")]).as_str(), "command 2 of 3 (`hold right 4`) failed; reached tick 17");
+        assert_eq!(
+            fill(
+                CMD_FAILED_CTX,
+                &[
+                    ("n", "2"),
+                    ("of", "3"),
+                    ("seg", "hold right 4"),
+                    ("tick", "17")
+                ]
+            )
+            .as_str(),
+            "command 2 of 3 (`hold right 4`) failed; reached tick 17"
+        );
     }
 
     #[test]
     fn a_players_path_sentence_has_no_path_slot() {
-        for (p, o) in [(OPENING, OPENING_OP), (OUTSIDE, OUTSIDE_OP), (CTX_NOTEBOOK, CTX_NOTEBOOK_OP), (NOTEBOOK_HEADER_BAD, NOTEBOOK_HEADER_BAD_OP)] {
-            assert!(!p.as_str().contains("{path}") && !p.as_str().contains("{allowed}") && o.as_str().contains("{path}"), "{p}");
+        for (p, o) in [
+            (OPENING, OPENING_OP),
+            (OUTSIDE, OUTSIDE_OP),
+            (CTX_NOTEBOOK, CTX_NOTEBOOK_OP),
+            (NOTEBOOK_HEADER_BAD, NOTEBOOK_HEADER_BAD_OP),
+        ] {
+            assert!(
+                !p.as_str().contains("{path}")
+                    && !p.as_str().contains("{allowed}")
+                    && o.as_str().contains("{path}"),
+                "{p}"
+            );
         }
         let hard = std::path::Path::new("some dir/with spaces/../k=/x file.jsonl");
-        let op = with_path(OUTSIDE, OUTSIDE_OP, &[("what", "--notebook"), ("allowed", "/runs and /ws")], hard);
+        let op = with_path(
+            OUTSIDE,
+            OUTSIDE_OP,
+            &[("what", "--notebook"), ("allowed", "/runs and /ws")],
+            hard,
+        );
         if crate::settings::role().is_none() {
-            assert!(op.contains("some dir/with spaces/../k=/x file.jsonl") && op.contains("resolves outside /runs and /ws"), "{op}");
+            assert!(
+                op.contains("some dir/with spaces/../k=/x file.jsonl")
+                    && op.contains("resolves outside /runs and /ws"),
+                "{op}"
+            );
         }
-        assert_eq!(fill(OUTSIDE, &[("what", "--notebook")]).as_str(), "--notebook: that path is not allowed (it resolves outside the folders a run may use)");
-        assert_eq!(opening(std::path::Path::new("x")), if crate::settings::role().is_some() { "opening a file" } else { "opening x" });
+        assert_eq!(
+            fill(OUTSIDE, &[("what", "--notebook")]).as_str(),
+            "--notebook: that path is not allowed (it resolves outside the folders a run may use)"
+        );
+        assert_eq!(
+            opening(std::path::Path::new("x")),
+            if crate::settings::role().is_some() {
+                "opening a file"
+            } else {
+                "opening x"
+            }
+        );
     }
 
     /// The text of a call `src` makes of `door` (`PlayerText::<door>`), one per site, whitespace-normalized: the whole argument list up to its matching `)`, whatever the line breaks;
@@ -684,7 +856,14 @@ mod tests {
                     _ => {}
                 }
             }
-            out.push(src[end + 1..j].split_whitespace().collect::<Vec<_>>().join(" "));
+            let normalized = src[end + 1..j]
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .replace("( ", "(")
+                .replace(", )", ")")
+                .replace(" )", ")");
+            out.push(normalized.trim_end_matches(',').to_owned());
         }
         out
     }
@@ -696,39 +875,92 @@ mod tests {
     fn every_door_has_its_known_call_sites() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let known: &[(&str, &str, &[&str])] = &[
-            ("game", "connector.rs", &["v[\"text\"].as_str().unwrap_or_default()", "&r.text"]),
-            ("cli_output", "player.rs", &["out.text[out.text.find(ERROR_MARK).unwrap_or(0)..].trim_end()", "&String::from_utf8_lossy(&o.stdout)", "e[i..].trim_end()"]),
+            (
+                "game",
+                "connector.rs",
+                &["v[\"text\"].as_str().unwrap_or_default()", "&r.text"],
+            ),
+            (
+                "cli_output",
+                "player.rs",
+                &[
+                    "out.text[out.text.find(ERROR_MARK).unwrap_or(0)..].trim_end()",
+                    "&String::from_utf8_lossy(&o.stdout)",
+                    "e[i..].trim_end()",
+                ],
+            ),
             ("from_daemon", "connector.rs", &["<fn>"]),
-            ("served_help", "connector.rs", &["&crate::command::help_for_tools(v[\"text\"].as_str().unwrap_or_default())"]),
+            (
+                "served_help",
+                "connector.rs",
+                &["&crate::command::help_for_tools(v[\"text\"].as_str().unwrap_or_default())"],
+            ),
             ("from_error", "outcome.rs", &["e"]),
             ("from_error", "command.rs", &["&e", "&e"]),
             ("from_error_text", "outcome.rs", &["&f.msg"]),
         ];
         let mut files = vec![root.clone()];
-        let mut found: std::collections::BTreeMap<(String, String), Vec<String>> = Default::default();
+        let mut found: std::collections::BTreeMap<(String, String), Vec<String>> =
+            Default::default();
         while let Some(d) = files.pop() {
             for e in std::fs::read_dir(&d).unwrap().flatten() {
                 let p = e.path();
                 if p.is_dir() {
                     files.push(p);
-                } else if p.extension().is_some_and(|x| x == "rs") && !p.ends_with("player_text.rs") {
+                } else if p.extension().is_some_and(|x| x == "rs") && !p.ends_with("player_text.rs")
+                {
                     let src = std::fs::read_to_string(&p).unwrap();
                     let src = src.split("#[cfg(test)]\nmod tests").next().unwrap(); // not a bare `#[cfg(test)]`: connector.rs has one on a field, long before its tests
-                    assert!(!src.contains("PlayerText as") && !src.contains("player_text::PlayerText::{"), "{}: PlayerText is called by its name, so this test can see every door call", p.display());
-                    for door in ["game", "cli_output", "from_daemon", "served_help", "from_error_text", "from_error"] {
+                    assert!(
+                        !src.contains("PlayerText as")
+                            && !src.contains("player_text::PlayerText::{"),
+                        "{}: PlayerText is called by its name, so this test can see every door call",
+                        p.display()
+                    );
+                    for door in [
+                        "game",
+                        "cli_output",
+                        "from_daemon",
+                        "served_help",
+                        "from_error_text",
+                        "from_error",
+                    ] {
                         let args = door_args(src, door);
                         if !args.is_empty() {
-                            found.insert((door.to_owned(), p.file_name().unwrap().to_string_lossy().into_owned()), args);
+                            found.insert(
+                                (
+                                    door.to_owned(),
+                                    p.file_name().unwrap().to_string_lossy().into_owned(),
+                                ),
+                                args,
+                            );
                         }
                     }
                 }
             }
         }
-        let want: std::collections::BTreeMap<(String, String), Vec<String>> = known.iter().map(|(d, f, a)| ((d.to_string(), f.to_string()), a.iter().map(|s| s.to_string()).collect())).collect();
-        assert_eq!(found, want, "a door of PlayerText has a call site that is not listed (or a listed one is gone): review it, then list it here and in the door's doc comment");
+        let want: std::collections::BTreeMap<(String, String), Vec<String>> = known
+            .iter()
+            .map(|(d, f, a)| {
+                (
+                    (d.to_string(), f.to_string()),
+                    a.iter().map(|s| s.to_string()).collect(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            found, want,
+            "a door of PlayerText has a call site that is not listed (or a listed one is gone): review it, then list it here and in the door's doc comment"
+        );
         for args in found.values() {
             for a in args {
-                assert!(!a.starts_with("format!") && !a.starts_with("&format!") && !a.starts_with('"') && !a.starts_with("&\""), "harness text belongs in the table: {a}");
+                assert!(
+                    !a.starts_with("format!")
+                        && !a.starts_with("&format!")
+                        && !a.starts_with('"')
+                        && !a.starts_with("&\""),
+                    "harness text belongs in the table: {a}"
+                );
             }
         }
     }
@@ -739,15 +971,37 @@ mod tests {
     #[test]
     fn no_player_text_is_defined_elsewhere() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        for f in ["connector.rs", "outcome.rs", "player.rs", "mcp.rs", "play.rs", "notebook.rs"] {
+        for f in [
+            "connector.rs",
+            "outcome.rs",
+            "player.rs",
+            "mcp.rs",
+            "play.rs",
+            "notebook.rs",
+        ] {
             let src = std::fs::read_to_string(root.join(f)).unwrap();
             let src = src.split("#[cfg(test)]").next().unwrap();
             for (i, l) in src.lines().enumerate() {
                 let t = l.trim_start();
-                let is_text_const = (t.starts_with("const ") || t.starts_with("pub const ")) && t.contains(": &str =");
-                let allowed = t.contains("_DESC:") || t.contains("INSTRUCTIONS:") || t.contains("TEMPLATE_ID:") || t.contains("TRACE:") || t.contains("ERROR_MARK:") || t.contains(" FILE:");
-                assert!(!is_text_const || allowed, "{f}:{}: player text belongs in player_text.rs: {l}", i + 1);
-                assert!((!t.contains("\"error[") || t.contains("ERROR_MARK:")) && !t.contains("format!(\"error["), "{f}:{}: build errors with player_text::three_lines: {l}", i + 1);
+                let is_text_const = (t.starts_with("const ") || t.starts_with("pub const "))
+                    && t.contains(": &str =");
+                let allowed = t.contains("_DESC:")
+                    || t.contains("INSTRUCTIONS:")
+                    || t.contains("TEMPLATE_ID:")
+                    || t.contains("TRACE:")
+                    || t.contains("ERROR_MARK:")
+                    || t.contains(" FILE:");
+                assert!(
+                    !is_text_const || allowed,
+                    "{f}:{}: player text belongs in player_text.rs: {l}",
+                    i + 1
+                );
+                assert!(
+                    (!t.contains("\"error[") || t.contains("ERROR_MARK:"))
+                        && !t.contains("format!(\"error["),
+                    "{f}:{}: build errors with player_text::three_lines: {l}",
+                    i + 1
+                );
             }
         }
     }
