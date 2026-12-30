@@ -17,28 +17,22 @@ use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// The file inside the workspace directory (docs/run-data-model.md section 1).
 pub const DB_FILE: &str = "playtrace.db";
 pub const SCHEMA_SQL: &str = include_str!("../../schema/workspace.sql");
 pub(crate) const SCHEMA_VERSION: i64 = 3;
-const APPLICATION_ID: i64 = 0x5054_5257; // "PTRW"
+const APPLICATION_ID: i64 = i32::from_be_bytes(*b"PTRW") as i64;
 /// Below this SQLite has a rare WAL corruption bug (sqlite.org/wal.html section 11).
 const MIN_SQLITE: i32 = 3_051_003;
 const BUSY_TIMEOUT_MS: u64 = 10_000;
 
-/// sha256 of the embedded schema text: the freeze pin set records it.
 pub fn schema_sha() -> String {
     crate::notebook::sha_hex(SCHEMA_SQL.as_bytes())
 }
 
-/// The realpath of `PLAYTRACE_WORKSPACE`. The directory itself may not exist yet.
 pub fn workspace() -> Result<PathBuf> {
     workspace_from(std::env::var_os("PLAYTRACE_WORKSPACE"))
 }
 
-/// The workspace a run of the game with this runs folder lives in: `PLAYTRACE_WORKSPACE` when set, else
-/// the runs folder itself (a game's runs folder is a complete workspace of its own). Realpath; the
-/// synced-folder and network-filesystem refusals apply to whichever is chosen.
 pub fn workspace_for(runs_dir: &Path) -> Result<PathBuf> {
     let home = std::env::var_os("HOME").context("HOME is not set")?;
     workspace_for_with(std::env::var_os("PLAYTRACE_WORKSPACE"), runs_dir, Path::new(&home))
@@ -61,8 +55,6 @@ fn workspace_from(var: Option<std::ffi::OsString>) -> Result<PathBuf> {
     Ok(real)
 }
 
-/// Refuse a workspace that makes "inside the workspace" mean almost anything: `/`, the home folder, or any folder that contains it. The notebook confinement
-/// (`settings::confine`) and every path rule that says "under the workspace" would be vacuous with such a root.
 fn check_not_vacuous(real: &Path, home: &Path) -> Result<()> {
     let home = realpath(home)?;
     ensure!(
@@ -73,7 +65,6 @@ fn check_not_vacuous(real: &Path, home: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Whether `PLAYTRACE_WORKSPACE` names a workspace that may serve as a root for path confinement (a notebook root): it resolves and is not vacuous.
 pub fn confinement_root(var: &Path) -> Option<PathBuf> {
     let home = std::env::var_os("HOME")?;
     let real = realpath(&std::env::current_dir().ok()?.join(var)).ok()?;
@@ -104,7 +95,6 @@ fn realpath(p: &Path) -> Result<PathBuf> {
     }
 }
 
-/// Refuse a path under a folder that a sync tool copies, or on a network filesystem.
 fn check_not_synced(real: &Path, home: &Path) -> Result<()> {
     let home = realpath(home)?;
     for d in ["Desktop", "Documents", "Library/Mobile Documents", "Library/CloudStorage", "Dropbox"] {

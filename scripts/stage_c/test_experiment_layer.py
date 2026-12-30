@@ -46,7 +46,8 @@ def test_python_constants_match_rust():
     src = (REPO / "src" / "store" / "mod.rs").read_text()
     num = lambda name: int(re.search(r"%s: \w+ = ([0-9_a-fx]+)" % name, src).group(1).replace("_", ""), 0)
     assert re.search(r'DB_FILE: &str = "([^"]+)"', src).group(1) == exp_db.DB_FILE
-    assert num("APPLICATION_ID") == exp_db.APPLICATION_ID and num("SCHEMA_VERSION") == exp_db.SCHEMA_VERSION
+    app_id = int.from_bytes(re.search(r'APPLICATION_ID: \w+ = i32::from_be_bytes\(\*b"([^"]+)"\)', src).group(1).encode("ascii"), "big")
+    assert app_id == exp_db.APPLICATION_ID and num("SCHEMA_VERSION") == exp_db.SCHEMA_VERSION
     assert num("BUSY_TIMEOUT_MS") == exp_db.BUSY_TIMEOUT_MS
     n = num("MIN_SQLITE")
     assert (n // 1_000_000, n // 1000 % 1000, n % 1000) == exp_db.MIN_SQLITE

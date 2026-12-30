@@ -1,6 +1,3 @@
-//! Keeping a player at the game until the run is over: when it stops calling tools (or its program wants to exit), it is told that the run goes on.
-//! One rule for every player: `playtrace play` calls it itself, an outside player's launcher or stop hook asks `playtrace resume-prompt RUN [--hook]`.
-
 use crate::player_text;
 use crate::store::runs::{read_run, EndReason, RunRow};
 use anyhow::{Context, Result};
@@ -8,19 +5,14 @@ use serde_json::json;
 use std::io::Write;
 use std::path::Path;
 
-/// The reminders of a run, one line each with the run's head step at the time: a later process counts those no step followed.
-const FILE: &str = "reminders.jsonl";
+const REMINDERS_FILE: &str = "reminders.jsonl";
 
 pub enum Reminder {
-    /// Send the player this text and let it go on.
     Say(String),
-    /// It got `max_resumes` reminders in a row and played no step after any of them: the run is now closed `player_stuck`.
     Stuck,
-    /// The run is over, has no goal or budget to play for, or `[store] continue_until_budget = false`.
     None,
 }
 
-/// The run has something to play on for: a goal, or a budget that will end it.
 fn has_end(r: &RunRow) -> bool {
     r.ends.goal.is_some() || r.ends.tick_budget.is_some() || r.step_budget.is_some()
 }
@@ -43,7 +35,6 @@ fn text(r: &RunRow) -> String {
     player_text::fill(player_text::CONTINUE, &[("why", &why)]).as_str().to_owned()
 }
 
-/// The player of `run` stopped: what to do. Works while a daemon holds the run. Records the reminder it returns.
 pub fn remind(run: &Path) -> Result<Reminder> {
     let r = {
         let (conn, id) = crate::workspace::open_by_arg(&run.to_string_lossy())?;
@@ -53,7 +44,7 @@ pub fn remind(run: &Path) -> Result<Reminder> {
     if r.closed || !on || !has_end(&r) {
         return Ok(Reminder::None);
     }
-    let path = run.join(FILE);
+    let path = run.join(REMINDERS_FILE);
     let before = match std::fs::read_to_string(&path) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
@@ -73,8 +64,6 @@ pub fn remind(run: &Path) -> Result<Reminder> {
     Ok(Reminder::Say(text))
 }
 
-/// `playtrace resume-prompt RUN [--hook]`: print the reminder, or nothing when the player may stop. `hook` prints it as the answer of a Stop hook
-/// (Claude Code and Codex read the same JSON), which keeps the player in its own session.
 pub fn print(run: &Path, hook: bool) -> Result<()> {
     if let Reminder::Say(t) = remind(run)? {
         println!("{}", if hook { json!({"decision": "block", "reason": t}).to_string() } else { t });

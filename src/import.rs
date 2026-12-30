@@ -1,7 +1,3 @@
-//! `playtrace import`: bring a legacy run directory into the store. Verifies it by replay (`Run::replay`), has the store
-//! insert the parsed rows (`store::import::insert_legacy`, one transaction) and writes the new run directory.
-//! May depend on the engine (`run`, `run_store`), `fork`, `settings` and `config`; the store never depends on it.
-
 use crate::config::Game;
 use crate::protocol::{EndReason as FileEnd, Header};
 use crate::run::Run;
@@ -10,10 +6,7 @@ use crate::store::runs::{read_run_id, write_run_id};
 use anyhow::{Context, Result, bail, ensure};
 use std::path::{Path, PathBuf};
 
-/// Write the directory of the stored run `id`: the sidecars, the projection, and `run.id` LAST (it is what marks a
-/// directory as a complete stored run, so a failure before it leaves a directory a retry may still repair). A
-/// directory that exists must have no `run.id`; one that names another run is refused. A directory this call created
-/// is removed when it fails; one that existed (a partial one) is left as it was found, plus whatever was written.
+// `run.id` is written last so an interrupted write leaves a partial directory a retry can repair.
 fn write_dir(
     conn: &rusqlite::Connection,
     legacy: &Path,
@@ -41,16 +34,6 @@ fn write_dir(
     made
 }
 
-/// `playtrace import`: verify `legacy` by replay, then store it and write its new directory. Returns the directory.
-/// `out` defaults to `<legacy>-imported` beside it. The legacy directory is never written.
-///
-/// The run is stored (closed) in one transaction BEFORE its directory is written, and a closed run's rows cannot be
-/// deleted. So a failure after the commit leaves a complete run with no directory, and the same import run again
-/// REPAIRS it. One legacy run is one stored run (same header and hashes): a second import never makes a second row.
-/// The row holds only its directory's NAME, so nothing guesses where the directory is. With the run already stored:
-/// the target (`--out`, or the default sibling) whose `run.id` names it is refused; a target with the stored name
-/// whose directory is missing or has no `run.id` is repaired there; any other target is refused, naming the stored
-/// name to pass.
 pub fn import_dir(legacy: &Path, out: Option<&Path>, game: Option<&Path>) -> Result<PathBuf> {
     let legacy = std::path::absolute(legacy)?;
     ensure!(legacy.is_dir(), "no such directory: {}", legacy.display());
@@ -81,9 +64,9 @@ pub fn import_dir(legacy: &Path, out: Option<&Path>, game: Option<&Path>) -> Res
     };
     if workspace.join(crate::store::DB_FILE).exists() {
         let conn = crate::store::open(&workspace)?;
-        // The loop returns or bails on its first match: only the first stored copy of this legacy run matters.
-    #[allow(clippy::never_loop)]
-    for (id, label) in find_imported(&conn, &l, &serde_json::to_string(&l.header)?)? {
+        if let Some((id, label)) =
+            find_imported(&conn, &l, &serde_json::to_string(&l.header)?)?.into_iter().next()
+        {
             if read_run_id(&dir).ok().flatten().as_deref() == Some(id.as_str()) {
                 bail!("this legacy run is already imported at {}", dir.display());
             }
@@ -108,7 +91,6 @@ pub fn import_dir(legacy: &Path, out: Option<&Path>, game: Option<&Path>) -> Res
         dir.display()
     );
 
-    // The verifier is the existing replay. Its engine is at the last tick, so it can hash it.
     let g = Game::for_run(&legacy, Some(&live.dir))?;
     let (mut engine, _replayed) = Run::replay(&legacy, &g, &[])
         .with_context(|| format!("{} does not replay: nothing was imported", legacy.display()))?;
@@ -144,8 +126,6 @@ pub fn import_dir(legacy: &Path, out: Option<&Path>, game: Option<&Path>) -> Res
     let mut conn = crate::store::open(&workspace)?;
     let id = insert_legacy(&mut conn, &l, &new, last_hash, true)?;
     if let Err(e) = write_dir(&conn, &legacy, &l.header, &id, &dir) {
-        // `write_dir` removed the directory it created. The stored run stays: it is complete and closed, and the same
-        // command run again writes its directory.
         return Err(e.context(format!("run {id} was stored but its directory could not be written; run the same import again to complete it")));
     }
     if l.header.parent.is_some() {

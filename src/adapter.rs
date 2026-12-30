@@ -1,5 +1,3 @@
-//! The adapter child process: one JSON request line out, one response line back.
-
 use crate::protocol::*;
 use anyhow::{Context, Result, anyhow, bail};
 use serde::de::DeserializeOwned;
@@ -59,16 +57,12 @@ pub struct Adapter {
     stdin: ChildStdin,
     stdout: BufReader<ChildStdout>,
     next_id: u64,
-    /// Kept after `hello` so `reset` can validate its opening events.
     hello: Option<Hello>,
-    /// The step deadline's watch, once the daemon installs one: told before this adapter's child is reaped or killed.
     watch: Option<Arc<crate::deadline::Watch>>,
-    /// Counted in `LIVE_OWN` (spawned under `OWN_GROUP`).
     own: bool,
 }
 
 impl Adapter {
-    /// Spawn the adapter and complete the `hello` handshake.
     pub fn spawn(argv: &[String], cwd: &Path) -> Result<(Adapter, Hello)> {
         let mut adapter = Adapter::spawn_raw(argv, cwd)?;
         let hello: Hello = adapter.call(Op::Hello)?;
@@ -77,11 +71,8 @@ impl Adapter {
         Ok((adapter, hello))
     }
 
-    /// Spawn without the handshake (`lint` checks `hello` itself).
     pub fn spawn_raw(argv: &[String], cwd: &Path) -> Result<Adapter> {
         let (prog, args) = argv.split_first().context("adapter command is empty")?;
-        // PLAYTRACE_ADAPTER_STDERR=<path>: append the adapter's stderr to that file (a file, never a pipe) instead of
-        // inheriting it, so a noisy adapter's log never reaches an agent reading the CLI's output.
         let stderr = match std::env::var_os("PLAYTRACE_ADAPTER_STDERR").filter(|p| !p.is_empty()).map(PathBuf::from).or_else(crate::lexicon::adapter_stderr_default) {
             Some(p) => Stdio::from(std::fs::OpenOptions::new().create(true).append(true).open(&p).with_context(|| crate::player_text::opening(&p))?),
             None => Stdio::inherit(), // never piped: an undrained stderr pipe deadlocks
@@ -120,7 +111,6 @@ impl Adapter {
         Ok(Adapter { child, stdin, stdout, next_id: 1, hello: None, watch: None, own })
     }
 
-    /// One request, the response payload unparsed.
     pub fn raw(&mut self, op: Op) -> Result<serde_json::Value> {
         self.call(op)
     }
@@ -153,7 +143,6 @@ impl Adapter {
         }
     }
 
-    /// Put this adapter under the daemon's step deadline: its process group is the kill target.
     pub fn watch(&mut self, w: Arc<crate::deadline::Watch>) {
         w.attach(self.child.id() as libc::pid_t);
         self.watch = Some(w);
@@ -198,7 +187,6 @@ impl Adapter {
         })
     }
 
-    /// Reset; returns the validated tick-0 events (usually none).
     pub fn reset(&mut self, seed: u32, start: &str, settings: &Object) -> Result<Vec<Event>> {
         let r: ResetResponse = self.call(Op::Reset { seed, start: start.into(), settings: settings.clone() })?;
         if r.tick != 0 {
@@ -210,7 +198,6 @@ impl Adapter {
         Ok(r.events)
     }
 
-    /// Step from `prev` and validate the response against the contract.
     pub fn step(&mut self, hello: &Hello, buttons: &[String], frames: u32, prev: u64) -> Result<Vec<Event>> {
         let r: StepResponse = self.call(Op::Step { buttons: buttons.to_vec(), frames })?;
         let end = prev + u64::from(frames);
@@ -244,12 +231,10 @@ impl Adapter {
         self.call(Op::Layout)
     }
 
-    /// Send `quit` and wait briefly for a clean exit; kill otherwise.
     pub fn quit(self) -> Result<()> {
         self.quit_status().map(|_| ())
     }
 
-    /// `quit`, also returning the `ok` payload and the exit status.
     pub fn quit_status(mut self) -> Result<(serde_json::Value, ExitStatus)> {
         let ok: serde_json::Value = self.call(Op::Quit)?;
         self.retire();
@@ -313,8 +298,6 @@ pub fn validate_hello(h: &Hello) -> Result<()> {
     Ok(())
 }
 
-/// Events must lie in `lo..=hi` in non-decreasing order, use declared kinds, and carry valid
-/// standard data. Shared by `step` (`prev+1..=end`), `reset` (`0..=0`) and `lint`.
 pub fn check_events(hello: &Hello, events: &[Event], lo: u64, hi: u64) -> Result<()> {
     let mut last = lo;
     for e in events {
