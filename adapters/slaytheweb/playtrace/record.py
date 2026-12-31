@@ -117,6 +117,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_header("content-type", kind)
         self.send_header("content-length", str(len(body)))
         self.send_header("cache-control", "no-store")
+        # the page may talk to this server only, so nothing about the run leaves the machine (pictures and sounds still load)
+        self.send_header("content-security-policy", "connect-src 'self'")
         self.end_headers()
         self.wfile.write(body)
 
@@ -211,8 +213,11 @@ def main():
     if not pressed:
         sys.exit("record: nothing was played")
     compared = check(pt, run, live.hashes, pressed)
-    end = next((r["data"]["reason"] for r in rows(os.path.join(run, "trace.jsonl")) if r.get("kind") == "run_end"), "stopped")
-    ends = {"goal_reached": "goal reached", "lost": "lost", "tick_budget": "out of presses", "quit": "stopped by you"}
+    trace = rows(os.path.join(run, "trace.jsonl"))
+    end = next((r["data"]["reason"] for r in trace if r.get("kind") == "run_end"), "stopped")
+    seen = {r["kind"] for r in trace if r.get("type") == "event"}
+    end = "goal_reached" if "won" in seen else "lost" if "death" in seen else end
+    ends = {"goal_reached": "you won", "lost": "you died", "tick_budget": "out of presses", "quit": "stopped by you"}
     print("run %s\n%s after %d presses, replay ok, %d state hashes compared" % (run, ends.get(end, end), pressed, compared))
 
 

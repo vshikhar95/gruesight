@@ -11,6 +11,10 @@ function swap(file, from, to) {
 swap("src/ui/components/victory-room.js", "cards=${getCardRewards(3)}", "cards=${window.ptRewards ?? getCardRewards(3)}");
 // record.py puts window.ptLive into the page it serves: it takes the place of the game's action queue.
 swap("src/ui/components/game-screen.js", "const game = createNewGame()", "const game = window.ptLive ? window.ptLive(createNewGame()) : createNewGame()");
+// A recorded run is not put on the game's public highscores, and there is no second game on the same page.
+swap("src/ui/components/publish-run.js", "const endedAt = game.state.endedAt", 'if (window.ptLive) return html`<p>Your run is recorded. Close this tab: the terminal has the result.</p>`\n\tconst endedAt = game.state.endedAt');
+swap("src/ui/components/game-screen.js", "onClick=${() => this.props.onLoose()}", "hidden=${Boolean(window.ptLive)} onClick=${() => this.props.onLoose()}");
+swap("src/ui/components/game-screen.js", "onClick=${() => this.props.onWin()}", "hidden=${Boolean(window.ptLive)} onClick=${() => this.props.onWin()}");
 
 // Only the game's page is needed; other pages (run statistics) call the game's server while being built.
 for (const name of readdirSync("src/ui/pages")) if (name !== "index.astro") rmSync(`src/ui/pages/${name}`, { recursive: true });
