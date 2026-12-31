@@ -57,7 +57,7 @@ pub struct PlayArgs {
     /// Stop when the provider-reported cumulative cost exceeds this (0 = no cap; needed with --allow-paid). Checked after each request, so it can overshoot by one request.
     #[arg(long, default_value_t = 0.0)]
     pub max_cost_usd: f64,
-    /// Permit a paid OpenRouter model; only `deepseek/` ids are allowed (needs --max-cost-usd > 0).
+    /// Permit a paid OpenRouter model (needs --max-cost-usd > 0; stops immediately if a response omits cost).
     #[arg(long)]
     pub allow_paid: bool,
     /// System prompt file (replaces the `player-1` template).
@@ -290,9 +290,9 @@ pub fn openrouter_model(requested: Option<&str>, allow_paid: bool, list: &Value)
             .map(|m| m.id.clone())
             .context("OpenRouter lists no free model that supports tools"),
         Some(m) if free.iter().any(|f| f.id == m) => Ok(m.to_string()),
-        Some(m) if allow_paid && m.starts_with("deepseek/") => Ok(m.to_string()),
+        Some(m) if allow_paid => Ok(m.to_string()),
         Some(m) => bail!(
-            "{m} is not in OpenRouter's free tool-model list; pass --allow-paid with --max-cost-usd and a deepseek/ model to use it"
+            "{m} is not in OpenRouter's free tool-model list; pass --allow-paid with --max-cost-usd to use it"
         ),
     }
 }
@@ -823,6 +823,9 @@ fn run_loop(
         if let Some(r) = stop {
             return Ok(r.into());
         }
+        if s.a.allow_paid && s.totals.cost_unknown_requests > 0 {
+            return Ok("cost_unknown".into());
+        }
         if s.a.max_cost_usd > 0.0 && s.totals.cost_usd > s.a.max_cost_usd {
             return Ok("max_cost".into());
         }
@@ -874,33 +877,27 @@ pub fn run(a: PlayArgs) -> Result<()> {
         {
             bail!("{m} is not a `:free` model; pass --allow-paid with --max-cost-usd to use it");
         }
-        if let Some(m) = a.model.as_deref()
-            && a.allow_paid
-            && !m.starts_with("deepseek/")
-        {
-            bail!("--allow-paid only permits deepseek/ models; {m} is refused");
-        }
         if a.allow_paid && a.max_cost_usd <= 0.0 {
             bail!("--allow-paid needs --max-cost-usd > 0");
         }
+    } else if a.max_cost_usd > 0.0
+        && matches!(
+            a.provider.as_str(),
+            "gemini" | "anthropic" | "openai-responses"
+        )
+    {
+        bail!(
+            "--max-cost-usd is not supported for provider {} (it does not report request cost); use --max-turns or openrouter",
+            a.provider
+        );
     }
-    let mut ep = endpoint(&a)?;
+    let ep = endpoint(&a)?;
     let set = |n: &str| std::env::var_os(n).is_some_and(|v| !v.is_empty());
     if let Some(name) = ep.key_env.clone()
         && !set(&name)
     {
-        // The owner's .env spells the Gemini key GEMINT_API_KEY; accept it as a fallback (read by name only).
-        if a.provider == "gemini" && set("GEMINT_API_KEY") {
-            ep.key_env = Some("GEMINT_API_KEY".into());
-        } else if a.provider == "gemini" {
-            eprintln!(
-                "error: neither GEMINI_API_KEY nor GEMINT_API_KEY is set; export one and run again"
-            );
-            std::process::exit(2);
-        } else {
-            eprintln!("error: {name} is not set; export it and run again");
-            std::process::exit(2);
-        }
+        eprintln!("error: {name} is not set; export it and run again");
+        std::process::exit(2);
     }
     let (model, queue) = if a.provider == "openrouter" {
         if a.model.is_some() && a.allow_paid {
@@ -1085,7 +1082,7 @@ pub fn run(a: PlayArgs) -> Result<()> {
     if s.exhausted {
         let n = |r: &str| s.skipped.iter().filter(|(_, x)| *x == r).count();
         eprintln!(
-            "error: no free tool model is available under this account's data policy ({} tried: ZDR {}, training {}); use --allow-paid with a deepseek/ model",
+            "error: no free tool model is available under this account's data policy ({} tried: ZDR {}, training {}); use --allow-paid with --max-cost-usd and a paid model",
             s.skipped.len(),
             n("ZDR"),
             n("training")
@@ -1638,7 +1635,10 @@ mod tests {
         );
         assert!(openrouter_model(Some("c/notools:free"), false, &list).is_err());
         assert!(openrouter_model(Some("d/paid"), false, &list).is_err());
-        assert!(openrouter_model(Some("d/paid"), true, &list).is_err());
+        assert_eq!(
+            openrouter_model(Some("d/paid"), true, &list).unwrap(),
+            "d/paid"
+        );
         assert_eq!(
             openrouter_model(Some("deepseek/deepseek-chat"), true, &list).unwrap(),
             "deepseek/deepseek-chat"
