@@ -57,7 +57,7 @@ Next: [play a real game, or let a model play it](docs/quickstart.md).
 
 ## Is text good enough?
 
-In a small Brogue navigation study, the same model had 10 steps to walk to something in plain view: it reached the target in 83 of 98 starts (85%) with playtrace's text and in 47 of 98 (48%) with screenshots. That was one model, one kind of short task, and a game that suits text (and our text computes positions and distances that a screenshot player has to judge); it says nothing about fighting or finishing a game.
+In a small Brogue navigation study, the same model had 10 steps to walk to something in plain view: it reached the target in 83 of 98 starts (85%) with playtrace's text and in 47 of 98 (48%) with screenshots. That was one model, one kind of short task, and a game that suits text (and our text computes positions and distances that a screenshot player has to judge); it says nothing about fighting or finishing a game. [The report](https://github.com/vshikhar95/playtrace-experiments/tree/main/reports/brogue-text-vs-screenshot-2026-12-29) has all the limits.
 
 ## Good to know
 
@@ -77,7 +77,7 @@ In a small Brogue navigation study, the same model had 10 steps to walk to somet
 | Understand the codebase architecture | [docs/architecture.md](docs/architecture.md) |
 | Work on playtrace itself | [docs/development.md](docs/development.md) |
 
-Multi-run experiment orchestration, preregistered study ledgers, and published study reports live in a separate companion repository (`playtrace-experiments`) that drives `playtrace` through its CLI and `--json` outputs.
+Multi-run experiment orchestration, preregistered study ledgers, and published study reports live in the companion repository ([playtrace-experiments](https://github.com/vshikhar95/playtrace-experiments)), which drives `playtrace` through its CLI and `--json` outputs.
 
 ## Connect your own game
 

@@ -61,6 +61,6 @@ The game advances only when `playtrace` sends `step(buttons, frames)`. Time is f
 
 - `cargo test` — Rust unit tests + integration suites (`tests/`), including SQLite failpoints (`tests/store_wiring.rs`), daemon tests (`tests/daemon.rs`), MCP cancellation (`tests/mcp.rs`), determinism fuzzing (`tests/lint.rs`), and schema freshness (`tests/cli.rs::committed_schema_is_current`).
 - `cargo clippy --all-targets -- -D warnings` — Lint check (`make lint`).
-- `make test-scripts` — Stdlib `unittest` suite for repo helper scripts (`scripts/ci_scope.py`, `scripts/agent_post_check.py`).
+- `make test-scripts` — Stdlib `unittest` suite for repo helper and judge scripts (`scripts/`, `judges/test_playtest.py`).
 - `make test-pins` — Verifies every adapter's recorded tree hash (`playtrace adapter check`).
 - `scripts/ci_scope.py` — PR CI scoping rules; `main` runs all suites.

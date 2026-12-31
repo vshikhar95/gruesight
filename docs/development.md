@@ -10,10 +10,10 @@ make lint   # cargo fmt --check && cargo clippy --all-targets -- -D warnings
 
 The Rust tests need `python3` (which runs the mock adapter), `node` (for `sdk/js`), `luajit` (for `sdk/lua`), `cc` (for `sdk/c`), and `ffmpeg` (for `playtrace bundle`).
 
-Helper script tests use Python 3's standard library `unittest` (no virtualenv required):
+Helper and judge script tests use Python 3's standard library `unittest` (no virtualenv required):
 
 ```bash
-make test-scripts   # python3 -m unittest discover -s scripts -p 'test_*.py'
+make test-scripts   # unittest discovery in scripts/ and judges/
 ```
 
 Adapter pin verification checks the recorded tree hashes in `adapters/` against upstream commits (needs network access, builds no game):

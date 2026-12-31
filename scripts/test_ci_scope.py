@@ -12,6 +12,7 @@ class CiScopeTests(unittest.TestCase):
             (["AGENTS.md", ".github/ISSUE_TEMPLATE/bug_report.yml", "judges/README.md", ".git-blame-ignore-revs"], NOTHING),
             (["rustfmt.toml"], ("all", "false", "false")),
             (["scripts/ci_scope.py", "scripts/test_agent_post_check.py"], ("none", "true", "false")),
+            (["judges/playtest.py", "judges/test_playtest.py"], ("none", "true", "false")),
             (["README.md"], ("texts", "false", "false")),
             (["docs/reference.md"], ("texts", "false", "false")),
             (["adapters/mari0/adapter.toml"], ("texts", "false", "true")),

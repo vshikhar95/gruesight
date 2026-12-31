@@ -21,4 +21,4 @@ Run `playtrace lint .`, then `playtrace lint . --stress`. Let a fresh player use
 
 Each layout has a beacon, a lantern and a water crossing. A fall resets the player and drops the lantern. Collecting it is an intermediate event. Returning it lights the beacon and completes the game. The game selects orientation, water position and gap width from the seed at reset. It uses no runtime RNG, audio, assets or saved state. The adapter omits layout and individual sprite boxes. This example exercises controller timing and completion. Its traces support gameplay checks and scoring. Visual staging, sprite geometry, occlusion and audio quality need richer adapters.
 
-[Planner and executor experiment](../../experiments/controller-practice/README.md)
+[Planner and executor experiment](https://github.com/vshikhar95/playtrace-experiments/tree/main/experiments/controller-practice)
