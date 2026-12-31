@@ -149,13 +149,15 @@ pub fn replace(c: &mut Connection, run: &str, turns: &[Turn]) -> Result<String> 
             }
         }
         let sha = turns_sha256(tx, run)?;
-        let pinned: Option<String> = tx
-            .query_row("SELECT json_extract(row_json, '$.turns_sha256') FROM experiment_runs WHERE run_id = ?1 AND json_extract(row_json, '$.turns_sha256') IS NOT ?2 AND json_extract(row_json, '$.turns_sha256') IS NOT NULL", params![run, sha], |x| x.get(0))
-            .optional()?;
-        if let Some(p) = pinned {
-            bail!(
-                "run {run}: a ledger row pins its turns with sha256 {p}, and these have {sha}: nothing was changed"
-            );
+        if super::table_exists(tx, "experiment_runs")? {
+            let pinned: Option<String> = tx
+                .query_row("SELECT json_extract(row_json, '$.turns_sha256') FROM experiment_runs WHERE run_id = ?1 AND json_extract(row_json, '$.turns_sha256') IS NOT ?2 AND json_extract(row_json, '$.turns_sha256') IS NOT NULL", params![run, sha], |x| x.get(0))
+                .optional()?;
+            if let Some(p) = pinned {
+                bail!(
+                    "run {run}: a ledger row pins its turns with sha256 {p}, and these have {sha}: nothing was changed"
+                );
+            }
         }
         Ok(sha)
     })
@@ -363,5 +365,21 @@ mod tests {
         close_run(&mut c, &run, EndReason::Quit).unwrap();
         replace(&mut c, &run, &[turn(vec![call(1)])]).unwrap();
         assert_eq!(read(&c, &run).unwrap()[0].calls[0].step, None);
+    }
+
+    #[test]
+    fn replace_works_without_experiment_runs_table() {
+        let (_d, mut c) = open_tmp();
+        c.execute_batch(
+            "DROP TABLE seal_events; DROP TABLE experiment_runs; DROP TABLE experiments;",
+        )
+        .unwrap();
+        let run = new_run(&mut c, NewRun::default());
+        step(&mut c, &run, 0, 0, 3, vec![]);
+        close_run(&mut c, &run, EndReason::Quit).unwrap();
+        let sha1 = replace(&mut c, &run, &[turn(vec![])]).unwrap();
+        let sha2 = replace(&mut c, &run, &[]).unwrap();
+        assert_ne!(sha1, sha2);
+        assert!(read(&c, &run).unwrap().is_empty());
     }
 }

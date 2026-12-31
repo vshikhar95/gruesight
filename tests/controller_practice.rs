@@ -105,8 +105,7 @@ fn planner_can_choose_its_next_review_and_account_for_controller_instructions() 
     let tmp = tempfile::tempdir().unwrap();
     let game = tmp.path().to_str().unwrap();
     ok(&["init-js", game, "--example"]);
-    let script =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("experiments/controller-practice/crossing.py");
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/mock_crossing.py");
     fs::write(tmp.path().join("version.json"), r#"{"jump_lead":0}"#).unwrap();
     let plugins = tmp.path().join("pair.toml");
     fs::write(&plugins, format!(

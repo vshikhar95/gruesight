@@ -250,6 +250,30 @@ fn an_older_workspace_is_migrated_by_command_only() {
 }
 
 #[test]
+fn workspace_migrate_works_without_experiment_tables() {
+    let ws = workspace();
+    let db = ws.path().join("playtrace.db");
+    Connection::open(&db)
+        .unwrap()
+        .execute_batch(
+            "DROP TABLE seal_events; DROP TABLE experiment_runs; DROP TABLE experiments; PRAGMA user_version = 2;",
+        )
+        .unwrap();
+    let out = cli(ws.path(), &["workspace", "migrate"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(ws.path().join("playtrace.v2.db").is_file());
+    assert!(
+        cli(ws.path(), &["run-counts", CLOSED, "--json"])
+            .status
+            .success()
+    );
+}
+
+#[test]
 fn config_check_validates_and_prints_effective_store_defaults() {
     let dir = tempfile::tempdir().unwrap();
     let minimal = dir.path().join("minimal.toml");

@@ -766,10 +766,10 @@ to = "the sage"
         );
     }
 
-    /// The shipped SDLPoP lexicon is valid against the adapter's buttons and event kinds.
+    /// The example SDLPoP lexicon is valid against the adapter's buttons and event kinds.
     #[test]
     fn the_sdlpop_lexicon_is_valid() {
-        let raw = include_str!("../lexicons/sdlpop.toml");
+        let raw = include_str!("../tests/fixtures/lexicon_sdlpop.toml");
         let l = Lexicon::parse(raw.as_bytes(), "sdlpop.toml").unwrap();
         for name in [
             "left",

@@ -2411,6 +2411,50 @@ fn run_child_refuses_a_tool_timeout_below_what_the_run_needs() {
 }
 
 #[test]
+fn mcp_timeouts_scales_with_step_deadline() {
+    let (g, default_run) = new_run("mcp_timeouts_default");
+    let default_ms: u64 = String::from_utf8(pt(&["mcp-timeouts", &default_run]).stdout)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+
+    let cfg = g.join("runs/slow.toml");
+    std::fs::write(&cfg, "[store]\nstep_deadline_secs = 900\n").unwrap();
+    let out = pt(&[
+        "new",
+        g.to_str().unwrap(),
+        "--start",
+        "level1",
+        "--config",
+        cfg.to_str().unwrap(),
+    ]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let slow_run = String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .next()
+        .unwrap()
+        .strip_prefix("run ")
+        .unwrap()
+        .to_string();
+    let slow_ms: u64 = String::from_utf8(pt(&["mcp-timeouts", &slow_run]).stdout)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+
+    assert!(
+        slow_ms > default_ms && slow_ms > 900_000,
+        "default={default_ms} slow={slow_ms}"
+    );
+}
+
+#[test]
 fn new_connector_on_a_forked_run_has_no_pending_result() {
     let (g, run) = new_run("mcp_fork_child");
     let _stop = Stop::new(&run);
