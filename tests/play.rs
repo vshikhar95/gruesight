@@ -1799,25 +1799,84 @@ fn openai_chat_and_nvidia_work_with_custom_api_key_env_and_reject_raw_keys() {
         "{err}"
     );
 
-    // Raw key passed to --api-key-env is refused before any request.
-    let out = pt(&[
-        "play",
-        "--run",
-        &run,
-        "--game",
-        g.to_str().unwrap(),
-        "--provider",
-        "openai-chat",
-        "--api-key-env",
-        "sk-proj-secret",
-        "--model",
-        "deepseek-chat",
-    ]);
-    assert!(!out.status.success());
-    let err = String::from_utf8_lossy(&out.stderr);
-    assert!(err.contains("--api-key-env"), "{err}");
+    // Raw keys (including mixed-case underscore keys like gsk_... / hf_...) are refused without echoing the value.
+    for bad in ["sk-proj-secret", "gsk_FAKEfake123", "hf_abcXYZ123"] {
+        let out = pt(&[
+            "play",
+            "--run",
+            &run,
+            "--game",
+            g.to_str().unwrap(),
+            "--provider",
+            "openai-chat",
+            "--api-key-env",
+            bad,
+            "--model",
+            "deepseek-chat",
+        ]);
+        assert!(!out.status.success(), "{bad}");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            err.contains("--api-key-env") && !err.contains(bad),
+            "must refuse without echoing {bad}: {err}"
+        );
+    }
 
-    // NVIDIA preset works with NVIDIA_API_KEY and --base-url.
+    // --base-url on openai-chat or nvidia requires --api-key-env so the default key cannot leak to another host.
+    for provider in ["openai-chat", "nvidia"] {
+        let out = Std::new(BIN)
+            .args([
+                "play",
+                "--run",
+                &run,
+                "--game",
+                g.to_str().unwrap(),
+                "--provider",
+                provider,
+                "--base-url",
+                "http://127.0.0.1:9/v1",
+                "--model",
+                "m",
+            ])
+            .env("OPENAI_API_KEY", "sk-leak-check")
+            .env("NVIDIA_API_KEY", "nv-leak-check")
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "{provider}");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(err.contains("requires --api-key-env"), "{provider}: {err}");
+    }
+
+    // Pointing local or openai-chat at openrouter.ai is refused so the OpenRouter paid guard cannot be bypassed.
+    for provider in ["local", "openai-chat"] {
+        let out = Std::new(BIN)
+            .args([
+                "play",
+                "--run",
+                &run,
+                "--game",
+                g.to_str().unwrap(),
+                "--provider",
+                provider,
+                "--base-url",
+                "https://openrouter.ai/api/v1",
+                "--api-key-env",
+                "OPENROUTER_API_KEY",
+                "--model",
+                "qwen/qwen3-coder",
+            ])
+            .env("OPENROUTER_API_KEY", "test-key")
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "{provider}");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            err.contains("use --provider openrouter"),
+            "{provider}: {err}"
+        );
+    }
+
+    // NVIDIA preset works with NVIDIA_API_KEY, --base-url, and explicit --api-key-env.
     let (base, seen) = mock(vec![
         call_reply("c1", "step", r#"{"action":"hold right 2"}"#),
         text_reply("done"),
@@ -1833,6 +1892,8 @@ fn openai_chat_and_nvidia_work_with_custom_api_key_env_and_reject_raw_keys() {
             "nvidia",
             "--base-url",
             &base,
+            "--api-key-env",
+            "NVIDIA_API_KEY",
             "--model",
             "meta/llama-3.3-70b-instruct",
         ])
@@ -1911,6 +1972,36 @@ fn max_tokens_stops_play_on_any_provider() {
     .unwrap();
     assert_eq!(cfgj["segments"][0]["stop_reason"], "max_tokens");
     assert_eq!(cfgj["segments"][0]["max_tokens"], 20);
+
+    // When a response omits token usage under --max-tokens, fail closed with tokens_unknown.
+    let (g2, run2) = new_run("play_max_tokens_unknown");
+    let _stop2 = Stop(run2.clone());
+    let no_usage = |i: usize| {
+        json!({"model": "mock-reported", "choices": [{"finish_reason": "tool_calls", "message": {"role": "assistant", "content": null,
+            "tool_calls": [{"id": format!("nu{i}"), "type": "function", "function": {"name": "step", "arguments": r#"{"action":"hold right 2"}"#}}]}}]})
+    };
+    let (base2, seen2) = mock((0..4).map(no_usage).collect());
+    let out2 = play(
+        &run2,
+        &g2,
+        &base2,
+        &["--max-tokens", "20", "--max-turns", "4"],
+    );
+    assert!(
+        out2.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out2.stderr)
+    );
+    assert_eq!(seen2.lock().unwrap().len(), 1);
+    let cfgj2: Value = serde_json::from_str(
+        &fs::read_to_string(Path::new(&run2).join("play/config.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(cfgj2["segments"][0]["stop_reason"], "tokens_unknown");
+    assert_eq!(
+        cfgj2["segments"][0]["totals"]["token_unknown_requests"].as_u64(),
+        Some(1)
+    );
 }
 
 #[test]
@@ -1952,6 +2043,8 @@ fn rate_flags_enable_max_cost_usd_and_openai_chat_fails_closed() {
             "openai-chat",
             "--base-url",
             &base_u,
+            "--api-key-env",
+            "DEEPSEEK_API_KEY",
             "--model",
             "deepseek-chat",
             "--max-cost-usd",
@@ -1959,7 +2052,7 @@ fn rate_flags_enable_max_cost_usd_and_openai_chat_fails_closed() {
             "--max-turns",
             "4",
         ])
-        .env("OPENAI_API_KEY", "test-key")
+        .env("DEEPSEEK_API_KEY", "test-key")
         .output()
         .unwrap();
     assert!(
@@ -1974,8 +2067,8 @@ fn rate_flags_enable_max_cost_usd_and_openai_chat_fails_closed() {
     .unwrap();
     assert_eq!(cfg_u["segments"][0]["stop_reason"], "cost_unknown");
 
-    // openai-chat with a proxy returning usage.cost (e.g. LiteLLM) enforces max_cost with cost_source = provider.
-    let (g2, run2) = new_run("play_litellm_cost");
+    // openai-chat with a proxy returning usage.cost in the JSON body enforces max_cost with cost_source = provider.
+    let (g2, run2) = new_run("play_proxy_body_cost");
     let _stop2 = Stop(run2.clone());
     let priced = |i: usize| {
         let mut r = call_reply(&format!("p{i}"), "step", r#"{"action":"hold right 2"}"#);
@@ -1994,6 +2087,8 @@ fn rate_flags_enable_max_cost_usd_and_openai_chat_fails_closed() {
             "openai-chat",
             "--base-url",
             &base_p,
+            "--api-key-env",
+            "PROXY_API_KEY",
             "--model",
             "bedrock/claude",
             "--max-cost-usd",
@@ -2001,7 +2096,7 @@ fn rate_flags_enable_max_cost_usd_and_openai_chat_fails_closed() {
             "--max-turns",
             "4",
         ])
-        .env("OPENAI_API_KEY", "test-key")
+        .env("PROXY_API_KEY", "test-key")
         .output()
         .unwrap();
     assert!(

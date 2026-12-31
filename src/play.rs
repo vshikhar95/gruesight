@@ -54,7 +54,7 @@ pub struct PlayArgs {
     /// Stop after this many consecutive tool errors.
     #[arg(long, default_value_t = 5)]
     pub max_tool_errors: u32,
-    /// Stop when cumulative input + output tokens exceed this (0 = no cap; works on every provider). Checked after each request.
+    /// Stop when input + output tokens in this invocation exceed this (0 = no cap; stops with `tokens_unknown` if a response omits token counts). Checked after each request.
     #[arg(long, default_value_t = 0)]
     pub max_tokens: u64,
     /// Stop once a step brought this event of the game, e.g. `death` or `room[name=Exit]` (repeatable): the goal is reached, or the game is lost.
@@ -238,11 +238,36 @@ fn parse_rates(a: &PlayArgs) -> Result<Option<Rates>> {
     }
 }
 
-/// POSIX env var identifier check: prevents passing a raw API key (`sk-...`, `nvapi-...`) to `--api-key-env`.
+/// Uppercase env var identifier check (`[A-Z_][A-Z0-9_]*`, max 64 chars): rejects raw API keys
+/// including mixed-case underscore prefixes such as `gsk_...` or `hf_...`.
 fn is_valid_env_name(name: &str) -> bool {
+    if name.is_empty() || name.len() > 64 {
+        return false;
+    }
     let mut b = name.bytes();
-    matches!(b.next(), Some(c) if c.is_ascii_alphabetic() || c == b'_')
-        && b.all(|c| c.is_ascii_alphanumeric() || c == b'_')
+    matches!(b.next(), Some(c) if c.is_ascii_uppercase() || c == b'_')
+        && b.all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == b'_')
+}
+
+/// Extract the lowercase host (without port or trailing dot) from an http(s) URL.
+fn url_host(url: &str) -> Option<String> {
+    let rest = url
+        .trim()
+        .strip_prefix("https://")
+        .or_else(|| url.trim().strip_prefix("http://"))?;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let host_port = authority.rsplit('@').next()?;
+    let host = if host_port.starts_with('[') {
+        host_port.split(']').next()?.trim_start_matches('[')
+    } else {
+        host_port.split(':').next()?
+    };
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    (!host.is_empty()).then_some(host)
+}
+
+fn is_openrouter_host(url: &str) -> bool {
+    url_host(url).is_some_and(|h| h == "openrouter.ai" || h.ends_with(".openrouter.ai"))
 }
 
 /// What the log keeps of one reply beside its content.
@@ -302,6 +327,8 @@ struct Totals {
     cost_usd: f64,
     /// Requests whose provider reported no cost: `cost_usd` is then a lower bound, not a total.
     cost_unknown_requests: u64,
+    /// Requests missing either input or output token counts: token totals are then incomplete.
+    token_unknown_requests: u64,
 }
 
 impl Totals {
@@ -311,6 +338,8 @@ impl Totals {
         self.output_tokens += u.output_tokens.unwrap_or(0);
         self.cost_usd += u.cost_usd.unwrap_or(0.0);
         self.cost_unknown_requests += u64::from(u.cost_usd.is_none());
+        self.token_unknown_requests +=
+            u64::from(u.input_tokens.is_none() || u.output_tokens.is_none());
     }
 }
 
@@ -384,12 +413,22 @@ fn endpoint(a: &PlayArgs) -> Result<Endpoint> {
         _ => Endpoint::anthropic(),
     };
     if let Some(u) = &a.base_url {
+        anyhow::ensure!(
+            a.provider == "openrouter" || !is_openrouter_host(u),
+            "use --provider openrouter for openrouter.ai so OpenRouter's paid-model spend guard applies"
+        );
+        if matches!(a.provider.as_str(), "openai-chat" | "nvidia") && a.api_key_env.is_none() {
+            bail!(
+                "--base-url with --provider {} requires --api-key-env VAR so the default key is not sent to another host",
+                a.provider
+            );
+        }
         ep.base_url = u.clone();
     }
     if let Some(k) = &a.api_key_env {
         anyhow::ensure!(
             is_valid_env_name(k),
-            "--api-key-env must be an env var name (e.g. DEEPSEEK_API_KEY), not a raw key or empty string"
+            "--api-key-env must be an uppercase env var name like DEEPSEEK_API_KEY (never a raw key)"
         );
         ep.key_env = Some(k.clone());
     }
@@ -916,6 +955,9 @@ fn run_loop(
         if s.a.max_cost_usd > 0.0 && s.totals.cost_usd > s.a.max_cost_usd {
             return Ok("max_cost".into());
         }
+        if s.a.max_tokens > 0 && s.totals.token_unknown_requests > 0 {
+            return Ok("tokens_unknown".into());
+        }
         if s.a.max_tokens > 0 && s.totals.input_tokens + s.totals.output_tokens > s.a.max_tokens {
             return Ok("max_tokens".into());
         }
@@ -1145,7 +1187,7 @@ pub fn run(a: PlayArgs) -> Result<()> {
         "max_turns": a.max_turns, "max_acts": a.max_acts, "max_tool_errors": a.max_tool_errors, "max_tokens": a.max_tokens, "stop_on": a.stop_on, "max_cost_usd": a.max_cost_usd, "input_usd_per_mtok": a.input_usd_per_mtok, "output_usd_per_mtok": a.output_usd_per_mtok, "allow_paid": a.allow_paid,
         "tools": specs.iter().map(|t| &t.name).collect::<Vec<_>>(), "template_id": TEMPLATE_ID, "system_sha256": system_sha, "user_sha256": user_sha,
         "started": started, "ended": now(), "stop_reason": stop_reason, "resumes": s.resumes, "told_placement": told_placement, "why": why, "sees": if ps.picture { "picture" } else { "text" }, "history_steps": history_steps, "to_tick": end_tick,
-        "totals": {"requests": t.requests, "acts": t.acts, "tool_errors": t.tool_errors, "input_tokens": t.input_tokens, "output_tokens": t.output_tokens, "cost_usd": t.cost_usd, "cost_unknown_requests": t.cost_unknown_requests},
+        "totals": {"requests": t.requests, "acts": t.acts, "tool_errors": t.tool_errors, "input_tokens": t.input_tokens, "output_tokens": t.output_tokens, "token_unknown_requests": t.token_unknown_requests, "cost_usd": t.cost_usd, "cost_unknown_requests": t.cost_unknown_requests},
     });
     if a.ask {
         seg["fresh"] = json!(true);
@@ -1461,9 +1503,24 @@ mod tests {
     fn env_name_and_rate_cost_helpers() {
         assert!(is_valid_env_name("DEEPSEEK_API_KEY"));
         assert!(is_valid_env_name("_CUSTOM_2"));
-        for bad in ["", "1BAD", "sk-proj-123", "nvapi-abc", "A=B", "HAS SPACE"] {
+        for bad in [
+            "",
+            "1BAD",
+            "sk-proj-123",
+            "nvapi-abc",
+            "gsk_FAKEfake123",
+            "hf_abcXYZ123",
+            "lowercase_key",
+            "A=B",
+            "HAS SPACE",
+        ] {
             assert!(!is_valid_env_name(bad), "should reject {bad:?}");
         }
+        assert!(is_openrouter_host("https://openrouter.ai/api/v1"));
+        assert!(is_openrouter_host("https://OPENROUTER.AI./api/v1"));
+        assert!(is_openrouter_host("https://api.openrouter.ai:443/v1"));
+        assert!(!is_openrouter_host("https://notopenrouter.ai/api/v1"));
+        assert!(!is_openrouter_host("http://127.0.0.1:8080/v1"));
         let rates = Rates {
             input_usd_per_mtok: 2.0,
             output_usd_per_mtok: 8.0,
