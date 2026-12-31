@@ -51,6 +51,7 @@ fn run_counts_and_export_agree_through_the_binary() {
     assert_eq!(counts["deaths"], 1);
     assert_eq!(counts["first_death_step"], 1);
     assert_eq!(counts["end_reason"], "step_budget");
+    assert_eq!(counts["outcome"], "completed");
     assert_eq!(counts["transport"], "mcp");
     assert_eq!(
         counts["episodes"][0],
@@ -247,4 +248,123 @@ fn an_older_workspace_is_migrated_by_command_only() {
     );
     let out = cli(ws.path(), &["workspace", "migrate"]);
     assert!(String::from_utf8_lossy(&out.stdout).contains("already up to date"));
+}
+
+#[test]
+fn config_check_validates_and_prints_effective_store_defaults() {
+    let dir = tempfile::tempdir().unwrap();
+    let minimal = dir.path().join("minimal.toml");
+    std::fs::write(&minimal, "preset = \"read\"\n").unwrap();
+
+    let out = Command::new(BIN)
+        .args(["config", "check", minimal.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let plain = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        plain.starts_with("ok: ") && plain.contains("sha256 "),
+        "{plain}"
+    );
+
+    let out = Command::new(BIN)
+        .args(["config", "check", minimal.to_str().unwrap(), "--json"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["ok"], true);
+    let sha = v["config_sha256"].as_str().unwrap();
+    assert_eq!(sha.len(), 64);
+    assert!(plain.contains(&sha[..12]), "{plain} vs {sha}");
+    assert_eq!(v["store"]["note_limit"], 500);
+    assert_eq!(v["store"]["budget_shown"], "hidden");
+    assert_eq!(v["store"]["claims_told"], false);
+    assert_eq!(v["store"]["step_deadline_secs"], 300);
+    assert_eq!(v["store"]["rebuild_secs"], 600);
+    assert_eq!(v["store"]["continue_until_budget"], true);
+    assert_eq!(v["store"]["max_resumes"], 5);
+    assert_eq!(v["store"]["told_placement"], "help");
+    assert_eq!(v["store"]["why"], false);
+    assert_eq!(v["store"]["sees"], "text");
+    assert!(v["store"]["transport"].is_null());
+
+    let custom = dir.path().join("custom.toml");
+    std::fs::write(
+        &custom,
+        "facts = [\"experience\"]\n[store]\nnote_limit = 800\nbudget_shown = \"every_step\"\ncontinue_until_budget = false\nstep_budget = 25\n",
+    )
+    .unwrap();
+    let out = Command::new(BIN)
+        .args(["config", "check", custom.to_str().unwrap(), "--json"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["store"]["note_limit"], 800);
+    assert_eq!(v["store"]["budget_shown"], "every_step");
+    assert_eq!(v["store"]["continue_until_budget"], false);
+    assert_eq!(v["store"]["step_budget"], 25);
+
+    for (name, body, needle) in [
+        ("bad_preset.toml", "preset = \"nope\"\n", "unknown preset"),
+        ("bad_facts.toml", "facts = [\"bogus\"]\n", "facts"),
+        ("bad_store.toml", "[store]\nnote_limit = 0\n", "at least 1"),
+        ("unknown.toml", "not_a_key = 1\n", "unknown field"),
+    ] {
+        let p = dir.path().join(name);
+        std::fs::write(&p, body).unwrap();
+        let out = Command::new(BIN)
+            .args(["config", "check", p.to_str().unwrap(), "--json"])
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "{name} should fail");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(err.contains(needle), "{name}: {err}");
+    }
+}
+
+#[test]
+fn version_command_reports_version_and_schema_identity() {
+    let sha_out = Command::new(BIN).args(["schema-sha"]).output().unwrap();
+    assert!(sha_out.status.success());
+    let expected_schema_sha = String::from_utf8(sha_out.stdout)
+        .unwrap()
+        .trim()
+        .to_string();
+
+    let plain = Command::new(BIN).args(["version"]).output().unwrap();
+    assert!(plain.status.success());
+    let plain_text = String::from_utf8(plain.stdout).unwrap();
+    assert!(
+        plain_text.starts_with(&format!("playtrace {}", env!("CARGO_PKG_VERSION"))),
+        "{plain_text}"
+    );
+
+    let out = Command::new(BIN)
+        .args(["version", "--json"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(v["schema_version"], 3);
+    assert_eq!(v["schema_sha"], expected_schema_sha);
+    assert!(v["core_sha"].is_string() || v["core_sha"].is_null());
 }

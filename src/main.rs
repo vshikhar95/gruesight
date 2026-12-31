@@ -209,6 +209,18 @@ struct AutoplayArgs {
 }
 
 #[derive(Subcommand)]
+enum ConfigCmd {
+    /// Validate a run config file and print its normalized sha256 and effective `[store]` settings.
+    Check {
+        /// Path to the TOML run config file.
+        file: PathBuf,
+        /// Print validation result and effective `[store]` defaults as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Subcommand)]
 enum WorkspaceCmd {
     /// Create or check `$PLAYTRACE_WORKSPACE/playtrace.db`, and nothing else.
     Init,
@@ -663,6 +675,17 @@ enum Cmd {
         #[arg(long, default_value_t = 0, requires = "stress")]
         seed: u32,
     },
+    /// Validate a run config file.
+    Config {
+        #[command(subcommand)]
+        cmd: ConfigCmd,
+    },
+    /// Print this binary's version, build git sha, and workspace schema identity.
+    Version {
+        /// Print as JSON (`version`, `core_sha`, `schema_version`, `schema_sha`).
+        #[arg(long)]
+        json: bool,
+    },
     /// Write the JSON Schema of the adapter contract and run files.
     #[command(hide = true)]
     Schema {
@@ -898,6 +921,41 @@ fn run(mut cli: Cli) -> Result<()> {
         }
         Cmd::SchemaSha => {
             println!("{}", store::schema_sha());
+            Ok(())
+        }
+        Cmd::Config {
+            cmd: ConfigCmd::Check { file, json },
+        } => {
+            let checked = settings::check_config(&file)?;
+            if json {
+                println!("{}", serde_json::to_string(&checked)?);
+            } else {
+                println!(
+                    "ok: {} (sha256 {})",
+                    file.display(),
+                    &checked.config_sha256[..12]
+                );
+            }
+            Ok(())
+        }
+        Cmd::Version { json } => {
+            let version = env!("CARGO_PKG_VERSION");
+            let core_sha = option_env!("PLAYTRACE_CORE_SHA").filter(|s| !s.is_empty());
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string(&serde_json::json!({
+                        "version": version,
+                        "core_sha": core_sha,
+                        "schema_version": store::SCHEMA_VERSION,
+                        "schema_sha": store::schema_sha(),
+                    }))?
+                );
+            } else if let Some(sha) = core_sha {
+                println!("playtrace {version} ({sha})");
+            } else {
+                println!("playtrace {version}");
+            }
             Ok(())
         }
         Cmd::Workspace {

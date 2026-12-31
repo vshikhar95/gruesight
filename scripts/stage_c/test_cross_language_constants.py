@@ -113,7 +113,7 @@ def test_the_run_counts_keys_are_the_binarys():
     body = COUNTS_RS[COUNTS_RS.index("pub struct RunCounts"):]
     body = body[:body.index("}")]
     import exp_runstore
-    assert tuple(re.findall(r"pub (\w+):", body)) == exp_runstore.COUNT_KEYS + exp_runstore.OPTIONAL_COUNT_KEYS + exp_runstore.RUN_END_KEYS   # the later keys are optional: a binary pinned before them does not print them
+    assert tuple(re.findall(r"pub (\w+):", body)) == exp_runstore.COUNT_KEYS + exp_runstore.OPTIONAL_COUNT_KEYS + exp_runstore.RUN_END_KEYS + exp_runstore.DERIVED_COUNT_KEYS   # the later keys are optional: a binary pinned before them does not print them
 
 
 def test_the_effective_setting_defaults_are_the_binarys():

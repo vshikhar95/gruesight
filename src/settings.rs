@@ -620,6 +620,8 @@ pub const DEFAULT_STEP_DEADLINE_SECS: u64 = 300;
 /// it gets longer than one step; the relay waited 300 s for a daemon before.
 pub const DEFAULT_REBUILD_SECS: u64 = 600;
 
+/// Default for `[store] note_limit` (characters, as Unicode scalar values).
+pub const DEFAULT_NOTE_LIMIT: u64 = 500;
 /// The most characters a note may be allowed (`[store] note_limit`): one notebook line cannot grow without bound.
 pub const MAX_NOTE_LIMIT: u64 = 4000;
 
@@ -791,6 +793,77 @@ pub struct LoadedConfig {
     pub sha256: String,
     pub dir: PathBuf,
     pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EffectiveStore {
+    pub goal: Option<String>,
+    pub goal_text: Option<String>,
+    pub lose: Option<String>,
+    pub tick_budget: Option<u64>,
+    pub step_budget: Option<u64>,
+    pub turn_cap: Option<u64>,
+    pub note_limit: u64,
+    pub budget_shown: String,
+    pub claims_told: bool,
+    pub transport: Option<String>,
+    pub step_deadline_secs: u64,
+    pub rebuild_secs: u64,
+    pub continue_until_budget: bool,
+    pub max_resumes: u64,
+    pub told_placement: String,
+    pub why: bool,
+    pub history_steps: Option<u64>,
+    pub sees: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct CheckedConfig {
+    pub ok: bool,
+    pub config_sha256: String,
+    pub store: EffectiveStore,
+}
+
+/// Validate a run config file and return its normalized hash and effective `[store]` settings.
+pub fn check_config(path: &Path) -> Result<CheckedConfig> {
+    let loaded = load_config(path)?;
+    if let Some(p) = &loaded.cfg.preset {
+        preset(p)?;
+    }
+    if let Some(f) = &loaded.cfg.facts {
+        let spec = if f.is_empty() {
+            "none".to_string()
+        } else {
+            f.join(",")
+        };
+        Facts::parse(&spec).context("config `facts`")?;
+    }
+    let st = loaded.cfg.store.unwrap_or_default();
+    let store = EffectiveStore {
+        goal: st.goal,
+        goal_text: st.goal_text,
+        lose: st.lose,
+        tick_budget: st.tick_budget,
+        step_budget: st.step_budget,
+        turn_cap: st.turn_cap,
+        note_limit: st.note_limit.unwrap_or(DEFAULT_NOTE_LIMIT),
+        budget_shown: st.budget_shown.unwrap_or_else(|| "hidden".into()),
+        claims_told: st.claims_told.unwrap_or(false),
+        transport: st.transport,
+        step_deadline_secs: st.step_deadline_secs.unwrap_or(DEFAULT_STEP_DEADLINE_SECS),
+        rebuild_secs: st.rebuild_secs.unwrap_or(DEFAULT_REBUILD_SECS),
+        continue_until_budget: st.continue_until_budget.unwrap_or(true),
+        max_resumes: st.max_resumes.unwrap_or(DEFAULT_MAX_RESUMES),
+        told_placement: st.told_placement.unwrap_or_else(|| "help".into()),
+        why: st.why.unwrap_or(false),
+        history_steps: st.history_steps,
+        sees: st.sees.unwrap_or_else(|| "text".into()),
+    };
+    Ok(CheckedConfig {
+        ok: true,
+        config_sha256: loaded.sha256,
+        store,
+    })
 }
 
 /// sha256 of the config's normalized serialization: comments, whitespace and key order don't change it.

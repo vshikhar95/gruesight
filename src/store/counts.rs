@@ -19,6 +19,7 @@ use rusqlite::{Connection, params};
 use serde::Serialize;
 
 use super::export::read_export_in;
+pub use super::runs::RunOutcome;
 use super::runs::{EndReason, RunRow, read_run};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -70,6 +71,7 @@ pub struct RunCounts {
     pub lose: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tick_budget: Option<u64>,
+    pub outcome: RunOutcome,
 }
 
 #[cfg(test)] // `run_counts` derives the episodes inside its own transaction
@@ -136,6 +138,7 @@ pub fn run_counts(c: &Connection, run: &str) -> Result<RunCounts> {
         goal: r.ends.goal,
         lose: r.ends.lose,
         tick_budget: r.ends.tick_budget,
+        outcome: end_reason.outcome(),
         turns_sha256: super::turns::turns_sha256(&tx, run)?,
     })
 }
@@ -499,7 +502,8 @@ mod tests {
         assert!(
             j.contains(r#""claims_told":"#)
                 && j.contains(r#""note_limit":"#)
-                && j.contains(r#""turn_cap":null"#),
+                && j.contains(r#""turn_cap":null"#)
+                && j.contains(r#""outcome":"stopped""#),
             "{j}"
         );
         assert!(!j.contains("measures") && !j.contains("step_id"), "{j}");
@@ -525,5 +529,26 @@ mod tests {
                 .contains("no such run")
         );
         assert!(episodes(&c, &"0".repeat(32)).is_err());
+    }
+
+    #[test]
+    fn end_reason_outcome_classification() {
+        for r in [
+            EndReason::GoalReached,
+            EndReason::Lost,
+            EndReason::TickBudget,
+            EndReason::StepBudget,
+        ] {
+            assert_eq!(r.outcome(), RunOutcome::Completed, "{r:?}");
+        }
+        assert_eq!(EndReason::AdapterFailed.outcome(), RunOutcome::Failed);
+        for r in [
+            EndReason::TurnCap,
+            EndReason::PlayerStuck,
+            EndReason::Quit,
+            EndReason::ClosedByHarness,
+        ] {
+            assert_eq!(r.outcome(), RunOutcome::Stopped, "{r:?}");
+        }
     }
 }

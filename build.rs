@@ -13,7 +13,7 @@ fn git(args: &[&str]) -> Option<String> {
 }
 
 fn main() {
-    // ponytail: a commit made after the last source edit is picked up via .git/HEAD; a dirty-state
+    // Caveat: a commit made after the last source edit is picked up via .git/HEAD; a dirty-state
     // change that touches no tracked source file is not (cargo clean refreshes it).
     for p in ["build.rs", "src", "Cargo.toml", ".git/HEAD", ".git/index"] {
         println!("cargo:rerun-if-changed={p}");

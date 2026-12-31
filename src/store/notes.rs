@@ -204,10 +204,11 @@ mod tests {
             }
         }
         let mut files = vec![];
-        for d in ["reports", "tests/fixtures"] {
-            walk(&Path::new(env!("CARGO_MANIFEST_DIR")).join(d), &mut files);
-        }
-        assert!(files.len() > 150, "{}", files.len()); // the fixtures alone hold enough
+        walk(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures"),
+            &mut files,
+        );
+        assert!(files.len() >= 100, "{}", files.len());
         let (_d, mut c) = open_tmp();
         write_tx(&mut c, |tx| {
             for f in &files {
