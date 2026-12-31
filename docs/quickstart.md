@@ -28,6 +28,8 @@ target/release/playtrace view <run-dir>
 
 You can also connect Claude Code, Codex, or any MCP client to the same run via `playtrace mcp --run <run-dir>`.
 
+**API keys.** `playtrace play` reads API keys from process environment variables only (`OPENROUTER_API_KEY`, `NVIDIA_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, or a custom uppercase name via `--api-key-env VAR`) and does not auto-load `.env` files. Export the key in your shell (`export OPENROUTER_API_KEY=...`), or inject it from your OS keychain / secret manager (for example `op run -- playtrace play ...` or `OPENROUTER_API_KEY=$(security find-generic-password -w -s openrouter) playtrace play ...`) to avoid putting keys in shell history.
+
 **2. A real game.** SDLPoP is an open-source port of Prince of Persia. It needs a C compiler, `pkg-config`, SDL2 and SDL2_image (`brew install pkg-config sdl2 sdl2_image`, or the Ubuntu packages in [adapters/README.md](../adapters/README.md)).
 
 ```bash

@@ -78,6 +78,22 @@ impl Endpoint {
             )
         }
     }
+    /// NVIDIA NIM OpenAI-compatible endpoint (`https://integrate.api.nvidia.com/v1`, `NVIDIA_API_KEY`).
+    pub fn nvidia() -> Self {
+        Self::new(
+            Provider::OpenAiChat,
+            "https://integrate.api.nvidia.com/v1",
+            Some("NVIDIA_API_KEY"),
+        )
+    }
+    /// Generic OpenAI Chat Completions endpoint (OpenAI, DeepSeek, Groq, Together, Fireworks, Z.ai, LiteLLM proxy, ...).
+    pub fn openai_chat() -> Self {
+        Self::new(
+            Provider::OpenAiChat,
+            "https://api.openai.com/v1",
+            Some("OPENAI_API_KEY"),
+        )
+    }
     pub fn gemini() -> Self {
         Self::new(
             Provider::Gemini,

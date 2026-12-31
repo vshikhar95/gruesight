@@ -28,15 +28,18 @@ const TEMPLATE_ID: &str = "player-2";
 pub struct PlayArgs {
     #[command(flatten)]
     pub bind: BindArgs,
-    #[arg(long, value_parser = ["openrouter", "gemini", "local", "openai-responses", "anthropic"])]
+    #[arg(long, value_parser = ["openrouter", "nvidia", "openai-chat", "gemini", "local", "openai-responses", "anthropic"])]
     pub provider: String,
-    /// Override the provider's base URL (local defaults to http://localhost:11434/v1).
+    /// Override the provider's base URL (local defaults to http://localhost:11434/v1; nvidia to https://integrate.api.nvidia.com/v1; openai-chat to https://api.openai.com/v1).
     #[arg(long)]
     pub base_url: Option<String>,
+    /// Override the env var name holding the API key (e.g. DEEPSEEK_API_KEY, LITELLM_API_KEY). Must be a valid env var name, never the key itself.
+    #[arg(long, value_name = "VAR")]
+    pub api_key_env: Option<String>,
     /// Model id (openrouter: default is the free tool model with the largest context).
     #[arg(long)]
     pub model: Option<String>,
-    /// How long the model thinks before it answers, sent as `reasoning_effort` (openrouter and local; `none` turns it off where the server can). Default: the server's own.
+    /// How long the model thinks before it answers, sent as `reasoning_effort` (openrouter, nvidia, openai-chat and local; `none` turns it off where the server can). Default: the server's own.
     #[arg(long, value_parser = ["none", "low", "medium", "high"])]
     pub reasoning: Option<String>,
     /// OpenRouter only: the one host that serves the model (as OpenRouter names it), so that every request of an experiment runs on the same build at the same price.
@@ -51,10 +54,13 @@ pub struct PlayArgs {
     /// Stop after this many consecutive tool errors.
     #[arg(long, default_value_t = 5)]
     pub max_tool_errors: u32,
+    /// Stop when input + output tokens in this invocation exceed this (0 = no cap; stops with `tokens_unknown` if a response omits token counts). Checked after each request.
+    #[arg(long, default_value_t = 0)]
+    pub max_tokens: u64,
     /// Stop once a step brought this event of the game, e.g. `death` or `room[name=Exit]` (repeatable): the goal is reached, or the game is lost.
     #[arg(long, value_name = "KIND[key=value]")]
     pub stop_on: Vec<String>,
-    /// Stop when the provider-reported cumulative cost exceeds this (0 = no cap; needed with --allow-paid). Checked after each request, so it can overshoot by one request.
+    /// Stop when provider-reported cost in this invocation exceeds this (0 = no cap; needed with --allow-paid). Checked after each request.
     #[arg(long, default_value_t = 0.0)]
     pub max_cost_usd: f64,
     /// Permit a paid OpenRouter model (needs --max-cost-usd > 0; stops immediately if a response omits cost).
@@ -198,11 +204,43 @@ fn finish_name(f: FinishReason) -> String {
     }
 }
 
+/// Uppercase env var identifier check (`[A-Z_][A-Z0-9_]*`, max 64 chars): rejects raw API keys
+/// including mixed-case underscore prefixes such as `gsk_...` or `hf_...`.
+fn is_valid_env_name(name: &str) -> bool {
+    if name.is_empty() || name.len() > 64 {
+        return false;
+    }
+    let mut b = name.bytes();
+    matches!(b.next(), Some(c) if c.is_ascii_uppercase() || c == b'_')
+        && b.all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == b'_')
+}
+
+/// Extract the lowercase host (without port or trailing dot) from an http(s) URL.
+fn url_host(url: &str) -> Option<String> {
+    let rest = url
+        .trim()
+        .strip_prefix("https://")
+        .or_else(|| url.trim().strip_prefix("http://"))?;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let host_port = authority.rsplit('@').next()?;
+    let host = if host_port.starts_with('[') {
+        host_port.split(']').next()?.trim_start_matches('[')
+    } else {
+        host_port.split(':').next()?
+    };
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    (!host.is_empty()).then_some(host)
+}
+
+fn is_openrouter_host(url: &str) -> bool {
+    url_host(url).is_some_and(|h| h == "openrouter.ai" || h.ends_with(".openrouter.ai"))
+}
+
 /// What the log keeps of one reply beside its content.
 struct Usage {
     input_tokens: Option<u64>,
     output_tokens: Option<u64>,
-    /// The provider's own figure (OpenRouter), never one estimated from a price list.
+    /// The provider's own figure (JSON body `usage.cost`), never one estimated from a price list.
     cost_usd: Option<f64>,
 }
 
@@ -211,7 +249,11 @@ impl Usage {
         Usage {
             input_tokens: r.usage.input_tokens,
             output_tokens: r.usage.output_tokens,
-            cost_usd: r.raw.pointer("/usage/cost").and_then(Value::as_f64),
+            cost_usd: r
+                .raw
+                .pointer("/usage/cost")
+                .and_then(Value::as_f64)
+                .filter(|c| c.is_finite() && *c >= 0.0),
         }
     }
 }
@@ -226,6 +268,8 @@ struct Totals {
     cost_usd: f64,
     /// Requests whose provider reported no cost: `cost_usd` is then a lower bound, not a total.
     cost_unknown_requests: u64,
+    /// Requests missing either input or output token counts: token totals are then incomplete.
+    token_unknown_requests: u64,
 }
 
 impl Totals {
@@ -235,6 +279,8 @@ impl Totals {
         self.output_tokens += u.output_tokens.unwrap_or(0);
         self.cost_usd += u.cost_usd.unwrap_or(0.0);
         self.cost_unknown_requests += u64::from(u.cost_usd.is_none());
+        self.token_unknown_requests +=
+            u64::from(u.input_tokens.is_none() || u.output_tokens.is_none());
     }
 }
 
@@ -300,13 +346,32 @@ pub fn openrouter_model(requested: Option<&str>, allow_paid: bool, list: &Value)
 fn endpoint(a: &PlayArgs) -> Result<Endpoint> {
     let mut ep = match a.provider.as_str() {
         "openrouter" => Endpoint::openrouter(),
+        "nvidia" => Endpoint::nvidia(),
+        "openai-chat" => Endpoint::openai_chat(),
         "gemini" => Endpoint::gemini(),
         "local" => Endpoint::local(a.base_url.as_deref().unwrap_or("http://localhost:11434/v1")),
         "openai-responses" => Endpoint::openai_responses(),
         _ => Endpoint::anthropic(),
     };
     if let Some(u) = &a.base_url {
+        anyhow::ensure!(
+            a.provider == "openrouter" || !is_openrouter_host(u),
+            "use --provider openrouter for openrouter.ai so OpenRouter's paid-model spend guard applies"
+        );
+        if matches!(a.provider.as_str(), "openai-chat" | "nvidia") && a.api_key_env.is_none() {
+            bail!(
+                "--base-url with --provider {} requires --api-key-env VAR so the default key is not sent to another host",
+                a.provider
+            );
+        }
         ep.base_url = u.clone();
+    }
+    if let Some(k) = &a.api_key_env {
+        anyhow::ensure!(
+            is_valid_env_name(k),
+            "--api-key-env must be an uppercase env var name like DEEPSEEK_API_KEY (never a raw key)"
+        );
+        ep.key_env = Some(k.clone());
     }
     if let Some(h) = &a.host {
         anyhow::ensure!(
@@ -319,7 +384,7 @@ fn endpoint(a: &PlayArgs) -> Result<Endpoint> {
     if let Some(r) = &a.reasoning {
         anyhow::ensure!(
             ep.provider == llm::Provider::OpenAiChat,
-            "--reasoning works with openrouter and local, not {}",
+            "--reasoning works with OpenAI Chat providers (openrouter, nvidia, openai-chat, local), not {}",
             a.provider
         );
         ep.extra.get_or_insert_with(|| json!({}))["reasoning_effort"] = json!(r);
@@ -823,11 +888,18 @@ fn run_loop(
         if let Some(r) = stop {
             return Ok(r.into());
         }
-        if s.a.allow_paid && s.totals.cost_unknown_requests > 0 {
+        let strict_cost = s.a.allow_paid || (s.a.max_cost_usd > 0.0 && s.a.provider != "local");
+        if strict_cost && s.totals.cost_unknown_requests > 0 {
             return Ok("cost_unknown".into());
         }
         if s.a.max_cost_usd > 0.0 && s.totals.cost_usd > s.a.max_cost_usd {
             return Ok("max_cost".into());
+        }
+        if s.a.max_tokens > 0 && s.totals.token_unknown_requests > 0 {
+            return Ok("tokens_unknown".into());
+        }
+        if s.a.max_tokens > 0 && s.totals.input_tokens + s.totals.output_tokens > s.a.max_tokens {
+            return Ok("max_tokens".into());
         }
         if calls.is_empty() {
             if s.a.after_run() {
@@ -870,6 +942,10 @@ fn now() -> String {
 
 pub fn run(a: PlayArgs) -> Result<()> {
     // Refusals first: nothing below touches the network or the run until they pass.
+    anyhow::ensure!(
+        a.max_cost_usd.is_finite() && a.max_cost_usd >= 0.0,
+        "--max-cost-usd must be a non-negative finite number"
+    );
     if a.provider == "openrouter" {
         if let Some(m) = a.model.as_deref()
             && !m.ends_with(":free")
@@ -883,11 +959,11 @@ pub fn run(a: PlayArgs) -> Result<()> {
     } else if a.max_cost_usd > 0.0
         && matches!(
             a.provider.as_str(),
-            "gemini" | "anthropic" | "openai-responses"
+            "gemini" | "anthropic" | "openai-responses" | "nvidia"
         )
     {
         bail!(
-            "--max-cost-usd is not supported for provider {} (it does not report request cost); use --max-turns or openrouter",
+            "--max-cost-usd is not supported for provider {} (it does not report request cost); use --max-tokens or openrouter",
             a.provider
         );
     }
@@ -896,7 +972,7 @@ pub fn run(a: PlayArgs) -> Result<()> {
     if let Some(name) = ep.key_env.clone()
         && !set(&name)
     {
-        eprintln!("error: {name} is not set; export it and run again");
+        eprintln!("error: {name} is not set; export it (or pass --api-key-env VAR) and run again");
         std::process::exit(2);
     }
     let (model, queue) = if a.provider == "openrouter" {
@@ -935,7 +1011,7 @@ pub fn run(a: PlayArgs) -> Result<()> {
             // the other wire formats want back what the provider signed, and that is never written to a transcript
             anyhow::ensure!(
                 ep.provider == llm::Provider::OpenAiChat,
-                "--resume works with providers of the OpenAI Chat format (openrouter, local), not {}",
+                "--resume works with providers of the OpenAI Chat format (openrouter, nvidia, openai-chat, local), not {}",
                 a.provider
             );
             anyhow::ensure!(
@@ -1044,11 +1120,11 @@ pub fn run(a: PlayArgs) -> Result<()> {
     let end_tick = tick();
     let t = &s.totals;
     let mut seg = json!({
-        "from_tick": from_tick, "provider": a.provider, "base_url": client.endpoint.base_url, "reasoning": a.reasoning, "host": a.host, "model_requested": a.model, "model_used": s.model, "models_skipped": s.skipped.iter().map(|(m, r)| json!({"model": m, "reason": r})).collect::<Vec<_>>(), "model_reported": s.model_reported,
-        "max_turns": a.max_turns, "max_acts": a.max_acts, "max_tool_errors": a.max_tool_errors, "stop_on": a.stop_on, "max_cost_usd": a.max_cost_usd, "allow_paid": a.allow_paid,
+        "from_tick": from_tick, "provider": a.provider, "base_url": client.endpoint.base_url, "api_key_env": client.endpoint.key_env, "reasoning": a.reasoning, "host": a.host, "model_requested": a.model, "model_used": s.model, "models_skipped": s.skipped.iter().map(|(m, r)| json!({"model": m, "reason": r})).collect::<Vec<_>>(), "model_reported": s.model_reported,
+        "max_turns": a.max_turns, "max_acts": a.max_acts, "max_tool_errors": a.max_tool_errors, "max_tokens": a.max_tokens, "stop_on": a.stop_on, "max_cost_usd": a.max_cost_usd, "allow_paid": a.allow_paid,
         "tools": specs.iter().map(|t| &t.name).collect::<Vec<_>>(), "template_id": TEMPLATE_ID, "system_sha256": system_sha, "user_sha256": user_sha,
         "started": started, "ended": now(), "stop_reason": stop_reason, "resumes": s.resumes, "told_placement": told_placement, "why": why, "sees": if ps.picture { "picture" } else { "text" }, "history_steps": history_steps, "to_tick": end_tick,
-        "totals": {"requests": t.requests, "acts": t.acts, "tool_errors": t.tool_errors, "input_tokens": t.input_tokens, "output_tokens": t.output_tokens, "cost_usd": t.cost_usd, "cost_unknown_requests": t.cost_unknown_requests},
+        "totals": {"requests": t.requests, "acts": t.acts, "tool_errors": t.tool_errors, "input_tokens": t.input_tokens, "output_tokens": t.output_tokens, "token_unknown_requests": t.token_unknown_requests, "cost_usd": t.cost_usd, "cost_unknown_requests": t.cost_unknown_requests},
     });
     if a.ask {
         seg["fresh"] = json!(true);
@@ -1350,11 +1426,36 @@ mod tests {
             (
                 t.requests,
                 t.cost_unknown_requests,
+                t.token_unknown_requests,
                 t.cost_usd,
                 t.input_tokens
             ),
-            (3, 1, 0.25, 10)
+            (3, 1, 2, 0.25, 10)
         );
+    }
+
+    #[test]
+    fn env_name_and_host_helpers() {
+        assert!(is_valid_env_name("DEEPSEEK_API_KEY"));
+        assert!(is_valid_env_name("_CUSTOM_2"));
+        for bad in [
+            "",
+            "1BAD",
+            "sk-proj-123",
+            "nvapi-abc",
+            "gsk_FAKEfake123",
+            "hf_abcXYZ123",
+            "lowercase_key",
+            "A=B",
+            "HAS SPACE",
+        ] {
+            assert!(!is_valid_env_name(bad), "should reject {bad:?}");
+        }
+        assert!(is_openrouter_host("https://openrouter.ai/api/v1"));
+        assert!(is_openrouter_host("https://OPENROUTER.AI./api/v1"));
+        assert!(is_openrouter_host("https://api.openrouter.ai:443/v1"));
+        assert!(!is_openrouter_host("https://notopenrouter.ai/api/v1"));
+        assert!(!is_openrouter_host("http://127.0.0.1:8080/v1"));
     }
 
     #[test]
