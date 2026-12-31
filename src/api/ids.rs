@@ -5,45 +5,8 @@
 use super::envelope::{ApiError, Code};
 use crate::config::Game;
 use crate::settings::confine;
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-
-/// The roles that may call the api. Player and writer roles have no entry here, so they can't be named.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum Role {
-    Owner,
-    Operator,
-}
-
-impl Role {
-    /// Fail closed: an explicit `--role owner|operator` or nothing; and when `PLAYTRACE_ROLE` is set
-    /// (the relay sets `player`), it must name the same role, so a player can't pass `--role owner`.
-    #[allow(dead_code)] // tested directly; CLI role parsing is not wired yet
-    pub fn resolve(flag: Option<&str>, env: Option<&str>) -> Result<Role, ApiError> {
-        let refuse = |m: String| {
-            Err(ApiError::new(
-                Code::NotInRole,
-                m,
-                "the api is for the owner and the operator; pass --role owner or --role operator",
-            ))
-        };
-        let role = match flag {
-            Some("owner") => Role::Owner,
-            Some("operator") => Role::Operator,
-            Some(other) => return refuse(format!("role {other:?} may not use the api")),
-            None => return refuse("no role given".into()),
-        };
-        match env.filter(|e| !e.is_empty()) {
-            Some(e) if e != flag.unwrap_or_default() => {
-                refuse(format!("PLAYTRACE_ROLE={e} may not use the api"))
-            }
-            _ => Ok(role),
-        }
-    }
-}
 
 /// One id component: what `notebook::valid_run_id` accepts (exactly one normal path component), restricted to
 /// `[A-Za-z0-9._-]`, not starting with `.`, at most 128 bytes. Accepts non-timestamp run ids such as `probe-ckB-p01`.
@@ -192,15 +155,6 @@ impl Roots {
         r
     }
 
-    #[allow(dead_code)]
-    pub fn game_ids(&self) -> Vec<String> {
-        self.games.keys().cloned().collect()
-    }
-    #[allow(dead_code)]
-    pub fn study_ids(&self) -> Vec<String> {
-        self.studies.keys().cloned().collect()
-    }
-
     fn one(
         map: &BTreeMap<String, Vec<PathBuf>>,
         id: &str,
@@ -311,29 +265,6 @@ impl Roots {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn roles_fail_closed() {
-        assert_eq!(Role::resolve(Some("owner"), None).unwrap(), Role::Owner);
-        assert_eq!(
-            Role::resolve(Some("operator"), Some("operator")).unwrap(),
-            Role::Operator
-        );
-        for (flag, env) in [
-            (None, None),
-            (Some("player"), None),
-            (Some("owner"), Some("player")),
-            (Some("owner"), Some("operator")),
-            (Some("writer"), Some("writer")),
-            (None, Some("owner")),
-        ] {
-            assert_eq!(
-                Role::resolve(flag, env).unwrap_err().code,
-                Code::NotInRole,
-                "{flag:?} {env:?}"
-            );
-        }
-    }
 
     #[test]
     fn components() {

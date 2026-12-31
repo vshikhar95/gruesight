@@ -487,17 +487,12 @@ pub fn show(ctx: &Ctx, req: ShowReq) -> Result<Show, ApiError> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::Role;
     use super::super::tests::{ctx, ok};
     use super::*;
     use serde_json::json;
 
     fn show_json() -> Value {
-        ok(
-            Role::Owner,
-            "study.show",
-            json!({"study": "notes-probe-2026-11-28"}),
-        )
+        ok("study.show", json!({"study": "notes-probe-2026-11-28"}))
     }
 
     #[test]
@@ -667,11 +662,9 @@ mod tests {
         let rows = r#"[{"arm":"A","k":1,"v":1},{"arm":"A","k":2,"v":2},{"arm":"A","k":2,"v":3},{"arm":"A","k":3,"run":"/x/other","v":4}]"#;
         std::fs::write(dir.join("probe-rows.json"), rows).unwrap();
         let c = Ctx {
-            role: Role::Owner,
             roots: Roots::new(&[], &[dir]),
         };
-        let d = super::super::call(&c, "study.show", json!({"study": "syn"}));
-        let (w, d) = (d.warnings.clone(), d.data.unwrap());
+        let d = super::super::tests::call(&c, "study.show", json!({"study": "syn"})).unwrap();
         let cell = &d["cells"][0];
         assert_eq!(
             (cell["n_planned"].clone(), cell["n_ok"].clone()),
@@ -689,7 +682,6 @@ mod tests {
             .collect();
         assert_eq!(vals, vec![json!(1), Value::Null, Value::Null, Value::Null]);
         assert_eq!(d["warnings"].as_array().unwrap().len(), 1);
-        assert_eq!(w.len(), 1, "the envelope mirrors data.warnings");
         assert_eq!(
             (cell["cost_usd"].clone(), d["spend"]["total_usd"].clone()),
             (json!(0.3), json!(0.3))
@@ -699,7 +691,7 @@ mod tests {
 
     #[test]
     fn run_by_basename_prefers_the_game_of_the_path_and_never_guesses() {
-        let c = ctx(Role::Owner);
+        let c = ctx();
         let p = |s: &str| c.roots.run_by_basename(s).map(|r| r.id());
         assert_eq!(
             p("/x/mari0/runs/probe-ckB-p01").as_deref(),
@@ -748,8 +740,8 @@ mod tests {
     #[test]
     fn unknown_study_and_bad_id() {
         for (id, code) in [("nope", "not_found"), ("../x", "usage")] {
-            let e = super::super::call(&ctx(Role::Owner), "study.show", json!({"study": id}));
-            assert_eq!(e.error.unwrap().code.name(), code);
+            let e = super::super::tests::call(&ctx(), "study.show", json!({"study": id}));
+            assert_eq!(e.unwrap_err().code.name(), code);
         }
     }
 

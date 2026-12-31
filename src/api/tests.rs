@@ -8,10 +8,9 @@ pub fn fixtures() -> PathBuf {
 }
 
 /// Games `mari0` and `sdlpop`, study `notes-probe-2026-11-28`.
-pub fn ctx(role: Role) -> Ctx {
+pub fn ctx() -> Ctx {
     let f = fixtures();
     Ctx {
-        role,
         roots: Roots::new(
             &[f.join("mari0"), f.join("sdlpop")],
             &[f.join("studies/notes-probe-2026-11-28")],
@@ -37,16 +36,53 @@ pub fn scratch_run(tag: &str, files: &[(&str, &str)]) -> Ctx {
         std::fs::write(p, text).unwrap();
     }
     Ctx {
-        role: Role::Owner,
         roots: Roots::new(&[game], &[]),
     }
 }
 
+fn typed<Q: serde::de::DeserializeOwned, R: serde::Serialize>(
+    ctx: &Ctx,
+    req: serde_json::Value,
+    f: fn(&Ctx, Q) -> Result<R, ApiError>,
+) -> Result<serde_json::Value, ApiError> {
+    let q: Q = serde_path_to_error::deserialize(req)
+        .map_err(|e| ApiError::usage(format!("bad request: {e}"), "check request fields"))?;
+    serde_json::to_value(f(ctx, q)?).map_err(ApiError::internal)
+}
+
+/// Test-only dispatch for the resources used by `playtrace view`.
+pub fn call(ctx: &Ctx, name: &str, req: serde_json::Value) -> Result<serde_json::Value, ApiError> {
+    match name {
+        "runs.list" => typed(ctx, req, runs::list),
+        "run.show" => typed(ctx, req, runs::show),
+        "run.timeline" => typed(ctx, req, timeline::timeline),
+        "run.observations" => typed(ctx, req, timeline::observations),
+        "run.group" => typed(ctx, req, timeline::group),
+        "study.show" => typed(ctx, req, studies::show),
+        _ => Err(ApiError::usage(
+            format!("no resource {name:?}"),
+            "check resource name",
+        )),
+    }
+}
+
 /// `call` and unwrap the data, panicking with the three-line error.
-pub fn ok(role: Role, name: &str, req: serde_json::Value) -> serde_json::Value {
-    let e = call(&ctx(role), name, req);
-    assert!(e.ok, "{name}: {}", e.text());
-    e.data.unwrap()
+pub fn ok(name: &str, req: serde_json::Value) -> serde_json::Value {
+    call(&ctx(), name, req).unwrap_or_else(|e| panic!("{name}: {}", e.text()))
+}
+
+fn response_schemas() -> Vec<(&'static str, schemars::Schema)> {
+    vec![
+        ("runs.list", schemars::schema_for!(runs::List)),
+        ("run.show", schemars::schema_for!(runs::Show)),
+        ("run.timeline", schemars::schema_for!(timeline::Timeline)),
+        (
+            "run.observations",
+            schemars::schema_for!(timeline::Observations),
+        ),
+        ("run.group", schemars::schema_for!(timeline::Group)),
+        ("study.show", schemars::schema_for!(studies::Show)),
+    ]
 }
 
 /// Every `(definition, property)` that holds an untrusted string outside `Authored`, across all response schemas.
@@ -64,12 +100,9 @@ fn untrusted_without_author() -> std::collections::BTreeSet<String> {
         }
     }
     let mut out = std::collections::BTreeSet::new();
-    for (name, schema) in schemas()
-        .into_iter()
-        .filter(|(n, _)| n.ends_with(".response"))
-    {
+    for (name, schema) in response_schemas() {
         let v = schema.to_value();
-        let root = (name.trim_end_matches(".response").to_string(), &v);
+        let root = (name.to_string(), &v);
         let defs: Vec<(String, &serde_json::Value)> = v
             .get("$defs")
             .and_then(|d| d.as_object())
@@ -119,14 +152,6 @@ const NOT_MODEL_WRITTEN: &[(&str, &str)] = &[
     ("Feedback.question", "the question set or the recorder"),
     ("Feedback.raw", "human"),
     ("Human.player_tag", "human"),
-    (
-        "Kind.correctness",
-        "judge label (advisory; unpopulated until note judge exists)",
-    ),
-    (
-        "Kind.kind",
-        "judge label (advisory; unpopulated until note judge exists)",
-    ),
     ("Mark.label", "game (place names) or a feedback id"),
     ("PerRun.values", "a study script (probe-rows.json)"),
     ("Replay.error", "playtrace replay"),
@@ -151,48 +176,8 @@ fn every_untrusted_field_has_an_author() {
     );
 }
 
-#[test]
-fn role_matrix() {
-    let mut names: Vec<_> = REGISTRY.iter().map(|e| e.name).collect();
-    names.sort();
-    names.dedup();
-    assert_eq!(names.len(), REGISTRY.len(), "duplicate registry names");
-    for e in REGISTRY {
-        // Tier 1 is reads only, open to owner and operator; nothing is open to any other role.
-        assert_eq!(e.tier, 1);
-        assert!(
-            matches!(e.kind, Kind::Read | Kind::ReplayRead),
-            "{}",
-            e.name
-        );
-        assert_eq!(e.roles, &[Role::Owner, Role::Operator], "{}", e.name);
-        // Every entry dispatches (a bad request is `usage`, never "unregistered").
-        let env = call(
-            &ctx(Role::Owner),
-            e.name,
-            serde_json::json!({"no_such_field": 1}),
-        );
-        assert_eq!(env.error.map(|x| x.code), Some(Code::Usage), "{}", e.name);
-    }
-    for (flag, env) in [
-        (None, None),
-        (Some("player"), None),
-        (Some("owner"), Some("player")),
-        (Some("operator"), Some("writer")),
-    ] {
-        assert_eq!(Role::resolve(flag, env).unwrap_err().code, Code::NotInRole);
-    }
-    assert_eq!(
-        call(&ctx(Role::Owner), "study.start", serde_json::json!({}))
-            .error
-            .map(|x| x.code),
-        Some(Code::Usage),
-        "unknown resources are usage"
-    );
-}
-
 /// Plant markers in a copy of the fixtures (adapter argv, a header transcript path, an env var) and call every
-/// resource: no response may carry them, nor any absolute or home path.
+/// viewer resource: no response may carry them, nor any absolute or home path.
 #[test]
 fn no_secrets_or_absolute_paths_in_any_response() {
     let tmp = std::env::temp_dir().join(format!("pt-api-markers-{}", std::process::id()));
@@ -221,7 +206,6 @@ fn no_secrets_or_absolute_paths_in_any_response() {
     // SAFETY: test-only env var; nothing in the api reads the environment.
     unsafe { std::env::set_var("PT_API_SECRET_ENV", "SECRET_ENV_MARK") };
     let c = Ctx {
-        role: Role::Owner,
         roots: Roots::new(
             &[tmp.join("mari0"), tmp.join("sdlpop")],
             &[tmp.join("studies/notes-probe-2026-11-28")],
@@ -229,10 +213,10 @@ fn no_secrets_or_absolute_paths_in_any_response() {
     };
     let mut out = vec![];
     let mut push = |name: &str, req: serde_json::Value| {
-        let e = call(&c, name, req.clone());
-        assert!(e.ok, "{name} {req}: {}", e.text());
-        out.push(serde_json::to_string(&e).unwrap());
-        e.data.unwrap()
+        let data =
+            call(&c, name, req.clone()).unwrap_or_else(|e| panic!("{name} {req}: {}", e.text()));
+        out.push(serde_json::to_string(&data).unwrap());
+        data
     };
     let mut runs = vec![];
     for g in ["mari0", "sdlpop"] {
@@ -249,7 +233,6 @@ fn no_secrets_or_absolute_paths_in_any_response() {
     for r in &runs {
         push("run.show", serde_json::json!({"run": r}));
         push("run.observations", serde_json::json!({"run": r}));
-        push("feedback.list", serde_json::json!({"run": r}));
         let tl = push("run.timeline", serde_json::json!({"run": r, "limit": 1000}));
         let n = tl["groups"].as_array().unwrap().len();
         for i in [0, n / 2, n.saturating_sub(1)]
@@ -266,16 +249,6 @@ fn no_secrets_or_absolute_paths_in_any_response() {
         "study.show",
         serde_json::json!({"study": "notes-probe-2026-11-28"}),
     );
-    for nb in [
-        "mari0/notebook.smoke.jsonl",
-        "study:notes-probe-2026-11-28/B-matched.jsonl",
-        "study:notes-probe-2026-11-28/B-matched-sprobe.p12.pre.jsonl",
-    ] {
-        push(
-            "notebook.show",
-            serde_json::json!({"notebook": nb, "all": true}),
-        );
-    }
     let home = std::env::var("HOME").unwrap();
     for body in &out {
         for bad in [
@@ -371,7 +344,6 @@ pub fn stored_run(tag: &str, evs: &[Ev]) -> (Ctx, rusqlite::Connection) {
     std::fs::write(runs.join("r1/wall.jsonl"), format!("{decoy}\n")).unwrap();
     (
         Ctx {
-            role: Role::Owner,
             roots: Roots::new(&[game], &[]),
         },
         c,

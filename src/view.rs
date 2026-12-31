@@ -8,7 +8,7 @@
 //! - Frames are copied only for groups whose backend row lists one; nothing is rendered.
 //! - A sealed experiment's game dir comes from `--game`, else the workspace's sibling `<game id>` dir.
 
-use crate::api::{self, Ctx, Role, Roots, ids::GameRef, runs, sealed, studies, timeline};
+use crate::api::{self, Ctx, Roots, ids::GameRef, runs, sealed, studies, timeline};
 use anyhow::{Context, Result, bail};
 use base64::Engine;
 use serde_json::{Value, json};
@@ -665,7 +665,6 @@ pub fn run(a: &Args) -> Result<()> {
     let game_dir = explicit.clone().or_else(|| find_game(&target));
     let games: Vec<PathBuf> = game_dir.iter().cloned().collect();
     let ctx = |studies: &[PathBuf]| Ctx {
-        role: Role::Owner,
         roots: Roots::new(&games, studies),
     };
     let err = |e: api::ApiError| anyhow::anyhow!(e.text());
@@ -714,8 +713,7 @@ pub fn run(a: &Args) -> Result<()> {
             let game = explicit.or(sibling);
             let games: Vec<PathBuf> = game.iter().cloned().collect();
             let c = Ctx {
-                role: Role::Owner,
-                roots: Roots::new(&games, &[]),
+                roots: Roots::new(games.as_slice(), &[]),
             };
             let s = sealed::show(&c, &target, game.as_deref()).map_err(err)?;
             if game.is_none() {
