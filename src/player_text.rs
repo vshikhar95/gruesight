@@ -489,9 +489,9 @@ impl Default for Knobs {
             from_tick: 0,
             step_budget: None,
             fork_seq: 0,
-            note_limit: 500,
-            budget_shown: "hidden".into(),
-            claims_told: false,
+            note_limit: crate::settings::DEFAULT_NOTE_LIMIT,
+            budget_shown: crate::settings::DEFAULT_BUDGET_SHOWN.into(),
+            claims_told: crate::settings::DEFAULT_CLAIMS_TOLD,
         }
     }
 }

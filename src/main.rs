@@ -926,6 +926,12 @@ fn run(mut cli: Cli) -> Result<()> {
         Cmd::Config {
             cmd: ConfigCmd::Check { file, json },
         } => {
+            if let Some(role) = settings::role() {
+                return Err(settings::NotInRole(format!(
+                    "`config check` is not allowed in role {role}"
+                ))
+                .into());
+            }
             let checked = settings::check_config(&file)?;
             if json {
                 println!("{}", serde_json::to_string(&checked)?);

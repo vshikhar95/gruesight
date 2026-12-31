@@ -51,7 +51,6 @@ fn run_counts_and_export_agree_through_the_binary() {
     assert_eq!(counts["deaths"], 1);
     assert_eq!(counts["first_death_step"], 1);
     assert_eq!(counts["end_reason"], "step_budget");
-    assert_eq!(counts["outcome"], "completed");
     assert_eq!(counts["transport"], "mcp");
     assert_eq!(
         counts["episodes"][0],
@@ -281,7 +280,7 @@ fn config_check_validates_and_prints_effective_store_defaults() {
         String::from_utf8_lossy(&out.stderr)
     );
     let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(v["ok"], true);
+    assert!(v.get("ok").is_none());
     let sha = v["config_sha256"].as_str().unwrap();
     assert_eq!(sha.len(), 64);
     assert!(plain.contains(&sha[..12]), "{plain} vs {sha}");
@@ -296,6 +295,44 @@ fn config_check_validates_and_prints_effective_store_defaults() {
     assert_eq!(v["store"]["why"], false);
     assert_eq!(v["store"]["sees"], "text");
     assert!(v["store"]["transport"].is_null());
+
+    // Fork-compatible config: `goal_text` without `goal` is accepted (parent supplies `goal`).
+    let fork_cfg = dir.path().join("fork.toml");
+    std::fs::write(&fork_cfg, "[store]\ngoal_text = \"Reach level 2\"\n").unwrap();
+    let out = Command::new(BIN)
+        .args(["config", "check", fork_cfg.to_str().unwrap(), "--json"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    // Lexicon + goal + goal_text is accepted.
+    let lex_ok = dir.path().join("lex_ok.toml");
+    std::fs::write(
+        &lex_ok,
+        "[lexicon]\nfile = \"lex.toml\"\n[store]\ngoal = \"win\"\ngoal_text = \"Win the match\"\n",
+    )
+    .unwrap();
+    let out = Command::new(BIN)
+        .args(["config", "check", lex_ok.to_str().unwrap(), "--json"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    // Player role cannot inspect config files (would expose hidden step_budget).
+    let out = Command::new(BIN)
+        .args(["config", "check", minimal.to_str().unwrap(), "--json"])
+        .env("PLAYTRACE_ROLE", "player")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
 
     let custom = dir.path().join("custom.toml");
     std::fs::write(
@@ -321,6 +358,16 @@ fn config_check_validates_and_prints_effective_store_defaults() {
     for (name, body, needle) in [
         ("bad_preset.toml", "preset = \"nope\"\n", "unknown preset"),
         ("bad_facts.toml", "facts = [\"bogus\"]\n", "facts"),
+        (
+            "strict_with_told.toml",
+            "strict = true\nfacts = [\"told\"]\n",
+            "strict",
+        ),
+        (
+            "lexicon_without_goal_text.toml",
+            "[lexicon]\nfile = \"lex.toml\"\n[store]\ngoal = \"win\"\n",
+            "goal_text",
+        ),
         ("bad_store.toml", "[store]\nnote_limit = 0\n", "at least 1"),
         ("unknown.toml", "not_a_key = 1\n", "unknown field"),
     ] {

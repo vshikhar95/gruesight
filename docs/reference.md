@@ -144,8 +144,8 @@ A run's record is its rows in one SQLite file, `<workspace>/playtrace.db`. The r
 |---|---|
 | `playtrace workspace init` | Create (or check) `$PLAYTRACE_WORKSPACE/playtrace.db`, and nothing else. |
 | `playtrace workspace check --runs <runs folder> [--close-orphans]` | List open runs whose directory has no matching `run.id` (a crash can leave one); with `--close-orphans`, close them `closed_by_harness`. |
-| `playtrace run-counts <run id or dir>` | Print a closed run's steps, ticks, deaths, episodes, `end_reason`, coarse `outcome` (`completed`, `failed`, or `stopped`), and `run_sha256` as JSON. Refuses a run that is still open with exit status 3 (any other failure exits 1). |
-| `playtrace config check <file> [--json]` | Validate a run config file and print its normalized `config_sha256` and effective `[store]` settings (`--json` prints JSON). |
+| `playtrace run-counts <run id or dir>` | Print a closed run's steps, ticks, deaths, episodes and `run_sha256` as JSON. Refuses a run that is still open with exit status 3 (any other failure exits 1). |
+| `playtrace config check <file> [--json]` | Validate a standalone run config file (syntax, keys, preset, `facts` rules, `[store]` values, and `lexicon`+`goal` requiring `goal_text`) and print its normalized `config_sha256` and effective `[store]` settings (`transport` is `null` when unset, since env resolves it at run creation; fork-compatible `goal_text` without `goal` and relative paths are checked on `new`/`fork`). |
 | `playtrace version [--json]` | Print this binary's version, build git sha, and workspace schema identity (`--json` prints `version`, `core_sha`, `schema_version`, `schema_sha`). |
 | `playtrace export <run id or dir> <out>` | Write a run's files (`header.json`, `inputs.jsonl`, `trace.jsonl`, `hashes.jsonl`, `steps.jsonl`) and print `run_sha256`. Refuses a folder inside a git work tree or one that already holds an export. |
 | `playtrace close <run> --reason turn_cap\|closed_by_harness\|quit` | End a run from outside its engine. |

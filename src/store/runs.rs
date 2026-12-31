@@ -47,14 +47,6 @@ impl EndReason {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RunOutcome {
-    Completed,
-    Failed,
-    Stopped,
-}
-
 impl EndReason {
     /// The reason as `run_end` records it in `trace.jsonl`. The store's `adapter_failed` is written under
     /// the file format's existing name, `adapter_error`.
@@ -69,22 +61,6 @@ impl EndReason {
             EndReason::ClosedByHarness => FileEndReason::ClosedByHarness,
             EndReason::AdapterFailed => FileEndReason::AdapterError,
             EndReason::TurnCap => FileEndReason::TurnCap,
-        }
-    }
-
-    /// Coarse outcome class: `completed` (reached a game ending or budget), `failed` (adapter crashed),
-    /// or `stopped` (ended early by player, harness, stuck detector, or turn cap).
-    pub fn outcome(self) -> RunOutcome {
-        match self {
-            EndReason::GoalReached
-            | EndReason::Lost
-            | EndReason::TickBudget
-            | EndReason::StepBudget => RunOutcome::Completed,
-            EndReason::AdapterFailed => RunOutcome::Failed,
-            EndReason::TurnCap
-            | EndReason::PlayerStuck
-            | EndReason::Quit
-            | EndReason::ClosedByHarness => RunOutcome::Stopped,
         }
     }
 }
@@ -190,9 +166,9 @@ impl Default for NewRun {
             ends: Ends::default(),
             step_budget: None,
             turn_cap: None,
-            note_limit: 500,
-            budget_shown: "hidden".into(),
-            claims_told: false,
+            note_limit: crate::settings::DEFAULT_NOTE_LIMIT,
+            budget_shown: crate::settings::DEFAULT_BUDGET_SHOWN.into(),
+            claims_told: crate::settings::DEFAULT_CLAIMS_TOLD,
             step_grain: "call".into(),
             opening_events: vec![],
             opening_hash: None,

@@ -582,7 +582,7 @@ pub struct StoreCfg {
     /// waits for the socket (default `DEFAULT_REBUILD_SECS`). The step deadline is not armed during the replay.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rebuild_secs: Option<u64>,
-    /// `playtrace play` and the codex-cli connector: when the player stops with steps left in the step budget, send it `CONTINUE` and go on (default false; needs `step_budget`).
+    /// `playtrace play` and the codex-cli connector: when the player stops with steps left in the step budget, send it `CONTINUE` and go on (default true).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub continue_until_budget: Option<bool>,
     /// How many reminders in a row, with no step after any of them, a player gets before the run is closed `player_stuck` (default `DEFAULT_MAX_RESUMES`; at least 1).
@@ -622,6 +622,18 @@ pub const DEFAULT_REBUILD_SECS: u64 = 600;
 
 /// Default for `[store] note_limit` (characters, as Unicode scalar values).
 pub const DEFAULT_NOTE_LIMIT: u64 = 500;
+/// Default for `[store] budget_shown`.
+pub const DEFAULT_BUDGET_SHOWN: &str = "hidden";
+/// Default for `[store] claims_told`.
+pub const DEFAULT_CLAIMS_TOLD: bool = false;
+/// Default for `[store] continue_until_budget`.
+pub const DEFAULT_CONTINUE_UNTIL_BUDGET: bool = true;
+/// Default for `[store] told_placement`.
+pub const DEFAULT_TOLD_PLACEMENT: &str = "help";
+/// Default for `[store] why`.
+pub const DEFAULT_WHY: bool = false;
+/// Default for `[store] sees`.
+pub const DEFAULT_SEES: &str = "text";
 /// The most characters a note may be allowed (`[store] note_limit`): one notebook line cannot grow without bound.
 pub const MAX_NOTE_LIMIT: u64 = 4000;
 
@@ -806,6 +818,7 @@ pub struct EffectiveStore {
     pub note_limit: u64,
     pub budget_shown: String,
     pub claims_told: bool,
+    /// Configured `[store] transport`, or `None` when unset (resolved from env at run creation).
     pub transport: Option<String>,
     pub step_deadline_secs: u64,
     pub rebuild_secs: u64,
@@ -819,48 +832,98 @@ pub struct EffectiveStore {
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct CheckedConfig {
-    pub ok: bool,
     pub config_sha256: String,
     pub store: EffectiveStore,
 }
 
-/// Validate a run config file and return its normalized hash and effective `[store]` settings.
+/// Validate a standalone run config file and return its normalized hash and effective `[store]` settings.
+/// Checks rules that depend only on the config file (syntax, keys, preset, `facts` combinations, `[store]` values,
+/// and `lexicon` + `goal` requiring `goal_text`). Fork-compatible keys (`goal_text` without `goal`) and relative
+/// paths (`lexicon.file`, `memory.notebook`) are checked when a run is created.
 pub fn check_config(path: &Path) -> Result<CheckedConfig> {
     let loaded = load_config(path)?;
-    if let Some(p) = &loaded.cfg.preset {
-        preset(p)?;
+    let preset_layer = loaded
+        .cfg
+        .preset
+        .as_deref()
+        .map(preset)
+        .transpose()?
+        .unwrap_or_default();
+    let cfg_facts = loaded
+        .cfg
+        .facts
+        .as_ref()
+        .map(|f| {
+            let spec = if f.is_empty() {
+                "none".to_string()
+            } else {
+                f.join(",")
+            };
+            Facts::parse(&spec).map(Facts::names)
+        })
+        .transpose()
+        .context("config `facts`")?;
+    let mode = loaded.cfg.mode.or(preset_layer.mode).unwrap_or(Mode::Blind);
+    let strict = loaded.cfg.strict.or(preset_layer.strict).unwrap_or(false);
+    let window = loaded
+        .cfg
+        .window
+        .or(preset_layer.window)
+        .unwrap_or(Window::Run);
+    let facts = cfg_facts.or(preset_layer.facts).map_or_else(
+        || Facts::default_for(mode, strict),
+        |n| Facts::from_names(&n),
+    );
+    crate::facts::check_new(strict, &facts, false, Some(window))?;
+
+    let StoreCfg {
+        goal,
+        goal_text,
+        lose,
+        tick_budget,
+        step_budget,
+        turn_cap,
+        note_limit,
+        budget_shown,
+        claims_told,
+        transport,
+        step_deadline_secs,
+        rebuild_secs,
+        continue_until_budget,
+        max_resumes,
+        told_placement,
+        why,
+        history_steps,
+        sees,
+    } = loaded.cfg.store.unwrap_or_default();
+
+    if loaded.cfg.lexicon.is_some() && goal.is_some() && goal_text.is_none() {
+        bail!(
+            "a run with a lexicon needs store.goal_text: without it the player would read the goal in the game's own words"
+        );
     }
-    if let Some(f) = &loaded.cfg.facts {
-        let spec = if f.is_empty() {
-            "none".to_string()
-        } else {
-            f.join(",")
-        };
-        Facts::parse(&spec).context("config `facts`")?;
-    }
-    let st = loaded.cfg.store.unwrap_or_default();
+
     let store = EffectiveStore {
-        goal: st.goal,
-        goal_text: st.goal_text,
-        lose: st.lose,
-        tick_budget: st.tick_budget,
-        step_budget: st.step_budget,
-        turn_cap: st.turn_cap,
-        note_limit: st.note_limit.unwrap_or(DEFAULT_NOTE_LIMIT),
-        budget_shown: st.budget_shown.unwrap_or_else(|| "hidden".into()),
-        claims_told: st.claims_told.unwrap_or(false),
-        transport: st.transport,
-        step_deadline_secs: st.step_deadline_secs.unwrap_or(DEFAULT_STEP_DEADLINE_SECS),
-        rebuild_secs: st.rebuild_secs.unwrap_or(DEFAULT_REBUILD_SECS),
-        continue_until_budget: st.continue_until_budget.unwrap_or(true),
-        max_resumes: st.max_resumes.unwrap_or(DEFAULT_MAX_RESUMES),
-        told_placement: st.told_placement.unwrap_or_else(|| "help".into()),
-        why: st.why.unwrap_or(false),
-        history_steps: st.history_steps,
-        sees: st.sees.unwrap_or_else(|| "text".into()),
+        goal,
+        goal_text,
+        lose,
+        tick_budget,
+        step_budget,
+        turn_cap,
+        note_limit: note_limit.unwrap_or(DEFAULT_NOTE_LIMIT),
+        budget_shown: budget_shown.unwrap_or_else(|| DEFAULT_BUDGET_SHOWN.into()),
+        claims_told: claims_told.unwrap_or(DEFAULT_CLAIMS_TOLD),
+        transport,
+        step_deadline_secs: step_deadline_secs.unwrap_or(DEFAULT_STEP_DEADLINE_SECS),
+        rebuild_secs: rebuild_secs.unwrap_or(DEFAULT_REBUILD_SECS),
+        continue_until_budget: continue_until_budget.unwrap_or(DEFAULT_CONTINUE_UNTIL_BUDGET),
+        max_resumes: max_resumes.unwrap_or(DEFAULT_MAX_RESUMES),
+        told_placement: told_placement.unwrap_or_else(|| DEFAULT_TOLD_PLACEMENT.into()),
+        why: why.unwrap_or(DEFAULT_WHY),
+        history_steps,
+        sees: sees.unwrap_or_else(|| DEFAULT_SEES.into()),
     };
     Ok(CheckedConfig {
-        ok: true,
         config_sha256: loaded.sha256,
         store,
     })
@@ -1357,7 +1420,8 @@ pub fn resume_settings(dir: &Path) -> Result<(bool, u64)> {
         None => StoreCfg::default(),
     };
     Ok((
-        st.continue_until_budget.unwrap_or(true),
+        st.continue_until_budget
+            .unwrap_or(DEFAULT_CONTINUE_UNTIL_BUDGET),
         st.max_resumes.unwrap_or(DEFAULT_MAX_RESUMES),
     ))
 }
@@ -1380,12 +1444,14 @@ pub fn play_settings(dir: &Path) -> Result<PlaySettings> {
         None => StoreCfg::default(),
     };
     Ok(PlaySettings {
-        told_placement: st.told_placement.unwrap_or_else(|| "help".into()),
-        why: st.why.unwrap_or(false),
+        told_placement: st
+            .told_placement
+            .unwrap_or_else(|| DEFAULT_TOLD_PLACEMENT.into()),
+        why: st.why.unwrap_or(DEFAULT_WHY),
         history_steps: st
             .history_steps
             .map(|n| usize::try_from(n).unwrap_or(usize::MAX)),
-        picture: st.sees.as_deref() == Some("picture"),
+        picture: st.sees.as_deref().unwrap_or(DEFAULT_SEES) == "picture",
     })
 }
 
@@ -1741,5 +1807,34 @@ mod tests {
             config_sha(&cfg).unwrap(),
             "c28d363a9bb25c0733af9960b28c3b99c3e48604eacf8b94ea2cb901fc4596c2"
         );
+    }
+
+    #[test]
+    fn check_config_defaults_match_runtime_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("empty.toml");
+        std::fs::write(&path, "").unwrap();
+        let checked = check_config(&path).unwrap().store;
+
+        let new_run = crate::store::runs::NewRun::default();
+        let knobs = crate::player_text::Knobs::default();
+        let (step_deadline_secs, rebuild_secs) = daemon_timing(dir.path());
+        let (continue_until_budget, max_resumes) = resume_settings(dir.path()).unwrap();
+        let play = play_settings(dir.path()).unwrap();
+
+        assert_eq!(checked.note_limit, new_run.note_limit);
+        assert_eq!(checked.note_limit, knobs.note_limit);
+        assert_eq!(checked.budget_shown, new_run.budget_shown);
+        assert_eq!(checked.budget_shown, knobs.budget_shown);
+        assert_eq!(checked.claims_told, new_run.claims_told);
+        assert_eq!(checked.claims_told, knobs.claims_told);
+        assert_eq!(checked.step_deadline_secs, step_deadline_secs);
+        assert_eq!(checked.rebuild_secs, rebuild_secs);
+        assert_eq!(checked.continue_until_budget, continue_until_budget);
+        assert_eq!(checked.max_resumes, max_resumes);
+        assert_eq!(checked.told_placement, play.told_placement);
+        assert_eq!(checked.why, play.why);
+        assert_eq!(checked.sees == "picture", play.picture);
+        assert_eq!(checked.history_steps, None);
     }
 }
