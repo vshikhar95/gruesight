@@ -28,15 +28,18 @@ const TEMPLATE_ID: &str = "player-2";
 pub struct PlayArgs {
     #[command(flatten)]
     pub bind: BindArgs,
-    #[arg(long, value_parser = ["openrouter", "gemini", "local", "openai-responses", "anthropic"])]
+    #[arg(long, value_parser = ["openrouter", "nvidia", "openai-chat", "gemini", "local", "openai-responses", "anthropic"])]
     pub provider: String,
-    /// Override the provider's base URL (local defaults to http://localhost:11434/v1).
+    /// Override the provider's base URL (local defaults to http://localhost:11434/v1; nvidia to https://integrate.api.nvidia.com/v1; openai-chat to https://api.openai.com/v1).
     #[arg(long)]
     pub base_url: Option<String>,
+    /// Override the env var name holding the API key (e.g. DEEPSEEK_API_KEY, LITELLM_API_KEY). Must be a valid env var name, never the key itself.
+    #[arg(long, value_name = "VAR")]
+    pub api_key_env: Option<String>,
     /// Model id (openrouter: default is the free tool model with the largest context).
     #[arg(long)]
     pub model: Option<String>,
-    /// How long the model thinks before it answers, sent as `reasoning_effort` (openrouter and local; `none` turns it off where the server can). Default: the server's own.
+    /// How long the model thinks before it answers, sent as `reasoning_effort` (openrouter, nvidia, openai-chat and local; `none` turns it off where the server can). Default: the server's own.
     #[arg(long, value_parser = ["none", "low", "medium", "high"])]
     pub reasoning: Option<String>,
     /// OpenRouter only: the one host that serves the model (as OpenRouter names it), so that every request of an experiment runs on the same build at the same price.
@@ -51,12 +54,21 @@ pub struct PlayArgs {
     /// Stop after this many consecutive tool errors.
     #[arg(long, default_value_t = 5)]
     pub max_tool_errors: u32,
+    /// Stop when cumulative input + output tokens exceed this (0 = no cap; works on every provider). Checked after each request.
+    #[arg(long, default_value_t = 0)]
+    pub max_tokens: u64,
     /// Stop once a step brought this event of the game, e.g. `death` or `room[name=Exit]` (repeatable): the goal is reached, or the game is lost.
     #[arg(long, value_name = "KIND[key=value]")]
     pub stop_on: Vec<String>,
-    /// Stop when the provider-reported cumulative cost exceeds this (0 = no cap; needed with --allow-paid). Checked after each request, so it can overshoot by one request.
+    /// Stop when cumulative cost exceeds this (0 = no cap; needed with --allow-paid). Uses provider-reported cost when present, else --input-usd-per-mtok / --output-usd-per-mtok. Checked after each request.
     #[arg(long, default_value_t = 0.0)]
     pub max_cost_usd: f64,
+    /// Optional input token price in USD per 1M tokens (used with --output-usd-per-mtok when the provider does not report request cost).
+    #[arg(long, value_name = "USD")]
+    pub input_usd_per_mtok: Option<f64>,
+    /// Optional output token price in USD per 1M tokens (used with --input-usd-per-mtok when the provider does not report request cost).
+    #[arg(long, value_name = "USD")]
+    pub output_usd_per_mtok: Option<f64>,
     /// Permit a paid OpenRouter model (needs --max-cost-usd > 0; stops immediately if a response omits cost).
     #[arg(long)]
     pub allow_paid: bool,
@@ -198,20 +210,84 @@ fn finish_name(f: FinishReason) -> String {
     }
 }
 
+/// Caller-supplied per-million-token prices, used only when a provider omits request cost.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Rates {
+    input_usd_per_mtok: f64,
+    output_usd_per_mtok: f64,
+}
+
+fn parse_rates(a: &PlayArgs) -> Result<Option<Rates>> {
+    match (a.input_usd_per_mtok, a.output_usd_per_mtok) {
+        (None, None) => Ok(None),
+        (Some(inp), Some(out)) => {
+            anyhow::ensure!(
+                inp.is_finite() && inp >= 0.0,
+                "--input-usd-per-mtok must be a non-negative finite number"
+            );
+            anyhow::ensure!(
+                out.is_finite() && out >= 0.0,
+                "--output-usd-per-mtok must be a non-negative finite number"
+            );
+            Ok(Some(Rates {
+                input_usd_per_mtok: inp,
+                output_usd_per_mtok: out,
+            }))
+        }
+        _ => bail!("--input-usd-per-mtok and --output-usd-per-mtok must be given together"),
+    }
+}
+
+/// POSIX env var identifier check: prevents passing a raw API key (`sk-...`, `nvapi-...`) to `--api-key-env`.
+fn is_valid_env_name(name: &str) -> bool {
+    let mut b = name.bytes();
+    matches!(b.next(), Some(c) if c.is_ascii_alphabetic() || c == b'_')
+        && b.all(|c| c.is_ascii_alphanumeric() || c == b'_')
+}
+
 /// What the log keeps of one reply beside its content.
 struct Usage {
     input_tokens: Option<u64>,
     output_tokens: Option<u64>,
-    /// The provider's own figure (OpenRouter), never one estimated from a price list.
+    /// Provider-reported cost (OpenRouter, LiteLLM), else computed from caller-supplied `--input-usd-per-mtok`/`--output-usd-per-mtok`.
     cost_usd: Option<f64>,
+    cost_source: &'static str,
 }
 
 impl Usage {
-    fn of(r: &CompletionResponse) -> Usage {
+    fn of(r: &CompletionResponse, rates: Option<Rates>) -> Usage {
+        Self::from_parts(
+            r.usage.input_tokens,
+            r.usage.output_tokens,
+            r.raw.pointer("/usage/cost").and_then(Value::as_f64),
+            rates,
+        )
+    }
+
+    fn from_parts(
+        input_tokens: Option<u64>,
+        output_tokens: Option<u64>,
+        provider_cost: Option<f64>,
+        rates: Option<Rates>,
+    ) -> Usage {
+        let (cost_usd, cost_source) = match provider_cost.filter(|c| c.is_finite() && *c >= 0.0) {
+            Some(c) => (Some(c), "provider"),
+            None => match (rates, input_tokens, output_tokens) {
+                (Some(rt), Some(inp), Some(out)) => (
+                    Some(
+                        (inp as f64) * rt.input_usd_per_mtok / 1_000_000.0
+                            + (out as f64) * rt.output_usd_per_mtok / 1_000_000.0,
+                    ),
+                    "rates",
+                ),
+                _ => (None, "none"),
+            },
+        };
         Usage {
-            input_tokens: r.usage.input_tokens,
-            output_tokens: r.usage.output_tokens,
-            cost_usd: r.raw.pointer("/usage/cost").and_then(Value::as_f64),
+            input_tokens,
+            output_tokens,
+            cost_usd,
+            cost_source,
         }
     }
 }
@@ -300,6 +376,8 @@ pub fn openrouter_model(requested: Option<&str>, allow_paid: bool, list: &Value)
 fn endpoint(a: &PlayArgs) -> Result<Endpoint> {
     let mut ep = match a.provider.as_str() {
         "openrouter" => Endpoint::openrouter(),
+        "nvidia" => Endpoint::nvidia(),
+        "openai-chat" => Endpoint::openai_chat(),
         "gemini" => Endpoint::gemini(),
         "local" => Endpoint::local(a.base_url.as_deref().unwrap_or("http://localhost:11434/v1")),
         "openai-responses" => Endpoint::openai_responses(),
@@ -307,6 +385,13 @@ fn endpoint(a: &PlayArgs) -> Result<Endpoint> {
     };
     if let Some(u) = &a.base_url {
         ep.base_url = u.clone();
+    }
+    if let Some(k) = &a.api_key_env {
+        anyhow::ensure!(
+            is_valid_env_name(k),
+            "--api-key-env must be an env var name (e.g. DEEPSEEK_API_KEY), not a raw key or empty string"
+        );
+        ep.key_env = Some(k.clone());
     }
     if let Some(h) = &a.host {
         anyhow::ensure!(
@@ -319,7 +404,7 @@ fn endpoint(a: &PlayArgs) -> Result<Endpoint> {
     if let Some(r) = &a.reasoning {
         anyhow::ensure!(
             ep.provider == llm::Provider::OpenAiChat,
-            "--reasoning works with openrouter and local, not {}",
+            "--reasoning works with OpenAI Chat providers (openrouter, nvidia, openai-chat, local), not {}",
             a.provider
         );
         ep.extra.get_or_insert_with(|| json!({}))["reasoning_effort"] = json!(r);
@@ -639,6 +724,7 @@ struct Session<'a> {
     exhausted: bool,
     specs: &'a [ToolDefinition],
     model_reported: Option<String>,
+    rates: Option<Rates>,
     totals: Totals,
     /// The reminders sent (`remind`).
     resumes: u64,
@@ -710,7 +796,7 @@ fn run_loop(
             }
         };
         let latency_ms = t0.elapsed().as_millis() as u64;
-        let usage = Usage::of(&reply);
+        let usage = Usage::of(&reply, s.rates);
         s.totals.add_usage(&usage);
         let model = reply.origin.response_model.clone();
         if model.is_some() {
@@ -811,7 +897,7 @@ fn run_loop(
             s.say(tr, &m)?;
             msgs.push(m);
         }
-        let mut entry = json!({"turn": turn, "t_wall": humantime::format_rfc3339_millis(SystemTime::now()).to_string(), "model_requested": s.model, "model": model, "usage": {"input_tokens": usage.input_tokens, "output_tokens": usage.output_tokens}, "cost_usd": usage.cost_usd,
+        let mut entry = json!({"turn": turn, "t_wall": humantime::format_rfc3339_millis(SystemTime::now()).to_string(), "model_requested": s.model, "model": model, "usage": {"input_tokens": usage.input_tokens, "output_tokens": usage.output_tokens}, "cost_usd": usage.cost_usd, "cost_source": usage.cost_source,
                 "finish": finish, "latency_ms": latency_ms, "retries": retries, "reasoning": reasoning, "calls": logged}); // null: the provider returned none
         if s.told_every_turn.is_some() {
             entry["told_shown"] = json!(true);
@@ -823,11 +909,15 @@ fn run_loop(
         if let Some(r) = stop {
             return Ok(r.into());
         }
-        if s.a.allow_paid && s.totals.cost_unknown_requests > 0 {
+        let strict_cost = s.a.allow_paid || (s.a.max_cost_usd > 0.0 && s.a.provider != "local");
+        if strict_cost && s.totals.cost_unknown_requests > 0 {
             return Ok("cost_unknown".into());
         }
         if s.a.max_cost_usd > 0.0 && s.totals.cost_usd > s.a.max_cost_usd {
             return Ok("max_cost".into());
+        }
+        if s.a.max_tokens > 0 && s.totals.input_tokens + s.totals.output_tokens > s.a.max_tokens {
+            return Ok("max_tokens".into());
         }
         if calls.is_empty() {
             if s.a.after_run() {
@@ -870,6 +960,11 @@ fn now() -> String {
 
 pub fn run(a: PlayArgs) -> Result<()> {
     // Refusals first: nothing below touches the network or the run until they pass.
+    anyhow::ensure!(
+        a.max_cost_usd.is_finite() && a.max_cost_usd >= 0.0,
+        "--max-cost-usd must be a non-negative finite number"
+    );
+    let rates = parse_rates(&a)?;
     if a.provider == "openrouter" {
         if let Some(m) = a.model.as_deref()
             && !m.ends_with(":free")
@@ -881,13 +976,14 @@ pub fn run(a: PlayArgs) -> Result<()> {
             bail!("--allow-paid needs --max-cost-usd > 0");
         }
     } else if a.max_cost_usd > 0.0
+        && rates.is_none()
         && matches!(
             a.provider.as_str(),
             "gemini" | "anthropic" | "openai-responses"
         )
     {
         bail!(
-            "--max-cost-usd is not supported for provider {} (it does not report request cost); use --max-turns or openrouter",
+            "--max-cost-usd is not supported for provider {} without --input-usd-per-mtok and --output-usd-per-mtok (it does not report request cost); pass per-token rates, --max-tokens, or use openrouter",
             a.provider
         );
     }
@@ -896,7 +992,7 @@ pub fn run(a: PlayArgs) -> Result<()> {
     if let Some(name) = ep.key_env.clone()
         && !set(&name)
     {
-        eprintln!("error: {name} is not set; export it and run again");
+        eprintln!("error: {name} is not set; export it (or pass --api-key-env VAR) and run again");
         std::process::exit(2);
     }
     let (model, queue) = if a.provider == "openrouter" {
@@ -935,7 +1031,7 @@ pub fn run(a: PlayArgs) -> Result<()> {
             // the other wire formats want back what the provider signed, and that is never written to a transcript
             anyhow::ensure!(
                 ep.provider == llm::Provider::OpenAiChat,
-                "--resume works with providers of the OpenAI Chat format (openrouter, local), not {}",
+                "--resume works with providers of the OpenAI Chat format (openrouter, nvidia, openai-chat, local), not {}",
                 a.provider
             );
             anyhow::ensure!(
@@ -1027,6 +1123,7 @@ pub fn run(a: PlayArgs) -> Result<()> {
         exhausted: false,
         specs: &specs,
         model_reported: None,
+        rates,
         totals: Totals::default(),
         resumes: 0,
         told_every_turn: (told_placement == "every_turn").then_some(told.clone()),
@@ -1044,8 +1141,8 @@ pub fn run(a: PlayArgs) -> Result<()> {
     let end_tick = tick();
     let t = &s.totals;
     let mut seg = json!({
-        "from_tick": from_tick, "provider": a.provider, "base_url": client.endpoint.base_url, "reasoning": a.reasoning, "host": a.host, "model_requested": a.model, "model_used": s.model, "models_skipped": s.skipped.iter().map(|(m, r)| json!({"model": m, "reason": r})).collect::<Vec<_>>(), "model_reported": s.model_reported,
-        "max_turns": a.max_turns, "max_acts": a.max_acts, "max_tool_errors": a.max_tool_errors, "stop_on": a.stop_on, "max_cost_usd": a.max_cost_usd, "allow_paid": a.allow_paid,
+        "from_tick": from_tick, "provider": a.provider, "base_url": client.endpoint.base_url, "api_key_env": client.endpoint.key_env, "reasoning": a.reasoning, "host": a.host, "model_requested": a.model, "model_used": s.model, "models_skipped": s.skipped.iter().map(|(m, r)| json!({"model": m, "reason": r})).collect::<Vec<_>>(), "model_reported": s.model_reported,
+        "max_turns": a.max_turns, "max_acts": a.max_acts, "max_tool_errors": a.max_tool_errors, "max_tokens": a.max_tokens, "stop_on": a.stop_on, "max_cost_usd": a.max_cost_usd, "input_usd_per_mtok": a.input_usd_per_mtok, "output_usd_per_mtok": a.output_usd_per_mtok, "allow_paid": a.allow_paid,
         "tools": specs.iter().map(|t| &t.name).collect::<Vec<_>>(), "template_id": TEMPLATE_ID, "system_sha256": system_sha, "user_sha256": user_sha,
         "started": started, "ended": now(), "stop_reason": stop_reason, "resumes": s.resumes, "told_placement": told_placement, "why": why, "sees": if ps.picture { "picture" } else { "text" }, "history_steps": history_steps, "to_tick": end_tick,
         "totals": {"requests": t.requests, "acts": t.acts, "tool_errors": t.tool_errors, "input_tokens": t.input_tokens, "output_tokens": t.output_tokens, "cost_usd": t.cost_usd, "cost_unknown_requests": t.cost_unknown_requests},
@@ -1265,7 +1362,7 @@ mod tests {
                 "{provider:?}"
             );
             assert_eq!(
-                Usage::of(&r).cost_usd,
+                Usage::of(&r, None).cost_usd,
                 (provider == Provider::OpenAiChat).then_some(0.5),
                 "only a reported cost counts"
             );
@@ -1335,14 +1432,17 @@ mod tests {
             input_tokens: Some(5),
             output_tokens: Some(1),
             cost_usd: Some(0.25),
+            cost_source: "provider",
         });
         t.add_usage(&Usage {
             input_tokens: Some(5),
             output_tokens: None,
             cost_usd: None,
+            cost_source: "none",
         });
         t.add_usage(&Usage {
             cost_usd: Some(0.0),
+            cost_source: "rates",
             input_tokens: None,
             output_tokens: None,
         });
@@ -1355,6 +1455,30 @@ mod tests {
             ),
             (3, 1, 0.25, 10)
         );
+    }
+
+    #[test]
+    fn env_name_and_rate_cost_helpers() {
+        assert!(is_valid_env_name("DEEPSEEK_API_KEY"));
+        assert!(is_valid_env_name("_CUSTOM_2"));
+        for bad in ["", "1BAD", "sk-proj-123", "nvapi-abc", "A=B", "HAS SPACE"] {
+            assert!(!is_valid_env_name(bad), "should reject {bad:?}");
+        }
+        let rates = Rates {
+            input_usd_per_mtok: 2.0,
+            output_usd_per_mtok: 8.0,
+        };
+        let u = Usage::from_parts(Some(500_000), Some(250_000), None, Some(rates));
+        assert_eq!(u.cost_source, "rates");
+        assert!((u.cost_usd.unwrap() - 3.0).abs() < 1e-12);
+
+        // Provider-reported cost takes precedence over rate estimates.
+        let u2 = Usage::from_parts(Some(500_000), Some(250_000), Some(1.25), Some(rates));
+        assert_eq!((u2.cost_source, u2.cost_usd), ("provider", Some(1.25)));
+
+        // Missing token counts with rates still produces unknown cost.
+        let u3 = Usage::from_parts(Some(500_000), None, None, Some(rates));
+        assert_eq!((u3.cost_source, u3.cost_usd), ("none", None));
     }
 
     #[test]

@@ -1772,3 +1772,314 @@ fn stop_on_an_event_ends_the_play() {
         String::from_utf8_lossy(&out.stderr)
     );
 }
+
+#[test]
+fn openai_chat_and_nvidia_work_with_custom_api_key_env_and_reject_raw_keys() {
+    let (g, run) = new_run("play_nvidia_missing_key");
+    let _stop = Stop(run.clone());
+    let out = Std::new(BIN)
+        .args([
+            "play",
+            "--run",
+            &run,
+            "--game",
+            g.to_str().unwrap(),
+            "--provider",
+            "nvidia",
+            "--model",
+            "meta/llama-3.3-70b-instruct",
+        ])
+        .env_remove("NVIDIA_API_KEY")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("NVIDIA_API_KEY") && err.contains("--api-key-env"),
+        "{err}"
+    );
+
+    // Raw key passed to --api-key-env is refused before any request.
+    let out = pt(&[
+        "play",
+        "--run",
+        &run,
+        "--game",
+        g.to_str().unwrap(),
+        "--provider",
+        "openai-chat",
+        "--api-key-env",
+        "sk-proj-secret",
+        "--model",
+        "deepseek-chat",
+    ]);
+    assert!(!out.status.success());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("--api-key-env"), "{err}");
+
+    // NVIDIA preset works with NVIDIA_API_KEY and --base-url.
+    let (base, seen) = mock(vec![
+        call_reply("c1", "step", r#"{"action":"hold right 2"}"#),
+        text_reply("done"),
+    ]);
+    let out = Std::new(BIN)
+        .args([
+            "play",
+            "--run",
+            &run,
+            "--game",
+            g.to_str().unwrap(),
+            "--provider",
+            "nvidia",
+            "--base-url",
+            &base,
+            "--model",
+            "meta/llama-3.3-70b-instruct",
+        ])
+        .env("NVIDIA_API_KEY", "nv-test-key")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(seen.lock().unwrap().len(), 2);
+
+    // Generic openai-chat works with custom --api-key-env and --reasoning.
+    let (g2, run2) = new_run("play_openai_chat");
+    let _stop2 = Stop(run2.clone());
+    let (base2, seen2) = mock(vec![
+        call_reply("c1", "step", r#"{"action":"hold right 2"}"#),
+        text_reply("done"),
+    ]);
+    let out2 = Std::new(BIN)
+        .args([
+            "play",
+            "--run",
+            &run2,
+            "--game",
+            g2.to_str().unwrap(),
+            "--provider",
+            "openai-chat",
+            "--base-url",
+            &base2,
+            "--api-key-env",
+            "DEEPSEEK_API_KEY",
+            "--model",
+            "deepseek-chat",
+            "--reasoning",
+            "low",
+        ])
+        .env("DEEPSEEK_API_KEY", "ds-test-key")
+        .output()
+        .unwrap();
+    assert!(
+        out2.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out2.stderr)
+    );
+    assert_eq!(seen2.lock().unwrap()[0]["reasoning_effort"], "low");
+    let cfgj: Value = serde_json::from_str(
+        &fs::read_to_string(Path::new(&run2).join("play/config.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(cfgj["segments"][0]["provider"], "openai-chat");
+    assert_eq!(cfgj["segments"][0]["api_key_env"], "DEEPSEEK_API_KEY");
+}
+
+#[test]
+fn max_tokens_stops_play_on_any_provider() {
+    let (g, run) = new_run("play_max_tokens");
+    let _stop = Stop(run.clone());
+    // Each call_reply reports 10 input + 2 output = 12 tokens; 2 requests = 24 > 20.
+    let (base, seen) = mock(
+        (0..5)
+            .map(|i| call_reply(&format!("t{i}"), "step", r#"{"action":"hold right 2"}"#))
+            .collect(),
+    );
+    let out = play(&run, &g, &base, &["--max-tokens", "20", "--max-turns", "5"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(seen.lock().unwrap().len(), 2);
+    let cfgj: Value = serde_json::from_str(
+        &fs::read_to_string(Path::new(&run).join("play/config.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(cfgj["segments"][0]["stop_reason"], "max_tokens");
+    assert_eq!(cfgj["segments"][0]["max_tokens"], 20);
+}
+
+#[test]
+fn rate_flags_enable_max_cost_usd_and_openai_chat_fails_closed() {
+    let (g, run) = new_run("play_rate_guard");
+    let _stop = Stop(run.clone());
+
+    // Passing only one rate flag is refused upfront.
+    let out = pt(&[
+        "play",
+        "--run",
+        &run,
+        "--game",
+        g.to_str().unwrap(),
+        "--provider",
+        "anthropic",
+        "--model",
+        "claude-sonnet",
+        "--input-usd-per-mtok",
+        "3.0",
+    ]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("must be given together"));
+
+    // openai-chat with --max-cost-usd fails closed on cost_unknown when the server omits usage.cost.
+    let (base_u, seen_u) = mock(
+        (0..4)
+            .map(|i| call_reply(&format!("u{i}"), "step", r#"{"action":"hold right 2"}"#))
+            .collect(),
+    );
+    let out_u = Std::new(BIN)
+        .args([
+            "play",
+            "--run",
+            &run,
+            "--game",
+            g.to_str().unwrap(),
+            "--provider",
+            "openai-chat",
+            "--base-url",
+            &base_u,
+            "--model",
+            "deepseek-chat",
+            "--max-cost-usd",
+            "0.5",
+            "--max-turns",
+            "4",
+        ])
+        .env("OPENAI_API_KEY", "test-key")
+        .output()
+        .unwrap();
+    assert!(
+        out_u.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out_u.stderr)
+    );
+    assert_eq!(seen_u.lock().unwrap().len(), 1);
+    let cfg_u: Value = serde_json::from_str(
+        &fs::read_to_string(Path::new(&run).join("play/config.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(cfg_u["segments"][0]["stop_reason"], "cost_unknown");
+
+    // openai-chat with a proxy returning usage.cost (e.g. LiteLLM) enforces max_cost with cost_source = provider.
+    let (g2, run2) = new_run("play_litellm_cost");
+    let _stop2 = Stop(run2.clone());
+    let priced = |i: usize| {
+        let mut r = call_reply(&format!("p{i}"), "step", r#"{"action":"hold right 2"}"#);
+        r["usage"]["cost"] = json!(0.3);
+        r
+    };
+    let (base_p, seen_p) = mock((0..4).map(priced).collect());
+    let out_p = Std::new(BIN)
+        .args([
+            "play",
+            "--run",
+            &run2,
+            "--game",
+            g2.to_str().unwrap(),
+            "--provider",
+            "openai-chat",
+            "--base-url",
+            &base_p,
+            "--model",
+            "bedrock/claude",
+            "--max-cost-usd",
+            "0.5",
+            "--max-turns",
+            "4",
+        ])
+        .env("OPENAI_API_KEY", "test-key")
+        .output()
+        .unwrap();
+    assert!(
+        out_p.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out_p.stderr)
+    );
+    assert_eq!(seen_p.lock().unwrap().len(), 2);
+    let log_p: Value = serde_json::from_str(
+        fs::read_to_string(Path::new(&run2).join("play/log.jsonl"))
+            .unwrap()
+            .lines()
+            .next()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(log_p["cost_source"], "provider");
+
+    // Direct provider (anthropic) with caller-supplied rates enforces --max-cost-usd cleanly.
+    let (g3, run3) = new_run("play_anthropic_rates");
+    let _stop3 = Stop(run3.clone());
+    let anth = |i: usize| {
+        json!({
+            "id": format!("msg_{i}"),
+            "type": "message",
+            "role": "assistant",
+            "model": "claude-mock",
+            "content": [{"type": "tool_use", "id": format!("c{i}"), "name": "step", "input": {"action": "hold right 2"}}],
+            "stop_reason": "tool_use",
+            "usage": {"input_tokens": 1000, "output_tokens": 500}
+        })
+    };
+    // 1000 * $20/M + 500 * $40/M = $0.02 + $0.02 = $0.04 per request -> 2 requests = $0.08 > $0.05.
+    let (base_a, seen_a) = mock((0..4).map(anth).collect());
+    let out_a = Std::new(BIN)
+        .args([
+            "play",
+            "--run",
+            &run3,
+            "--game",
+            g3.to_str().unwrap(),
+            "--provider",
+            "anthropic",
+            "--base-url",
+            &base_a,
+            "--model",
+            "claude-mock",
+            "--max-cost-usd",
+            "0.05",
+            "--input-usd-per-mtok",
+            "20",
+            "--output-usd-per-mtok",
+            "40",
+            "--max-turns",
+            "4",
+        ])
+        .env("ANTHROPIC_API_KEY", "test-key")
+        .output()
+        .unwrap();
+    assert!(
+        out_a.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out_a.stderr)
+    );
+    assert_eq!(seen_a.lock().unwrap().len(), 2);
+    let cfg_a: Value = serde_json::from_str(
+        &fs::read_to_string(Path::new(&run3).join("play/config.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(cfg_a["segments"][0]["stop_reason"], "max_cost");
+    let log_a: Value = serde_json::from_str(
+        fs::read_to_string(Path::new(&run3).join("play/log.jsonl"))
+            .unwrap()
+            .lines()
+            .next()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(log_a["cost_source"], "rates");
+    assert!((log_a["cost_usd"].as_f64().unwrap() - 0.04).abs() < 1e-9);
+}
