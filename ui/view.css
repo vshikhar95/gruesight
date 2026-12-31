@@ -35,7 +35,4 @@ svg text{fill:var(--mute);font-size:9px}
 .hidden{font-style:italic;color:var(--mute)}
 .foot{margin-top:24px;padding-top:8px;border-top:1px solid var(--line);color:var(--mute);font-size:12px}
 .item{margin:8px 0;padding:6px 8px;border:1px solid var(--line);border-radius:4px;background:var(--panel)}
-.dot{fill:var(--accent);fill-opacity:.75}svg.strip text{font-size:11px}.axis{stroke:var(--line)}
-
 .scroll{overflow-x:auto}.nowrap{white-space:nowrap}
-.choices{display:flex;flex-direction:column;gap:2px}.choice{cursor:pointer}textarea{width:100%;font:inherit;padding:4px 6px;border:1px solid var(--line);background:var(--panel);color:var(--fg);border-radius:4px}

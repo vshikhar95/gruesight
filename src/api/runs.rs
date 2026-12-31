@@ -1132,7 +1132,7 @@ mod tests {
         h.as_object_mut().unwrap().remove("parent");
         std::fs::write(run.join("trace.jsonl"), format!("{h}\n")).unwrap();
         let c = Ctx {
-            roots: Roots::new(&[game], &[]),
+            roots: Roots::new(&[game]),
         };
         let d = call(&c, "run.show", json!({"run": "synth/r1"})).unwrap();
         assert_eq!(d["legacy"], false);
@@ -1183,7 +1183,7 @@ mod tests {
             .expect("set PLAYTRACE_MARI0_DIR to the mari0 game dir");
         let dir = std::env::var_os("PLAYTRACE_PROBE_DIR")
             .expect("set PLAYTRACE_PROBE_DIR to the notes probe's run folder");
-        let roots = Roots::new(&[game.into()], &[]);
+        let roots = Roots::new(&[game.into()]);
         let dir = std::path::PathBuf::from(dir);
         let rows: Vec<Value> =
             serde_json::from_str(&std::fs::read_to_string(dir.join("probe-rows.json")).unwrap())

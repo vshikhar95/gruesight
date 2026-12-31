@@ -40,7 +40,6 @@ struct Check {
 }
 
 const PLAY: &str = "Play and record runs";
-const EXPERIMENTS: &str = "Run experiments";
 const PLAYERS: &str = "AI players (one is enough)";
 const GAMES: &str = "Games (only those you want)";
 
@@ -128,35 +127,6 @@ fn checks() -> Vec<Check> {
     );
     add(PLAY, "workspace", workspace());
 
-    match &clone {
-        Some(root) => {
-            add(EXPERIMENTS, "clone", Ok(root.display().to_string()));
-            add(EXPERIMENTS, "python", python(root));
-            add(EXPERIMENTS, "trace collector", {
-                let p = root.join("tools/otelcol/otelcol");
-                if is_program(&p) {
-                    Ok(p.display().to_string())
-                } else {
-                    missing(
-                        "not installed; only experiments with Claude players need it",
-                        format!(
-                            "put the `otelcol` 0.165.0 release binary at {} (docs/reference.md, \"Agent traces\")",
-                            p.display()
-                        ),
-                    )
-                }
-            });
-        }
-        None => add(
-            EXPERIMENTS,
-            "clone",
-            missing(
-                "not inside a clone of the playtrace repository, which holds the experiment scripts",
-                "git clone https://github.com/vshikhar95/playtrace, and run this inside it",
-            ),
-        ),
-    }
-
     add(
         PLAYERS,
         "claude",
@@ -236,7 +206,7 @@ fn clone_root() -> Option<PathBuf> {
         .flatten()
         .find_map(|p| {
             p.ancestors()
-                .find(|a| a.join("scripts/stage_c/relay.sh").is_file())
+                .find(|a| a.join("Cargo.toml").is_file() && a.join("adapters").is_dir())
                 .map(Path::to_path_buf)
         })
 }
@@ -245,7 +215,7 @@ fn clone_root() -> Option<PathBuf> {
 fn workspace() -> Found {
     if std::env::var_os("PLAYTRACE_WORKSPACE").is_none_or(|v| v.is_empty()) {
         return missing(
-            "PLAYTRACE_WORKSPACE is not set: a single run is kept in its game's runs folder, an experiment needs the variable",
+            "PLAYTRACE_WORKSPACE is not set: a single run is kept in its game's runs folder; set it to share one workspace across games",
             "export PLAYTRACE_WORKSPACE=~/playtrace-ws",
         );
     }
@@ -274,42 +244,6 @@ fn workspace() -> Found {
             format!("{}: {e:#}", dir.display()),
             "follow the message, or set PLAYTRACE_WORKSPACE to another folder",
         ),
-    }
-}
-
-/// The interpreter the relay uses (`PY`, else the clone's `.venv`) with what its start gate asks for.
-fn python(root: &Path) -> Found {
-    const PROBE: &str = "import sqlite3,sys\ntry: import pytest\nexcept ImportError: sys.exit('no pytest')\n\
-        if sys.version_info < (3, 11): sys.exit('Python is older than 3.11')\n\
-        if sqlite3.sqlite_version_info < (3, 51, 3): sys.exit('its SQLite ' + sqlite3.sqlite_version + ' is older than 3.51.3')\n\
-        print('Python', sys.version.split()[0] + ', SQLite', sqlite3.sqlite_version + ', pytest', pytest.__version__)";
-    let set = std::env::var_os("PY")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from);
-    let py = set.clone().unwrap_or_else(|| root.join(".venv/bin/python"));
-    let fix = match (set, on_path("uv")) {
-        (Some(_), _) => "unset PY to use the clone's own .venv, or point it at another Python",
-        (None, Some(_)) => "make venv",
-        (None, None) => "install uv (https://docs.astral.sh/uv/), then run `make venv`",
-    };
-    match Command::new(&py)
-        .args(["-I", "-c", PROBE])
-        .stdin(Stdio::null())
-        .output()
-    {
-        Err(_) => failed(format!("{} does not run", py.display()), fix),
-        Ok(o) if !o.status.success() => failed(
-            format!(
-                "{}: {}",
-                py.display(),
-                String::from_utf8_lossy(&o.stderr)
-                    .lines()
-                    .last()
-                    .unwrap_or("failed")
-            ),
-            fix,
-        ),
-        Ok(o) => Ok(String::from_utf8_lossy(&o.stdout).trim().to_owned()),
     }
 }
 

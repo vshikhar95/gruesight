@@ -183,39 +183,36 @@ mod tests {
         );
     }
 
-    /// The rule the ledger's `nb_read` rests on, on every real notebook the repo keeps: stored and written back, a file is the same bytes.
+    /// The rule `nb_read` rests on: stored and written back, a notebook is the same bytes.
     #[test]
-    fn real_notebooks_survive_the_database_byte_for_byte() {
-        fn walk(d: &Path, out: &mut Vec<std::path::PathBuf>) {
-            for e in std::fs::read_dir(d).unwrap().flatten() {
-                let p = e.path();
-                if p.is_dir() {
-                    walk(&p, out);
-                } else if p.extension().is_some_and(|x| x == "jsonl")
-                    && p.parent()
-                        .unwrap()
-                        .file_name()
-                        .unwrap()
-                        .to_string_lossy()
-                        .starts_with("notebooks")
-                {
-                    out.push(p);
-                }
-            }
-        }
-        let mut files = vec![];
-        walk(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures"),
-            &mut files,
-        );
-        assert!(files.len() >= 100, "{}", files.len());
+    fn notebooks_survive_the_database_byte_for_byte() {
+        let samples = [
+            ("empty.jsonl", ""),
+            (
+                "basic.jsonl",
+                concat!(
+                    r#"{"id":"n1","fact":"spikes kill on walk","evidence":[{"run":"r1","tick":4,"event_ids":["e1"]}],"by":"agent","created":"2026-12-30T00:00:01Z","build":"abc123","writer":{"mode":"blind","strict":true,"facts":[]}}"#,
+                    "\n",
+                    r#"{"id":"n2","fact":"jump at tile 3 → 4","evidence":[{"run":"r1","tick":12,"event_ids":[]}],"by":"agent","created":"2026-12-30T00:00:02Z","build":null,"writer":{"mode":"assisted","strict":false,"facts":["experience"]},"source":"reflect-writer","model":"m1"}"#,
+                    "\n",
+                ),
+            ),
+            (
+                "escapes_and_legacy.jsonl",
+                concat!(
+                    r#"{"id":"e1","fact":"line1\nline2\t\"quoted\"","evidence":[{"run":"r2","tick":20,"event_ids":["e4","e5"]}],"by":"agent","created":"2026-12-30T00:01:00Z","build":"def456","writer":{"mode":"blind","strict":true,"facts":[]},"claim":{"key":"jump_rise","tenths":30}}"#,
+                    "\n",
+                    r#"{"id":"e2","fact":"unicode: café ♠","evidence":[],"by":"planner","created":"2026-12-30T00:02:00Z","build":"def456","writer":{"mode":"blind","strict":true,"facts":[]},"replaces":"e1","retracted":true}"#,
+                    "\n",
+                ),
+            ),
+        ];
         let (_d, mut c) = open_tmp();
         write_tx(&mut c, |tx| {
-            for f in &files {
-                let (text, name) = (std::fs::read_to_string(f)?, f.to_string_lossy());
-                let lines = crate::notebook::clean_lines(&text)?;
-                assert_eq!(add(tx, &name, &lines)?, lines.len(), "{name}");
-                assert_eq!(bytes(&entries(tx, &name, 0)?), text, "{name}");
+            for (name, text) in samples {
+                let lines = crate::notebook::clean_lines(text)?;
+                assert_eq!(add(tx, name, &lines)?, lines.len(), "{name}");
+                assert_eq!(bytes(&entries(tx, name, 0)?), text, "{name}");
             }
             Ok(())
         })

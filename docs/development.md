@@ -8,26 +8,23 @@ cargo test
 make lint   # cargo fmt --check && cargo clippy --all-targets -- -D warnings
 ```
 
-The tests need `python3`, which runs the mock adapter.
+The Rust tests need `python3` (which runs the mock adapter), `node` (for `sdk/js`), `luajit` (for `sdk/lua`), `cc` (for `sdk/c`), and `ffmpeg` (for `playtrace bundle`).
 
-Python tests (uv with Python 3.13 from `.python-version`, SQLite >= 3.51.3; `/usr/bin/python3` is too old):
-
-```bash
-make venv          # once: `uv sync` creates .venv (git-ignored) from pyproject.toml and uv.lock; override with `make UV="..." venv` if needed
-make test-python   # uv run pytest -q -n auto (ad hoc, serial: uv run pytest path/to/test.py)
-```
-
-`relay.sh` uses `.venv/bin/python` when it exists (the start gate runs pytest, so `PY` needs it); set `PY` to use another interpreter.
-
-The relay test plays a whole experiment on the mock game with a stub player (no model, no network): gate, start, fork, play through MCP, note method, ledger row, finish, seal, plus the plumbing cases (`scripts/stage_c/plumbing_run.sh` derives and runs the twin of a real manifest). It builds the binary if it is missing and uses `PY` as above. `ONLY="1 3"` runs just those cases and says the run was partial; `JOBS=4` runs four cases at a time, which `make test-relay` does.
+Helper script tests use Python 3's standard library `unittest` (no virtualenv required):
 
 ```bash
-make test-relay    # builds the release binary, then scripts/stage_c/test_relay.sh
+make test-scripts   # python3 -m unittest discover -s scripts -p 'test_*.py'
 ```
 
-`make test-quickstart` runs the quickstart experiment, and CI does too. On a pull request CI runs only the suites that the changed files can affect (`scripts/ci_scope.py` holds the rules); on main it runs everything.
+Adapter pin verification checks the recorded tree hashes in `adapters/` against upstream commits (needs network access, builds no game):
 
-`make test` runs everything, in this order and stopping at the first failure: `cargo test` (`make test-rust`), the Python suite (`make test-python`, about 2 minutes in parallel on 10 cores) and the relay test (`make test-relay`).
+```bash
+make test-pins      # builds release binary, then playtrace adapter check
+```
+
+On a pull request CI runs only the suites that the changed files can affect (`scripts/ci_scope.py` holds the rules); on `main` it runs everything.
+
+`make test` runs all three suites in order and stops at the first failure: `make test-rust`, `make test-scripts`, and `make test-pins`.
 
 ## Environment variables & failpoints
 

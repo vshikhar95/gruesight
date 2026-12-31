@@ -21,18 +21,13 @@ playtrace play --run "$RUN" --provider local --model "$MODEL" --max-acts 40
 playtrace score "$RUN" --goal lit --progress collected --budget-ticks 80
 ```
 
-Set `MODEL` to an installed tool-capable model on your local Ollama server. The scorer replays inputs, verifies state hashes and game events, and identifies the tick when the beacon actually lit. For a controlled planner–executor comparison, the bundled practice experiment uses matched forks, a versioned executor update, a validation gate and a held-out test. Its default run is offline.
+Set `MODEL` to an installed tool-capable model on your local Ollama server. The scorer replays inputs, verifies state hashes and game events, and identifies the tick when the beacon actually lit.
 
-```sh
-python3 experiments/controller-practice/practice.py \
-  --playtrace target/release/playtrace --out target/practice-offline
-```
-
-[Research workflow](../experiments/controller-practice/README.md) · [JavaScript adapter hooks and human controls](../sdk/js/README.md)
+[JavaScript adapter hooks and human controls](../sdk/js/README.md)
 
 ## The base layer
 
-The base layer is what lets AI players play a game and lets you compare them in a pre-registered experiment. It has four parts: a **run store** (a SQLite database that is the record of every run, owned by a per-run daemon), the **MCP player tools** (`step`, `look`, `help`), an **experiment layer** (manifest, ledger, freeze, seal, gates) and a **relay** script that plays a whole experiment. To run one, read `docs/experiment-howto.md`; for how the parts fit together in code, see `docs/architecture.md`.
+The base layer is what lets AI players play a game deterministically and verify every step. It has three parts: a **run store** (a SQLite database that is the record of every run, owned by a per-run daemon), the **player connectors** (MCP player tools `step`/`look`/`help` and the built-in `playtrace play` loop), and a **CLI + JSON seam** (`config check`, `run-counts`, `version`, `export`) that external multi-run experiment runners build on. For how the parts fit together in code, see [architecture.md](architecture.md).
 
 ## Hook up a game
 
@@ -130,8 +125,6 @@ Every player reads the same goal line: in the MCP server's instructions, the pro
 
 **A player that stops early is told to go on.** While a run with a goal or a budget is not over, a player that stops calling tools gets a reminder such as `The run continues: the goal is not reached yet. Keep playing.` (what is left of a budget is added only when `budget_shown` lets the player know it). After `max_resumes` reminders in a row (default 5) with no step after any of them, the run closes as `player_stuck`. It works the same for every player: the built-in and LangChain players ask in their own loop, and Claude Code and Codex ask through a Stop hook, a small command they run when they want to end, so they go on in the same session. Set `continue_until_budget = false` to let players stop when they like, or `max_resumes = N` for more or fewer reminders. Each reminder is a line in the run's `reminders.jsonl`. Your own launcher can use the same rule: `playtrace resume-prompt RUN` prints the reminder, or nothing when the player may stop, and `--hook` prints it as a Stop hook's answer.
 
-`scripts/check_player_cli.py claude` (or `codex`) tests the installed program with a scripted model in a few seconds, with no login and no cost: it plays, goes on after stopping early, and stops at the goal. Run it before an experiment and after the program was updated.
-
 `playtrace score RUN` with no `--goal` scores a run by its own goal and ticks, whoever played it.
 
 ### Workspace and run store
@@ -169,8 +162,7 @@ The import replays the run to verify it, stores it as one step per input in one 
 
 Any model can play one run with the same tools (`step`, `look`, `help`; with notes turned on also `save_note`, `replace_note`, `list_notes`), defined once in `src/player.rs`. The run is bound at launch (flags or `PLAYTRACE_RUN`/`PLAYTRACE_GAME`/`PLAYTRACE_ROLE`/... env), never passed by the model. `step`, `look` and `help` talk to the run's daemon (started on first use), so a retried step is never applied twice; the note tools spawn this binary.
 
-- `playtrace mcp --run R [--game G] [--notebook NB] [--role player|reflect]`: a stdio MCP server for Claude Code, Codex or any MCP client. Isolated profiles: `players/claude-mcp/` (no Bash, only this server) and `players/codex/` (fresh `CODEX_HOME`).
-- `players/langchain/`: any model of an OpenAI-compatible provider (OpenRouter, NVIDIA, Ollama) on LangChain's agent loop, with the same MCP server as its only tools. Set up once with `make langchain`.
+- `playtrace mcp --run R [--game G] [--notebook NB] [--role player|reflect]`: a stdio MCP server for Claude Code, Codex or any MCP client. Isolated multi-run player launchers live in the companion `playtrace-experiments` repository.
 - `playtrace play --run R --provider openrouter|gemini|local|openai-responses|anthropic [--model M]`: a built-in tool loop for raw API models, on the Rust library [Rig](https://github.com/0xPlaygrounds/rig) (OpenRouter, Gemini, OpenAI, Anthropic, and any OpenAI-compatible server such as Ollama, llama.cpp or LM Studio). Keys come from env vars only (`OPENROUTER_API_KEY`, `GEMINI_API_KEY`). OpenRouter defaults to `:free` tool models; paid models need `--allow-paid` and `--max-cost-usd` (and stop with `cost_unknown` if a response omits cost). Writes `<run>/play/` (config, per-request log, transcript) and `<run>/cycle/surface.json`. `--max-acts` (like a run's step budget) counts `step` calls only: a `look` or `help` no longer counts. With `[store] sees = "picture"` in the run's config the player gets the game's own screen as a picture instead of the text (the game needs a `[renderer] frames` command and the model image input). `--stop-on KIND[key=value]` ends the play at an event of the game, such as reaching a goal; `--reasoning none|low|medium|high` sets how long the model thinks. `--host NAME` pins one OpenRouter host.
 - `playtrace prompt --role player --transport bash|mcp|api --acts N` prints the player prompts (`relay-0`, `player-1` for Bash, `player-2` for MCP and the tool loop).
 
@@ -236,7 +228,7 @@ The export has three tracks: spans as slices, agent inputs as slices, and events
 
 When an AI coding agent (Claude Code first) plays through `playtrace act`, game time only advances inside acts. `agent-ingest` merges the agent's own OpenTelemetry metadata (prompt counts, model requests with tokens, cost and latency, tool calls with duration) with the game spans each act produced, on two clocks (wall and game).
 
-**Setup.** Run an OpenTelemetry Collector with the config in `otel/collector.yaml` (an `otlp` receiver on 127.0.0.1:4317 and :4318, a `file` exporter writing `./agent-otel.jsonl`, a logs pipeline). The collector is a separate download, not part of this repo: take the `otelcol` core release 0.165.0 (about 42 MB, `otelcol_0.165.0_darwin_arm64.tar.gz`), which includes the otlp receiver and the file exporter. Then start the agent with:
+**Setup.** Run an OpenTelemetry Collector with an `otlp` receiver on `127.0.0.1:4317` and `:4318`, a `file` exporter writing `./agent-otel.jsonl`, and a logs pipeline. The collector is a separate download, not part of this repo: take the `otelcol` core release 0.165.0 (about 42 MB, `otelcol_0.165.0_darwin_arm64.tar.gz`), which includes the otlp receiver and the file exporter. Then start the agent with:
 
 ```bash
 export CLAUDE_CODE_ENABLE_TELEMETRY=1

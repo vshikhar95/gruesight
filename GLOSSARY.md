@@ -225,7 +225,7 @@ A line in `rejected.jsonl`: a row the ledger refused, or a session that was paid
 A ledger row that a valid replacement row stands in for (a writer whose note method failed, played again once). It is excluded from the counts and the analysis, never kept.
 
 **Relay**:
-The script `scripts/stage_c/relay.sh` that plays an experiment's planned runs with isolated AI players and writes the ledger.
+An external experiment runner (in `playtrace-experiments`) that plays an experiment's planned runs with isolated AI players and writes the ledger.
 
 **Gate**:
 A check that stops a step of an experiment: G1 the freeze, G2 the start gate, G3 `finish` (verify and seal), G4 the analysis, which reads only a sealed snapshot. A gate that cannot compute what it checks refuses.

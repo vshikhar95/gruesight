@@ -52,13 +52,7 @@ fn check<'a>(v: &'a Value, name: &str) -> &'a Value {
 #[test]
 fn a_bare_machine_fails_on_what_is_required_only() {
     let d = tempfile::tempdir().unwrap();
-    let o = doctor(
-        d.path(),
-        Path::new(ROOT),
-        &[],
-        &[("PY", "/nonexistent/python")],
-        &["--json"],
-    );
+    let o = doctor(d.path(), Path::new(ROOT), &[], &[], &["--json"]);
     assert_eq!(o.status.code(), Some(1), "{o:?}");
     let v = checks(&o);
     assert_eq!(v["ok"], false);
@@ -69,11 +63,7 @@ fn a_bare_machine_fails_on_what_is_required_only() {
         .filter(|c| c["status"] == "failed")
         .map(|c| c["name"].as_str().unwrap())
         .collect();
-    assert_eq!(
-        failed,
-        ["git", "python"],
-        "run inside the clone, so its Python counts"
-    );
+    assert_eq!(failed, ["git"], "only git is required on a bare machine");
     for c in v["checks"].as_array().unwrap() {
         assert_eq!(
             c["status"] == "ok",
@@ -153,7 +143,7 @@ fn the_workspace_is_read_and_never_made() {
     assert_eq!(check(&v, "workspace")["status"], "failed");
 }
 
-/// Outside a clone (the plugin's downloaded binary) the experiment scripts are missing, which is not a failure.
+/// Outside a clone (the plugin's downloaded binary) only git is required; inside a clone, shipped adapters are checked too.
 #[test]
 fn outside_a_clone_only_git_is_required() {
     let d = tempfile::tempdir().unwrap();
@@ -171,9 +161,16 @@ fn outside_a_clone_only_git_is_required() {
         .output()
         .unwrap();
     assert!(o.status.success(), "{o:?}");
-    assert_eq!(check(&checks(&o), "clone")["status"], "missing");
-    // inside the clone the same binary finds it
-    let v = checks(
+    let outside = checks(&o);
+    assert!(
+        !outside["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["name"] == "sdlpop")
+    );
+    // inside the clone the same binary finds the shipped adapters
+    let inside = checks(
         &Command::new(&copy)
             .args(["doctor", "--json"])
             .current_dir(ROOT)
@@ -183,7 +180,13 @@ fn outside_a_clone_only_git_is_required() {
             .output()
             .unwrap(),
     );
-    assert_eq!(check(&v, "clone")["status"], "ok");
+    assert!(
+        inside["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["name"] == "sdlpop")
+    );
 }
 
 /// What a game needs comes from its adapter, so an adapter that `doctor` has never heard of is checked too.
@@ -191,8 +194,12 @@ fn outside_a_clone_only_git_is_required() {
 fn each_adapter_says_what_it_needs() {
     let d = tempfile::tempdir().unwrap();
     let clone = d.path().join("clone");
-    fs::create_dir_all(clone.join("scripts/stage_c")).unwrap();
-    fs::write(clone.join("scripts/stage_c/relay.sh"), "").unwrap();
+    fs::create_dir_all(clone.join("adapters")).unwrap();
+    fs::write(
+        clone.join("Cargo.toml"),
+        "[package]\nname = \"playtrace\"\n",
+    )
+    .unwrap();
     let adapter = |name: &str, needs: &str| {
         fs::create_dir_all(clone.join("adapters").join(name)).unwrap();
         fs::write(

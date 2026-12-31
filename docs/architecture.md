@@ -34,7 +34,7 @@ The game advances only when `playtrace` sends `step(buttons, frames)`. Time is f
 
 ## Boundaries
 
-- **Tool vs. Lab (single run vs. many runs):** `playtrace` owns single-run mechanism and enforcement (protocol, stepping, replay, fork, lint, optional per-run `--notebook` scratchpad, and future pluggable controllers). Multi-run study designs, preregistrations, training scripts, and published results belong in a separate experiments repo (see #22). External experiment runners talk to `playtrace` through its CLI and `--json` outputs (`config check`, `run-counts`, `version`, `export`) rather than reading Rust sources or internal modules.
+- **Tool vs. Lab (single run vs. many runs):** `playtrace` owns single-run mechanism and enforcement (protocol, stepping, replay, fork, lint, optional per-run `--notebook` scratchpad, and future pluggable controllers). Multi-run study designs, preregistrations, training scripts, and published results live in a separate companion repository (`playtrace-experiments`). External experiment runners talk to `playtrace` through its CLI and `--json` outputs (`config check`, `run-counts`, `version`, `export`) rather than reading Rust sources or internal modules.
 - **Storage & artifacts:** One `playtrace.db` per workspace, always outside git (`PLAYTRACE_WORKSPACE`). Trained weights and large datasets live on Hugging Face or GitHub Releases pinned by hash, never in git.
 
 ## Codebase layout
@@ -53,9 +53,7 @@ The game advances only when `playtrace` sends `step(buttons, frames)`. Time is f
 ### Supporting directories
 - **`sdk/`** — Adapter kits for JavaScript (`sdk/js/`, `playtrace init-js --example`), Lua/LÖVE (`sdk/lua/`), and C99 (`sdk/c/playtrace.h`).
 - **`adapters/`** — Reference adapters (`sdlpop`, `mari0`, `hawkthorne`, `nxengine`, `brogue`); game source/assets are never committed here.
-- **`players/`** — Isolated player launchers (`claude-mcp`, `codex`, `langchain`) that restrict external coding agents to game tools only.
 - **`judges/`** — Multi-role visual playtest reviewer (`judges/playtest.py`, see [judges/README.md](../judges/README.md)) that replays runs, renders real frames, and verifies findings against full logs.
-- **`scripts/stage_c/`** — Experiment runner (manifest loading, freezing, rehearsal, relay orchestration, sealing, statistical gates).
 - **`schema/`** — Generated JSON Schemas (`playtrace schema`) and `workspace.sql`.
 - **`skills/` & `.claude-plugin/`** — Claude Code / Codex adapter-authoring plugin (`/playtrace:adapter`, `/playtrace:validate`, `/playtrace:refine`).
 
@@ -63,6 +61,6 @@ The game advances only when `playtrace` sends `step(buttons, frames)`. Time is f
 
 - `cargo test` — Rust unit tests + integration suites (`tests/`), including SQLite failpoints (`tests/store_wiring.rs`), daemon tests (`tests/daemon.rs`), MCP cancellation (`tests/mcp.rs`), determinism fuzzing (`tests/lint.rs`), and schema freshness (`tests/cli.rs::committed_schema_is_current`).
 - `cargo clippy --all-targets -- -D warnings` — Lint check (`make lint`).
-- `make test-python` — Python suite (`uv run pytest -q -n auto`).
-- `make test-relay` — End-to-end experiment relay against the mock game with a stub player.
+- `make test-scripts` — Stdlib `unittest` suite for repo helper scripts (`scripts/ci_scope.py`, `scripts/agent_post_check.py`).
+- `make test-pins` — Verifies every adapter's recorded tree hash (`playtrace adapter check`).
 - `scripts/ci_scope.py` — PR CI scoping rules; `main` runs all suites.

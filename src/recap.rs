@@ -51,7 +51,7 @@ pub struct Args {
 
 pub fn run(a: &Args) -> Result<()> {
     // under a role no path may reach the agent, and error text carries them
-    recap(a, true).map(drop).map_err(|e| {
+    recap(a).map_err(|e| {
         if settings::role().is_some() {
             anyhow::anyhow!("recap failed (details withheld under PLAYTRACE_ROLE)")
         } else {
@@ -183,20 +183,7 @@ fn tiles(tenths: i64) -> String {
     experience::fmt_tenths(tenths)
 }
 
-/// The `--json` document of a run's deaths, built in-process (what `playtrace recap RUN --json` prints, lexicon-mapped, path-free).
-/// Nothing is printed and no `view.log` line is written, so a read-only viewer never touches the run dir.
-pub fn deaths_doc(run: &Path, game: Option<&Path>) -> Result<Value> {
-    let a = Args {
-        run: run.to_path_buf(),
-        last_turns: None,
-        json: true,
-        game: game.map(Path::to_path_buf),
-    };
-    Ok(recap(&a, false)?.unwrap_or_default())
-}
-
-/// `print` false (with `--json`): return the document instead of printing it.
-fn recap(a: &Args, print: bool) -> Result<Option<Value>> {
+fn recap(a: &Args) -> Result<()> {
     let dir: &Path = &a.run;
     let trace: Vec<TraceRecord> = read_jsonl(&dir.join(TRACE))?;
     let Some(TraceRecord::Header(header)) = trace.first().cloned() else {
@@ -330,12 +317,10 @@ fn recap(a: &Args, print: bool) -> Result<Option<Value>> {
     }
     if a.json {
         let v = lexicon::scrub_value(&doc);
-        if print {
-            let j = serde_json::to_string(&v)?;
-            lexicon::log_shown(&j);
-            println!("{j}");
-        }
-        return Ok(Some(v));
+        let j = serde_json::to_string(&v)?;
+        lexicon::log_shown(&j);
+        println!("{j}");
+        return Ok(());
     }
     let mut full = format!(
         "{text}\nlast place: {}\n",
@@ -348,7 +333,7 @@ fn recap(a: &Args, print: bool) -> Result<Option<Value>> {
         full += &format!("current note: {n}\n");
     }
     println!("{}", lexicon::player_text(full.trim_end_matches('\n')));
-    Ok(None)
+    Ok(())
 }
 
 /// `limits.recap_last_turns` of the run's own config copy.

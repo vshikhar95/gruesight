@@ -1904,7 +1904,7 @@ mod tests {
         )
         .unwrap();
         Ctx {
-            roots: super::super::Roots::new(&[game], &[]),
+            roots: super::super::Roots::new(&[game]),
         }
     }
 
