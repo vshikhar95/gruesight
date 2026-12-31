@@ -29,6 +29,14 @@ pub fn schema_sha() -> String {
     crate::notebook::sha_hex(SCHEMA_SQL.as_bytes())
 }
 
+pub fn table_exists(c: &Connection, name: &str) -> rusqlite::Result<bool> {
+    Ok(c.query_row(
+        "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
+        [name],
+        |r| r.get::<_, i64>(0),
+    )? > 0)
+}
+
 pub fn workspace() -> Result<PathBuf> {
     workspace_from(std::env::var_os("PLAYTRACE_WORKSPACE"))
 }

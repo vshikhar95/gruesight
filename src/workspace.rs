@@ -113,14 +113,18 @@ pub fn migrate_command(allow_unsealed: bool) -> Result<()> {
                 bail!("run {id} is being played: migrate when nothing is running");
             }
         }
-        let open = list(
-            "SELECT id FROM experiments e WHERE coalesce((SELECT event FROM seal_events WHERE experiment = e.id ORDER BY n DESC LIMIT 1), 'unseal') <> 'seal' ORDER BY id",
-        )?;
-        if !open.is_empty() && !allow_unsealed {
-            bail!(
-                "not sealed: {}. The binary these experiments pinned cannot open a migrated database, so finish them first, or pass --allow-unsealed when they will not be continued",
-                open.join(", ")
-            );
+        if crate::store::table_exists(&c, "experiments")?
+            && crate::store::table_exists(&c, "seal_events")?
+        {
+            let open = list(
+                "SELECT id FROM experiments e WHERE coalesce((SELECT event FROM seal_events WHERE experiment = e.id ORDER BY n DESC LIMIT 1), 'unseal') <> 'seal' ORDER BY id",
+            )?;
+            if !open.is_empty() && !allow_unsealed {
+                bail!(
+                    "not sealed: {}. The binary these experiments pinned cannot open a migrated database, so finish them first, or pass --allow-unsealed when they will not be continued",
+                    open.join(", ")
+                );
+            }
         }
     }
     match crate::store::migrate(&workspace)? {
