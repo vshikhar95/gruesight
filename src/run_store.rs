@@ -180,9 +180,15 @@ pub(crate) fn new_run_row(
         },
         step_budget: cfg.step_budget,
         turn_cap: cfg.turn_cap,
-        note_limit: cfg.note_limit.unwrap_or(500),
-        budget_shown: cfg.budget_shown.unwrap_or_else(|| "hidden".into()),
-        claims_told: cfg.claims_told.unwrap_or(false),
+        note_limit: cfg
+            .note_limit
+            .unwrap_or(crate::settings::DEFAULT_NOTE_LIMIT),
+        budget_shown: cfg
+            .budget_shown
+            .unwrap_or_else(|| crate::settings::DEFAULT_BUDGET_SHOWN.into()),
+        claims_told: cfg
+            .claims_told
+            .unwrap_or(crate::settings::DEFAULT_CLAIMS_TOLD),
         step_grain: "call".into(),
         opening_events,
         opening_hash: Some(hash0),

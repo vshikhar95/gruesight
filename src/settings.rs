@@ -582,7 +582,7 @@ pub struct StoreCfg {
     /// waits for the socket (default `DEFAULT_REBUILD_SECS`). The step deadline is not armed during the replay.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rebuild_secs: Option<u64>,
-    /// `playtrace play` and the codex-cli connector: when the player stops with steps left in the step budget, send it `CONTINUE` and go on (default false; needs `step_budget`).
+    /// `playtrace play` and the codex-cli connector: when the player stops with steps left in the step budget, send it `CONTINUE` and go on (default true).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub continue_until_budget: Option<bool>,
     /// How many reminders in a row, with no step after any of them, a player gets before the run is closed `player_stuck` (default `DEFAULT_MAX_RESUMES`; at least 1).
@@ -620,6 +620,20 @@ pub const DEFAULT_STEP_DEADLINE_SECS: u64 = 300;
 /// it gets longer than one step; the relay waited 300 s for a daemon before.
 pub const DEFAULT_REBUILD_SECS: u64 = 600;
 
+/// Default for `[store] note_limit` (characters, as Unicode scalar values).
+pub const DEFAULT_NOTE_LIMIT: u64 = 500;
+/// Default for `[store] budget_shown`.
+pub const DEFAULT_BUDGET_SHOWN: &str = "hidden";
+/// Default for `[store] claims_told`.
+pub const DEFAULT_CLAIMS_TOLD: bool = false;
+/// Default for `[store] continue_until_budget`.
+pub const DEFAULT_CONTINUE_UNTIL_BUDGET: bool = true;
+/// Default for `[store] told_placement`.
+pub const DEFAULT_TOLD_PLACEMENT: &str = "help";
+/// Default for `[store] why`.
+pub const DEFAULT_WHY: bool = false;
+/// Default for `[store] sees`.
+pub const DEFAULT_SEES: &str = "text";
 /// The most characters a note may be allowed (`[store] note_limit`): one notebook line cannot grow without bound.
 pub const MAX_NOTE_LIMIT: u64 = 4000;
 
@@ -793,6 +807,116 @@ pub struct LoadedConfig {
     pub name: String,
 }
 
+/// Effective `[store]` values resolved for a config file.
+/// Persisted as columns on `runs` in `playtrace.db`: `goal`, `goal_text`, `lose`, `tick_budget`,
+/// `step_budget`, `turn_cap`, `note_limit`, `budget_shown`, `claims_told`, and `transport`.
+/// Read at runtime from `<run>/config.toml`: `step_deadline_secs`, `rebuild_secs`,
+/// `continue_until_budget`, `max_resumes`, `told_placement`, `why`, `history_steps`, and `sees`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EffectiveStore {
+    pub goal: Option<String>,
+    pub goal_text: Option<String>,
+    pub lose: Option<String>,
+    pub tick_budget: Option<u64>,
+    pub step_budget: Option<u64>,
+    pub turn_cap: Option<u64>,
+    pub note_limit: u64,
+    pub budget_shown: String,
+    pub claims_told: bool,
+    /// Configured `[store] transport`, or `None` when unset (resolved from env at run creation).
+    pub transport: Option<String>,
+    pub step_deadline_secs: u64,
+    pub rebuild_secs: u64,
+    pub continue_until_budget: bool,
+    pub max_resumes: u64,
+    pub told_placement: String,
+    pub why: bool,
+    pub history_steps: Option<u64>,
+    pub sees: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct CheckedConfig {
+    pub config_sha256: String,
+    pub store: EffectiveStore,
+}
+
+/// Validate a standalone run config file and return its normalized hash and effective `[store]` settings.
+/// Checks rules that depend only on the config file (syntax, keys, preset, `facts` combinations, `[store]` values,
+/// and `lexicon` + `goal` requiring `goal_text`). Fork-compatible keys (`goal_text` without `goal`) and relative
+/// paths (`lexicon.file`, `memory.notebook`) are checked when a run is created.
+pub fn check_config(path: &Path) -> Result<CheckedConfig> {
+    let loaded = load_config(path)?;
+    let cfg_layer = loaded.cfg.base_layer()?;
+    let preset_layer = loaded
+        .cfg
+        .preset
+        .as_deref()
+        .map(preset)
+        .transpose()?
+        .unwrap_or_default();
+    let _ = resolve_channels(
+        &Layer::default(),
+        &cfg_layer,
+        &preset_layer,
+        &Layer::default(),
+        false,
+        &mut Vec::new(),
+    )?;
+
+    let StoreCfg {
+        goal,
+        goal_text,
+        lose,
+        tick_budget,
+        step_budget,
+        turn_cap,
+        note_limit,
+        budget_shown,
+        claims_told,
+        transport,
+        step_deadline_secs,
+        rebuild_secs,
+        continue_until_budget,
+        max_resumes,
+        told_placement,
+        why,
+        history_steps,
+        sees,
+    } = loaded.cfg.store.unwrap_or_default();
+
+    if loaded.cfg.lexicon.is_some() && goal.is_some() && goal_text.is_none() {
+        bail!(
+            "a run with a lexicon needs store.goal_text: without it the player would read the goal in the game's own words"
+        );
+    }
+
+    let store = EffectiveStore {
+        goal,
+        goal_text,
+        lose,
+        tick_budget,
+        step_budget,
+        turn_cap,
+        note_limit: note_limit.unwrap_or(DEFAULT_NOTE_LIMIT),
+        budget_shown: budget_shown.unwrap_or_else(|| DEFAULT_BUDGET_SHOWN.into()),
+        claims_told: claims_told.unwrap_or(DEFAULT_CLAIMS_TOLD),
+        transport,
+        step_deadline_secs: step_deadline_secs.unwrap_or(DEFAULT_STEP_DEADLINE_SECS),
+        rebuild_secs: rebuild_secs.unwrap_or(DEFAULT_REBUILD_SECS),
+        continue_until_budget: continue_until_budget.unwrap_or(DEFAULT_CONTINUE_UNTIL_BUDGET),
+        max_resumes: max_resumes.unwrap_or(DEFAULT_MAX_RESUMES),
+        told_placement: told_placement.unwrap_or_else(|| DEFAULT_TOLD_PLACEMENT.into()),
+        why: why.unwrap_or(DEFAULT_WHY),
+        history_steps,
+        sees: sees.unwrap_or_else(|| DEFAULT_SEES.into()),
+    };
+    Ok(CheckedConfig {
+        config_sha256: loaded.sha256,
+        store,
+    })
+}
+
 /// sha256 of the config's normalized serialization: comments, whitespace and key order don't change it.
 pub fn config_sha(cfg: &RunConfig) -> Result<String> {
     Ok(crate::notebook::sha_hex(&serde_json::to_vec(cfg)?))
@@ -818,8 +942,7 @@ pub fn parse_config(raw: &[u8], what: &str) -> Result<RunConfig> {
 }
 
 pub fn load_config(path: &Path) -> Result<LoadedConfig> {
-    let raw =
-        std::fs::read(path).with_context(|| format!("reading --config {}", path.display()))?;
+    let raw = std::fs::read(path).with_context(|| format!("reading config {}", path.display()))?;
     let cfg = parse_config(&raw, &path.display().to_string())?;
     if cfg.data_policy.values().any(|p| !p.view || !p.store) {
         eprintln!(
@@ -854,48 +977,81 @@ pub fn load_config(path: &Path) -> Result<LoadedConfig> {
     })
 }
 
-impl LoadedConfig {
-    fn layer(&self, runs_dir: &Path) -> Result<Layer> {
-        let c = &self.cfg;
-        let m = c.memory.clone().unwrap_or_default();
-        let facts = c
-            .facts
-            .as_ref()
-            .map(|f| {
-                Facts::parse(&if f.is_empty() {
-                    "none".to_string()
-                } else {
-                    f.join(",")
-                })
-                .map(Facts::names)
-            })
-            .transpose()
-            .context("config `facts`")?;
+fn parse_facts_list(f: &[String]) -> Result<Vec<String>> {
+    Facts::parse(&if f.is_empty() {
+        "none".to_string()
+    } else {
+        f.join(",")
+    })
+    .map(Facts::names)
+    .context("config `facts`")
+}
+
+impl RunConfig {
+    fn base_layer(&self) -> Result<Layer> {
+        let m = self.memory.clone().unwrap_or_default();
+        let facts = self.facts.as_deref().map(parse_facts_list).transpose()?;
         Ok(Layer {
-            mode: c.mode,
-            strict: c.strict,
+            mode: self.mode,
+            strict: self.strict,
             facts,
-            window: c.window,
+            window: self.window,
             read: m.read,
             write: m.write,
-            notebook: m
-                .notebook
-                .map(|p| {
-                    confine_notebook(
-                        &self.dir.join(p),
-                        runs_dir,
-                        notebook_workspace().as_deref(),
-                        "config memory.notebook",
-                    )
-                    .map(|p| p.to_string_lossy().into_owned())
-                })
-                .transpose()?,
+            notebook: None,
             shown: m.shown,
             filter: m.filter,
-            player_model: c.who.as_ref().and_then(|w| w.player_model.clone()),
-            writer_model: c.who.as_ref().and_then(|w| w.writer_model.clone()),
+            player_model: self.who.as_ref().and_then(|w| w.player_model.clone()),
+            writer_model: self.who.as_ref().and_then(|w| w.writer_model.clone()),
         })
     }
+}
+
+impl LoadedConfig {
+    fn layer(&self, runs_dir: &Path) -> Result<Layer> {
+        let mut layer = self.cfg.base_layer()?;
+        layer.notebook = self
+            .cfg
+            .memory
+            .as_ref()
+            .and_then(|m| m.notebook.as_ref())
+            .map(|p| {
+                confine_notebook(
+                    &self.dir.join(p),
+                    runs_dir,
+                    notebook_workspace().as_deref(),
+                    "config memory.notebook",
+                )
+                .map(|p| p.to_string_lossy().into_owned())
+            })
+            .transpose()?;
+        Ok(layer)
+    }
+}
+
+fn resolve_channels(
+    flag: &Layer,
+    c: &Layer,
+    p: &Layer,
+    b: &Layer,
+    told_file: bool,
+    ovr: &mut Vec<SettingOverride>,
+) -> Result<(Mode, bool, Facts, Window)> {
+    macro_rules! pk {
+        ($f:ident, $name:expr) => {
+            pick($name, &flag.$f, &c.$f, &p.$f, &b.$f, ovr)
+        };
+    }
+    let mode = pk!(mode, "mode").unwrap_or(Mode::Blind);
+    let strict = pk!(strict, "strict").unwrap_or(false);
+    let names = pk!(facts, "facts");
+    let window = pk!(window, "window").unwrap_or(Window::Run);
+    let facts = names.map_or_else(
+        || Facts::default_for(mode, strict),
+        |n| Facts::from_names(&n),
+    );
+    crate::facts::check_new(strict, &facts, told_file, Some(window))?;
+    Ok((mode, strict, facts, window))
 }
 
 /// `--notes-from source=a,model=b`.
@@ -1021,15 +1177,12 @@ fn resolve(
         });
     }
     let (c, p, b) = (&cfg_layer, &preset_layer, &base);
+    let (mode, strict, facts, window) = resolve_channels(&flag, c, p, b, inp.told_file, &mut ovr)?;
     macro_rules! pk {
         ($f:ident, $name:expr) => {
             pick($name, &flag.$f, &c.$f, &p.$f, &b.$f, &mut ovr)
         };
     }
-    let mode = pk!(mode, "mode").unwrap_or(Mode::Blind);
-    let strict = pk!(strict, "strict").unwrap_or(false);
-    let names = pk!(facts, "facts");
-    let window = pk!(window, "window").unwrap_or(Window::Run);
     let read = pk!(read, "memory.read").unwrap_or(OnOff::Off);
     let write = pk!(write, "memory.write").unwrap_or(MemWrite::Off);
     let notebook = pk!(notebook, "memory.notebook");
@@ -1037,11 +1190,6 @@ fn resolve(
     let filter = pk!(filter, "memory.filter");
     let player_model = pk!(player_model, "who.player_model");
     let writer_model = pk!(writer_model, "who.writer_model");
-    let facts = names.map_or_else(
-        || Facts::default_for(mode, strict),
-        |n| Facts::from_names(&n),
-    );
-    crate::facts::check_new(strict, &facts, inp.told_file, Some(window))?;
     let stored = notebook.map(|p| {
         let p = PathBuf::from(p);
         let root = canon(runs_dir).unwrap_or_else(|_| runs_dir.to_path_buf());
@@ -1284,7 +1432,8 @@ pub fn resume_settings(dir: &Path) -> Result<(bool, u64)> {
         None => StoreCfg::default(),
     };
     Ok((
-        st.continue_until_budget.unwrap_or(true),
+        st.continue_until_budget
+            .unwrap_or(DEFAULT_CONTINUE_UNTIL_BUDGET),
         st.max_resumes.unwrap_or(DEFAULT_MAX_RESUMES),
     ))
 }
@@ -1307,12 +1456,14 @@ pub fn play_settings(dir: &Path) -> Result<PlaySettings> {
         None => StoreCfg::default(),
     };
     Ok(PlaySettings {
-        told_placement: st.told_placement.unwrap_or_else(|| "help".into()),
-        why: st.why.unwrap_or(false),
+        told_placement: st
+            .told_placement
+            .unwrap_or_else(|| DEFAULT_TOLD_PLACEMENT.into()),
+        why: st.why.unwrap_or(DEFAULT_WHY),
         history_steps: st
             .history_steps
             .map(|n| usize::try_from(n).unwrap_or(usize::MAX)),
-        picture: st.sees.as_deref() == Some("picture"),
+        picture: st.sees.as_deref().unwrap_or(DEFAULT_SEES) == "picture",
     })
 }
 
@@ -1668,5 +1819,43 @@ mod tests {
             config_sha(&cfg).unwrap(),
             "c28d363a9bb25c0733af9960b28c3b99c3e48604eacf8b94ea2cb901fc4596c2"
         );
+    }
+
+    #[test]
+    fn check_config_defaults_match_runtime_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("empty.toml");
+        std::fs::write(&path, "").unwrap();
+        let checked = check_config(&path).unwrap().store;
+
+        let new_run = crate::store::runs::NewRun::default();
+        let knobs = crate::player_text::Knobs::default();
+        let (step_deadline_secs, rebuild_secs) = daemon_timing(dir.path());
+        let (continue_until_budget, max_resumes) = resume_settings(dir.path()).unwrap();
+        let play = play_settings(dir.path()).unwrap();
+
+        assert_eq!(checked.note_limit, new_run.note_limit);
+        assert_eq!(checked.note_limit, knobs.note_limit);
+        assert_eq!(checked.budget_shown, new_run.budget_shown);
+        assert_eq!(checked.budget_shown, knobs.budget_shown);
+        assert_eq!(checked.claims_told, new_run.claims_told);
+        assert_eq!(checked.claims_told, knobs.claims_told);
+        assert_eq!(checked.step_deadline_secs, step_deadline_secs);
+        assert_eq!(checked.rebuild_secs, rebuild_secs);
+        assert_eq!(checked.continue_until_budget, continue_until_budget);
+        assert_eq!(checked.max_resumes, max_resumes);
+        assert_eq!(checked.told_placement, play.told_placement);
+        assert_eq!(checked.why, play.why);
+        assert_eq!(checked.sees == "picture", play.picture);
+        assert_eq!(checked.history_steps, None);
+
+        let schema = crate::store::SCHEMA_SQL;
+        let note_limit_sql = format!(
+            "note_limit    INTEGER NOT NULL DEFAULT {DEFAULT_NOTE_LIMIT} CHECK (note_limit > 0 AND note_limit <= {MAX_NOTE_LIMIT})"
+        );
+        let budget_shown_sql =
+            format!("budget_shown  TEXT NOT NULL DEFAULT '{DEFAULT_BUDGET_SHOWN}'");
+        assert!(schema.contains(&note_limit_sql), "{note_limit_sql}");
+        assert!(schema.contains(&budget_shown_sql), "{budget_shown_sql}");
     }
 }
