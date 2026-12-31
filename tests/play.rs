@@ -600,7 +600,7 @@ fn openrouter_refuses_non_free_before_any_network() {
         "--provider",
         "openrouter",
         "--model",
-        "deepseek/deepseek-chat",
+        "qwen/qwen3-coder",
     ]);
     assert!(!out.status.success());
     let e = String::from_utf8_lossy(&out.stderr);
@@ -617,10 +617,126 @@ fn openrouter_refuses_non_free_before_any_network() {
         "--provider",
         "openrouter",
         "--model",
-        "deepseek/deepseek-chat",
+        "qwen/qwen3-coder",
         "--allow-paid",
     ]);
     assert!(String::from_utf8_lossy(&out.stderr).contains("--max-cost-usd"));
+    for provider in ["gemini", "anthropic", "openai-responses"] {
+        let out = pt(&[
+            "play",
+            "--run",
+            &run,
+            "--game",
+            g.to_str().unwrap(),
+            "--provider",
+            provider,
+            "--model",
+            "m",
+            "--max-cost-usd",
+            "0.5",
+        ]);
+        assert!(!out.status.success(), "{provider}");
+        let e = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            e.contains("--max-cost-usd is not supported"),
+            "{provider}: {e}"
+        );
+    }
+}
+
+#[test]
+fn paid_openrouter_accepts_any_model_and_stops_on_unknown_cost() {
+    let (g, run) = new_run("play_paid_any");
+    let _stop = Stop(run.clone());
+    let priced = |i: usize| {
+        let mut r = call_reply(&format!("c{i}"), "step", r#"{"action":"hold right 2"}"#);
+        r["usage"]["cost"] = json!(0.3);
+        r
+    };
+    let (base, seen) = mock((0..5).map(priced).collect());
+    let out = Std::new(BIN)
+        .args([
+            "play",
+            "--run",
+            &run,
+            "--game",
+            g.to_str().unwrap(),
+            "--provider",
+            "openrouter",
+            "--base-url",
+            &base,
+            "--model",
+            "qwen/qwen3-coder",
+            "--allow-paid",
+            "--max-cost-usd",
+            "0.5",
+            "--max-turns",
+            "5",
+        ])
+        .env("OPENROUTER_API_KEY", "test-key")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(seen.lock().unwrap().len(), 2);
+    let cfgj: Value = serde_json::from_str(
+        &fs::read_to_string(Path::new(&run).join("play/config.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(cfgj["segments"][0]["stop_reason"], "max_cost");
+
+    // When a paid model omits usage.cost, stop immediately instead of treating unknown cost as $0.
+    let (g2, run2) = new_run("play_paid_unknown_cost");
+    let _stop2 = Stop(run2.clone());
+    let (base2, seen2) = mock(
+        (0..5)
+            .map(|i| call_reply(&format!("u{i}"), "step", r#"{"action":"hold right 2"}"#))
+            .collect(),
+    );
+    let out2 = Std::new(BIN)
+        .args([
+            "play",
+            "--run",
+            &run2,
+            "--game",
+            g2.to_str().unwrap(),
+            "--provider",
+            "openrouter",
+            "--base-url",
+            &base2,
+            "--model",
+            "qwen/qwen3-coder",
+            "--allow-paid",
+            "--max-cost-usd",
+            "0.5",
+            "--max-turns",
+            "5",
+        ])
+        .env("OPENROUTER_API_KEY", "test-key")
+        .output()
+        .unwrap();
+    assert!(
+        out2.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out2.stderr)
+    );
+    assert_eq!(
+        seen2.lock().unwrap().len(),
+        1,
+        "must stop after the first request with unknown cost"
+    );
+    let cfgj2: Value = serde_json::from_str(
+        &fs::read_to_string(Path::new(&run2).join("play/config.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(cfgj2["segments"][0]["stop_reason"], "cost_unknown");
+    assert_eq!(
+        cfgj2["segments"][0]["totals"]["cost_unknown_requests"].as_u64(),
+        Some(1)
+    );
 }
 
 #[test]
@@ -639,13 +755,10 @@ fn gemini_without_key_exits_2() {
             "m",
         ])
         .env_remove("GEMINI_API_KEY")
-        .env_remove("GEMINT_API_KEY")
         .output()
         .unwrap();
     assert_eq!(out.status.code(), Some(2));
-    assert!(
-        String::from_utf8_lossy(&out.stderr).contains("neither GEMINI_API_KEY nor GEMINT_API_KEY")
-    );
+    assert!(String::from_utf8_lossy(&out.stderr).contains("GEMINI_API_KEY is not set"));
 }
 
 /// `[data_policy]` `view` and `store` were settings until 2026-12-29. A config that still has them makes a run as any other, with the hash an

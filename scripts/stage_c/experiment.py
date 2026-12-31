@@ -175,9 +175,9 @@ def player_in(m, arm_id):
             raise ExperimentError("%s: player allow_paid is for provider openrouter only" % where)
         if provider == "openrouter":   # the rules of `playtrace play` (src/play.rs run) and players/langchain/play.py, refused here before anything is spent
             if not model.endswith(":free") and not p.get("allow_paid"):
-                raise ExperimentError("%s: %s is not a `:free` model: set allow_paid = true (deepseek/ models only) to pay for it" % (where, model))
-            if p.get("allow_paid") and not model.startswith("deepseek/"):
-                raise ExperimentError("%s: allow_paid only permits deepseek/ models; %s is refused" % (where, model))
+                raise ExperimentError("%s: %s is not a `:free` model: set allow_paid = true to pay for it" % (where, model))
+            if p.get("allow_paid") and model.endswith(":free"):
+                raise ExperimentError("%s: allow_paid is for paid (non-`:free`) models only; %s is already free" % (where, model))
             if p.get("allow_paid") and m["guards"]["session_ceiling_usd"] <= 0:
                 raise ExperimentError("%s: allow_paid needs guards.session_ceiling_usd > 0 (the cost cap passed to every session)" % where)
     if c == "langchain":   # settings that only `playtrace play` carries out: refused, so that no run is recorded under a condition its player never had

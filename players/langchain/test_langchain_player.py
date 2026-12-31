@@ -147,7 +147,11 @@ def test_the_money_and_the_key(tmp_path):
     assert not any("not-a-real-key" in p.read_text() for p in run.rglob("*") if p.is_file()), "the key is in no file, nor in the server's environment"
     k = {"OPENROUTER_API_KEY": "k"}
     assert launch(tmp_path / "unknown", [STEP], provider="openrouter", model="x:free", **k)[0]["total_cost_usd"] is None, "a cost the provider did not report is unknown, not 0"
-    for name, model, env, why in (("nokey", "x:free", {}, "OPENROUTER_API_KEY is not set"), ("notfree", "x", k, "not a `:free` model"), ("paidother", "x", {**k, "PLAYTRACE_ALLOW_PAID": "1"}, "deepseek/")):
+    out, _, sent = launch(tmp_path / "paidany", paid, budget=9, provider="openrouter", model="qwen/qwen3-coder", PLAYTRACE_ALLOW_PAID="1", **k)
+    assert (out["stop_reason"], out["total_cost_usd"], len(sent)) == ("max_cost", 0.6, 2)
+    out, _, sent = launch(tmp_path / "paidunknown", [STEP], budget=9, provider="openrouter", model="qwen/qwen3-coder", PLAYTRACE_ALLOW_PAID="1", **k)
+    assert (out["stop_reason"], out["total_cost_usd"], len(sent)) == ("cost_unknown", None, 1), "a paid run stops immediately when cost is omitted"
+    for name, model, env, why in (("nokey", "x:free", {}, "OPENROUTER_API_KEY is not set"), ("notfree", "x", k, "not a `:free` model"), ("nocap", "x", {**k, "PLAYTRACE_ALLOW_PAID": "1", "PLAYTRACE_MAX_COST_USD": "0"}, "--max-cost-usd")):
         out, _, sent = launch(tmp_path / name, paid, provider="openrouter", model=model, **env)
         assert out["is_error"] and out["total_cost_usd"] is None and sent == [] and why in out["stderr"], out
 

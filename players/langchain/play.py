@@ -99,9 +99,10 @@ def last_rounds(messages, keep):
 class Referee(AgentMiddleware):
     """The limits, the order of the tool calls and the record of one session."""
 
-    def __init__(self, dir, model, max_turns, max_cost, unknown_cost, keep=None, playing=True, fresh=False):
+    def __init__(self, dir, model, max_turns, max_cost, unknown_cost, keep=None, playing=True, fresh=False, allow_paid=False):
         super().__init__()
         self.model, self.max_turns, self.max_cost, self.unknown_cost, self.keep = model, max_turns, max_cost, unknown_cost, keep
+        self.allow_paid = allow_paid
         self.fresh = fresh   # an --ask: its record says so, because it is no part of the session (`load_session`)
         self.playing = playing   # false after the run: its tools then answer that it is closed, which ends nothing
         self.stop = self.open = self.envelope = None
@@ -125,7 +126,9 @@ class Referee(AgentMiddleware):
     async def abefore_model(self, state, runtime):
         self.flush()
         if not self.stop:
-            if self.totals["requests"] >= self.max_turns:
+            if self.allow_paid and self.totals["cost_unknown_requests"] > 0:
+                self.stop = "cost_unknown"
+            elif self.totals["requests"] >= self.max_turns:
                 self.stop = "max_turns"
             elif self.max_cost > 0 and self.totals["cost_usd"] > self.max_cost:
                 self.stop = "max_cost"
@@ -266,6 +269,8 @@ async def talk(a, ref, tools, system, messages, text):
     # LangGraph's own step limit must never end a session: `max_turns` does
     out = await agent.ainvoke({"messages": [*messages, HumanMessage(text)]}, {"recursion_limit": 10 * a.max_turns + 100})
     ref.flush()
+    if not ref.stop and ref.allow_paid and ref.totals["cost_unknown_requests"] > 0:
+        ref.stop = "cost_unknown"
     return out["messages"]
 
 
@@ -337,8 +342,8 @@ def main():
     p.add_argument("--ask", action="store_true", help="a fresh question with no tools and no run")
     a = p.parse_args()
     # the money rules of `playtrace play`, before anything is sent
-    if a.provider == "openrouter" and not a.model.endswith(":free") and not (a.allow_paid and a.model.startswith("deepseek/") and a.max_cost_usd > 0):
-        raise SystemExit("play.py: %s is not a `:free` model; a paid one needs --allow-paid, a deepseek/ id and --max-cost-usd above 0" % a.model)
+    if a.provider == "openrouter" and not a.model.endswith(":free") and not (a.allow_paid and a.max_cost_usd > 0):
+        raise SystemExit("play.py: %s is not a `:free` model; a paid one needs --allow-paid and --max-cost-usd above 0" % a.model)
     key = PROVIDERS[a.provider][1]
     if key and not os.environ.get(key):
         raise SystemExit("play.py: %s is not set" % key)
@@ -348,7 +353,7 @@ def main():
     info, cfg, started = {"versions": versions()}, run_config(run), now()
     folders = earlier(run, record) if a.resume else []
     segments = {d: json.loads((d / "config.json").read_text())["segments"] if (d / "config.json").exists() else [] for d in {record, *folders}}
-    ref = Referee(record, a.model, a.max_turns, a.max_cost_usd, PROVIDERS[a.provider][3], keep=(cfg.get("store") or {}).get("history_steps"), playing=not (a.resume or a.ask), fresh=a.ask)
+    ref = Referee(record, a.model, a.max_turns, a.max_cost_usd, PROVIDERS[a.provider][3], keep=(cfg.get("store") or {}).get("history_steps"), playing=not (a.resume or a.ask), fresh=a.ask, allow_paid=a.allow_paid)
     answer = None
     try:
         if a.ask:

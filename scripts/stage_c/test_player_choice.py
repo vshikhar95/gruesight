@@ -65,8 +65,7 @@ def world(tmp_path, top="", none="", ref=""):
     (LOCAL + 'base_url = "localhost:11434"\n', "", "", "http\\(s\\) URL"),
     (LOCAL + "allow_paid = true\n", "", "", "openrouter only"),
     ('[player]\nconnector = "tool-loop"\nprovider = "openrouter"\nmodel = "qwen/qwen3-coder"\n', "", "", "not a `:free` model"),
-    ('[player]\nconnector = "tool-loop"\nprovider = "openrouter"\nmodel = "qwen/qwen3-coder"\nallow_paid = true\n', "", "", "only permits deepseek/"),
-    ('[player]\nconnector = "tool-loop"\nprovider = "openrouter"\nmodel = "x:free"\nallow_paid = true\n', "", "", "only permits deepseek/"),
+    ('[player]\nconnector = "tool-loop"\nprovider = "openrouter"\nmodel = "x:free"\nallow_paid = true\n', "", "", "paid \\(non-`:free`\\) models only"),
     (LOOP, 'connector = "claude-cli"\n', "", "provider is for connectors tool-loop and langchain only"),   # the arm inherits the table's provider: a mixed experiment names every key per arm
 ])
 def test_a_player_table_the_relay_could_not_run_is_refused_at_load(tmp_path, top, none, ref, why):
@@ -75,7 +74,7 @@ def test_a_player_table_the_relay_could_not_run_is_refused_at_load(tmp_path, top
 
 
 def test_allow_paid_needs_a_cost_cap(tmp_path):
-    m = world(tmp_path, '[player]\nconnector = "tool-loop"\nprovider = "openrouter"\nmodel = "deepseek/deepseek-chat"\nallow_paid = true\n')
+    m = world(tmp_path, '[player]\nconnector = "tool-loop"\nprovider = "openrouter"\nmodel = "qwen/qwen3-coder"\nallow_paid = true\n')
     m.write_text(m.read_text().replace("session_ceiling_usd = 0.2", "session_ceiling_usd = 0.0"))
     with pytest.raises(ExperimentError, match="session_ceiling_usd > 0"):
         experiment.load(m)
