@@ -518,43 +518,6 @@ fn a_note_after_the_run_gets_the_place_and_the_recap_has_every_death() {
 
 /// The page that grades notes shows every death of the note's run, however long the run went on afterwards.
 #[test]
-fn the_grading_page_shows_every_death_of_the_notes_run() {
-    let (g, r) = two_deaths_then("reflect-grading", &["wait 900"]);
-    ok(&[
-        "save-note",
-        "--run",
-        &r,
-        "do not run right in MARKET STREET",
-    ]);
-    let study = g.join("runs/studies/s");
-    fs::create_dir_all(study.join("notebooks")).unwrap();
-    fs::copy(
-        g.join("runs/notebook.jsonl"),
-        study.join("notebooks/c1.jsonl"),
-    )
-    .unwrap();
-    fs::write(
-        study.join("ledger.jsonl"),
-        "{\"arm\":\"a\",\"role\":\"reader\",\"status\":\"ok\",\"nb_src\":\"c1.jsonl\"}\n",
-    )
-    .unwrap();
-    let out = tempfile::tempdir().unwrap();
-    ok(&[
-        "view",
-        "--label",
-        study.to_str().unwrap(),
-        "--out",
-        out.path().to_str().unwrap(),
-        "--no-open",
-    ]);
-    let page = fs::read_to_string(out.path().join("index.html")).unwrap();
-    assert!(
-        page.contains("death at tick 20") && page.contains("death at tick 25"),
-        "the note was saved over 900 ticks later"
-    );
-}
-
-#[test]
 fn old_notebook_lines_without_level_and_room_still_parse() {
     let (g, r) = two_deaths("reflect-death-old");
     ok(&["save-note", "--run", &r, "new"]);

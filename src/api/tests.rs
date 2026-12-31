@@ -7,14 +7,11 @@ pub fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/api")
 }
 
-/// Games `mari0` and `sdlpop`, study `notes-probe-2026-11-28`.
+/// Games `mari0` and `sdlpop`.
 pub fn ctx() -> Ctx {
     let f = fixtures();
     Ctx {
-        roots: Roots::new(
-            &[f.join("mari0"), f.join("sdlpop")],
-            &[f.join("studies/notes-probe-2026-11-28")],
-        ),
+        roots: Roots::new(&[f.join("mari0"), f.join("sdlpop")]),
     }
 }
 
@@ -36,7 +33,7 @@ pub fn scratch_run(tag: &str, files: &[(&str, &str)]) -> Ctx {
         std::fs::write(p, text).unwrap();
     }
     Ctx {
-        roots: Roots::new(&[game], &[]),
+        roots: Roots::new(&[game]),
     }
 }
 
@@ -58,7 +55,6 @@ pub fn call(ctx: &Ctx, name: &str, req: serde_json::Value) -> Result<serde_json:
         "run.timeline" => typed(ctx, req, timeline::timeline),
         "run.observations" => typed(ctx, req, timeline::observations),
         "run.group" => typed(ctx, req, timeline::group),
-        "study.show" => typed(ctx, req, studies::show),
         _ => Err(ApiError::usage(
             format!("no resource {name:?}"),
             "check resource name",
@@ -81,7 +77,6 @@ fn response_schemas() -> Vec<(&'static str, schemars::Schema)> {
             schemars::schema_for!(timeline::Observations),
         ),
         ("run.group", schemars::schema_for!(timeline::Group)),
-        ("study.show", schemars::schema_for!(studies::Show)),
     ]
 }
 
@@ -131,10 +126,6 @@ fn untrusted_without_author() -> std::collections::BTreeSet<String> {
 /// owner's or a script's files. Any new untrusted field must either go out as `Authored` or be added here with
 /// its writer.
 const NOT_MODEL_WRITTEN: &[(&str, &str)] = &[
-    (
-        "Cell.notes_by_kind",
-        "judge counts (advisory; unpopulated until note judge exists)",
-    ),
     ("CheckFinding.evidence", "playtrace check"),
     ("CheckFinding.reason", "playtrace check"),
     ("EventOut.data", "game"),
@@ -142,18 +133,12 @@ const NOT_MODEL_WRITTEN: &[(&str, &str)] = &[
         "NoteShown.kind",
         "judge label (advisory; unpopulated until note judge exists)",
     ),
-    ("ResultFile.text", "a study script or the owner's report"),
     ("Row.player_tag", "human"),
-    (
-        "study.show.manifest",
-        "the owner's study.toml (none exists yet)",
-    ),
     ("Feedback.corrected", "human (the owner's corrections)"),
     ("Feedback.question", "the question set or the recorder"),
     ("Feedback.raw", "human"),
     ("Human.player_tag", "human"),
     ("Mark.label", "game (place names) or a feedback id"),
-    ("PerRun.values", "a study script (probe-rows.json)"),
     ("Replay.error", "playtrace replay"),
 ];
 
@@ -206,10 +191,7 @@ fn no_secrets_or_absolute_paths_in_any_response() {
     // SAFETY: test-only env var; nothing in the api reads the environment.
     unsafe { std::env::set_var("PT_API_SECRET_ENV", "SECRET_ENV_MARK") };
     let c = Ctx {
-        roots: Roots::new(
-            &[tmp.join("mari0"), tmp.join("sdlpop")],
-            &[tmp.join("studies/notes-probe-2026-11-28")],
-        ),
+        roots: Roots::new(&[tmp.join("mari0"), tmp.join("sdlpop")]),
     };
     let mut out = vec![];
     let mut push = |name: &str, req: serde_json::Value| {
@@ -245,10 +227,6 @@ fn no_secrets_or_absolute_paths_in_any_response() {
             );
         }
     }
-    push(
-        "study.show",
-        serde_json::json!({"study": "notes-probe-2026-11-28"}),
-    );
     let home = std::env::var("HOME").unwrap();
     for body in &out {
         for bad in [
@@ -344,7 +322,7 @@ pub fn stored_run(tag: &str, evs: &[Ev]) -> (Ctx, rusqlite::Connection) {
     std::fs::write(runs.join("r1/wall.jsonl"), format!("{decoy}\n")).unwrap();
     (
         Ctx {
-            roots: Roots::new(&[game], &[]),
+            roots: Roots::new(&[game]),
         },
         c,
     )

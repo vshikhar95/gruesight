@@ -121,34 +121,23 @@ pub fn lines(text: &str) -> impl Iterator<Item = &str> {
     numbered(text).map(|(_, l)| l)
 }
 
-#[derive(Debug, Clone)]
-pub struct StudyRef {
-    pub id: String,
-    /// Canonical.
-    pub dir: PathBuf,
-}
-
-/// Registry of games and studies by id. Duplicate basenames are kept as `ambiguous_id`.
+/// Registry of games by id. Duplicate basenames are kept as `ambiguous_id`.
 /// Currently constructed in-process (`view`, tests).
 #[derive(Debug, Clone, Default)]
 pub struct Roots {
     games: BTreeMap<String, Vec<PathBuf>>,
-    studies: BTreeMap<String, Vec<PathBuf>>,
 }
 
 impl Roots {
     /// From dirs given in-process (the `view` resolver, tests).
-    pub fn new(games: &[PathBuf], studies: &[PathBuf]) -> Roots {
+    pub fn new(games: &[PathBuf]) -> Roots {
         let mut r = Roots::default();
-        for (dirs, map) in [(games, &mut r.games), (studies, &mut r.studies)] {
-            for d in dirs {
-                if let (Ok(c), Some(name)) =
-                    (d.canonicalize(), d.file_name().and_then(|n| n.to_str()))
-                {
-                    let v = map.entry(name.to_string()).or_default();
-                    if !v.contains(&c) {
-                        v.push(c);
-                    }
+        for d in games {
+            if let (Ok(c), Some(name)) = (d.canonicalize(), d.file_name().and_then(|n| n.to_str()))
+            {
+                let v = r.games.entry(name.to_string()).or_default();
+                if !v.contains(&c) {
+                    v.push(c);
                 }
             }
         }
@@ -227,16 +216,10 @@ impl Roots {
         })
     }
 
-    pub fn study(&self, id: &str) -> Result<StudyRef, ApiError> {
-        Ok(StudyRef {
-            id: id.into(),
-            dir: Roots::one(&self.studies, id, "study", "studies.list")?,
-        })
-    }
-
     /// A run named by a ledger's absolute path. The registered game named like the path's `<game>/runs/<run>`
     /// grandparent wins if it has the run; else the run is accepted only when exactly one registered game has a
     /// dir of that name, so a name two games share is never guessed.
+    #[cfg(test)]
     pub fn run_by_basename(&self, path: &str) -> Option<RunRef> {
         let p = Path::new(path);
         let name = p.file_name()?.to_str()?;

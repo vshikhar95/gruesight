@@ -1,1 +1,0 @@
-{"mcpServers":{"playtrace":{"command":"${PLAYTRACE_BIN:-playtrace}","args":["mcp"]}}}

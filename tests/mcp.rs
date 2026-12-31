@@ -2376,41 +2376,6 @@ fn surface_text_differs_per_arm_and_not_otherwise() {
 }
 
 #[test]
-fn run_child_refuses_a_tool_timeout_below_what_the_run_needs() {
-    let (_g, run) = new_run("mcp_run_child_timeout");
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("players/claude-mcp/run-child.sh");
-    let need = String::from_utf8(pt(&["mcp-timeouts", &run]).stdout)
-        .unwrap()
-        .trim()
-        .to_string();
-    let go = |t: &str| {
-        Std::new("/bin/bash")
-            .arg(&script)
-            .args(["1", "x"])
-            .env("PLAYTRACE_BIN", BIN)
-            .env("PLAYTRACE_RUN", &run)
-            .env("MCP_TOOL_TIMEOUT", t)
-            .env("PLAYTRACE_MODEL", "haiku")
-            .env("PATH", "/nonexistent")
-            .output()
-            .unwrap()
-    };
-    let o = go("1000");
-    let err = String::from_utf8_lossy(&o.stderr);
-    assert!(
-        !o.status.success() && err.contains("below the") && err.contains(&need),
-        "{err}"
-    );
-    // at the computed value it goes on (to `claude`, which is not on this PATH)
-    let o = go(&need);
-    assert!(
-        !String::from_utf8_lossy(&o.stderr).contains("below the"),
-        "{}",
-        String::from_utf8_lossy(&o.stderr)
-    );
-}
-
-#[test]
 fn mcp_timeouts_scales_with_step_deadline() {
     let (g, default_run) = new_run("mcp_timeouts_default");
     let default_ms: u64 = String::from_utf8(pt(&["mcp-timeouts", &default_run]).stdout)

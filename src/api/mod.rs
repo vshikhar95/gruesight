@@ -1,4 +1,4 @@
-//! Read-only data derivations backing `playtrace view` (runs, timelines, studies, and sealed experiments).
+//! Read-only data derivations backing `playtrace view` (runs, timelines, and games).
 //! Full interactive server-dispatch scaffolding lives on branch `wip/viewer-server`.
 
 mod author;
@@ -6,15 +6,13 @@ mod envelope;
 pub(crate) mod ids;
 mod rules;
 pub(crate) mod runs;
-pub(crate) mod sealed;
 mod stored;
-pub(crate) mod studies;
 pub(crate) mod timeline;
 
 pub use envelope::ApiError;
 pub use ids::Roots;
 
-/// Caller context: registered game and study roots.
+/// Caller context: registered game roots.
 pub struct Ctx {
     pub roots: Roots,
 }

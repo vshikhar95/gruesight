@@ -19,7 +19,6 @@ concurrency:   # a newer commit stops the run of the one before: a pull request'
   cancel-in-progress: true
 
 env:
-  UV_PYTHON_PREFERENCE: only-managed   # the experiment layer needs SQLite >= 3.51.3; a runner's own Python may be older
   RUSTUP_TOOLCHAIN: "1.97.1"           # pinned so a new clippy lint cannot fail an unchanged tree
   # The tests need a correct binary, not a fast one: without optimisation and debug info it compiles in a fraction of the time. release.yml builds the optimised one.
   CARGO_INCREMENTAL: "0"
@@ -50,7 +49,7 @@ jobs:
         run: |
           set -o pipefail
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then git diff --name-only --no-renames HEAD^1 HEAD | python3 scripts/ci_scope.py
-          else printf 'rust=all\npython=true\npipeline=true\npins=true\n'; fi | tee -a "$GITHUB_OUTPUT"
+          else printf 'rust=all\nscripts=true\npins=true\n'; fi | tee -a "$GITHUB_OUTPUT"
       - name: No game data in the repo
         shell: bash
         run: |
@@ -85,11 +84,11 @@ jobs:
         run: make test-rust
       - if: steps.scope.outputs.rust == 'all'
         run: make lint
-      - name: Only the tests that read the README, skills, commands, adapters and the relay
+      - name: Only the tests that read the README, skills, commands and adapters
         if: steps.scope.outputs.rust == 'texts'
         run: cargo test --test plugin --test doctor
 
-  python:
+  checks:
     if: >-
       (github.event_name != 'pull_request' || github.event.pull_request.draft == false) &&
       (github.event_name != 'push' || !github.event.repository.private)
@@ -98,36 +97,20 @@ jobs:
       matrix:
         os: *os
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 2
       - *scope
-      - if: steps.scope.outputs.python == 'true' || steps.scope.outputs.pipeline == 'true'
-        uses: astral-sh/setup-uv@v10.4.0
-        with:
-          version: "0.13.5"
-      - if: steps.scope.outputs.python == 'true' || steps.scope.outputs.pipeline == 'true'
-        run: make venv
-      - if: steps.scope.outputs.python == 'true'
-        run: make test-python
-      - if: steps.scope.outputs.pipeline == 'true' || steps.scope.outputs.pins == 'true'
+      - if: steps.scope.outputs.scripts == 'true'
+        run: make test-scripts
+      - if: steps.scope.outputs.pins == 'true'
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
-      - if: steps.scope.outputs.pipeline == 'true' || steps.scope.outputs.pins == 'true'
+      - if: steps.scope.outputs.pins == 'true'
         uses: Swatinem/rust-cache@v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-bin: "false"
       - if: steps.scope.outputs.pins == 'true'
         run: make test-pins
-      # Before the relay test, which skips its LangChain case until that player's environment is there.
-      - if: steps.scope.outputs.pipeline == 'true'
-        run: make test-langchain
-      - if: steps.scope.outputs.pipeline == 'true'
-        run: make test-relay
-      - if: steps.scope.outputs.pipeline == 'true'
-        run: make test-quickstart
-      # make test-python skips the two exporter tests that need the optional MLflow group; this installs it and runs them.
-      - if: steps.scope.outputs.pipeline == 'true'
-        run: make test-mlflow

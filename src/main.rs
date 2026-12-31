@@ -290,7 +290,7 @@ enum Cmd {
         #[arg(long)]
         client_json: Option<String>,
     },
-    /// Say what this machine has and lacks for playing runs, experiments, AI players and each game, and how to fix it. Changes nothing;
+    /// Say what this machine has and lacks for playing runs, AI players and each game, and how to fix it. Changes nothing;
     /// exits 1 when a required part is missing.
     Doctor(doctor::DoctorArgs),
     /// Install the Node.js adapter starter in a game directory.
@@ -539,7 +539,7 @@ enum Cmd {
     /// with their regenerated observations.
     #[command(hide = true)]
     Recap(recap::Args),
-    /// Write a static HTML page for a run, a study or a game into a cache folder and open it (read-only; takes no run settings).
+    /// Write a static HTML page for a run or a game into a cache folder and open it (read-only; takes no run settings).
     View(view::Args),
     /// Replay a run against a fresh adapter and verify every recorded hash.
     Replay {

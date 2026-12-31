@@ -4,8 +4,8 @@
 
 A small program for each game, called an **adapter**, describes the screen in words and presses the buttons the player chooses. The game waits while the model thinks. You can use playtrace to:
 
-- **watch how a model plays** a real game and look through every step afterwards;
-- **compare players fairly**: two models, or the same model under two different conditions, over the same start and number of steps;
+- **watch how a model plays** a real game and inspect every step afterwards in a self-contained HTML viewer;
+- **record deterministic, verifiable runs** with state hashes, replays, forks, and structured event traces;
 - **let a model play-test your own game**, with a recording you can replay for every problem it finds.
 
 It works with Claude, Codex, and free or local models. macOS and Linux.
@@ -34,23 +34,30 @@ ok: replayed 24 ticks, verified 2 hashes and every tick's events
 
 ## Try it
 
-You need Rust 1.97.1 or newer, [uv](https://docs.astral.sh/uv/) and git.
+You need Rust 1.97.1 or newer, git, and Node 18+ (for the built-in example game).
 
 ```bash
 cargo build --release
-make venv
-experiments/quickstart/quickstart.sh --out /tmp/playtrace-quickstart
+target/release/playtrace init-js /tmp/signal-crossing --example
+target/release/playtrace lint /tmp/signal-crossing
+target/release/playtrace new /tmp/signal-crossing --seed 17
 ```
 
-The last line runs a whole experiment on a toy game in about 15 seconds, with no model, key or cost, and ends with the path of a results page you can open in a browser. `target/release/playtrace doctor` tells you what your computer still needs for the rest.
+Use the run directory printed by `new` to play a step, verify the replay, and open the run viewer:
+
+```bash
+target/release/playtrace act <run-dir> hold right 5
+target/release/playtrace replay <run-dir>
+target/release/playtrace view <run-dir>
+```
+
+`target/release/playtrace doctor` tells you what your computer still needs for real game adapters and optional tools.
 
 Next: [play a real game, or let a model play it](docs/quickstart.md).
 
 ## Is text good enough?
 
-In one test it did better than screenshots. The same model had 10 steps to walk to something in plain view in the turn-based game Brogue. It got there in 83 of 98 starts (85%) with playtrace's text and in 47 of 98 (48%) with screenshots.
-
-That was one model, one kind of short task, and a game that suits text. Our text also works out positions and distances, which a player with a screenshot has to judge. It says nothing about fighting or finishing a game. [The report](reports/brogue-text-vs-screenshot-2026-12-29/README.md) has all the limits.
+In a small Brogue navigation study, the same model had 10 steps to walk to something in plain view: it reached the target in 83 of 98 starts (85%) with playtrace's text and in 47 of 98 (48%) with screenshots. That was one model, one kind of short task, and a game that suits text (and our text computes positions and distances that a screenshot player has to judge); it says nothing about fighting or finishing a game. [The report](https://github.com/vshikhar95/playtrace-experiments/tree/main/reports/brogue-text-vs-screenshot-2026-12-29) has all the limits.
 
 ## Good to know
 
@@ -65,11 +72,12 @@ That was one model, one kind of short task, and a game that suits text. Our text
 | Understand how it works, on one page | [docs/overview.md](docs/overview.md) |
 | Play a real game or let a model play | [docs/quickstart.md](docs/quickstart.md) |
 | Connect your own game | [Write an adapter](#connect-your-own-game), below |
-| Plan an experiment | [docs/experiment-howto.md](docs/experiment-howto.md) |
 | Look up a command | [docs/reference.md](docs/reference.md) |
 | Review a game from recorded playtests | [judges/README.md](judges/README.md) |
 | Understand the codebase architecture | [docs/architecture.md](docs/architecture.md) |
 | Work on playtrace itself | [docs/development.md](docs/development.md) |
+
+Multi-run experiment orchestration, preregistered study ledgers, and published study reports live in the companion repository ([playtrace-experiments](https://github.com/vshikhar95/playtrace-experiments)), which drives `playtrace` through its CLI and `--json` outputs.
 
 ## Connect your own game
 

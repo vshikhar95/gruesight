@@ -614,8 +614,7 @@ mod tests {
         (d, c)
     }
 
-    /// Every end reason the code can write is one the schema's CHECK accepts, and the CHECK accepts nothing else (the Python layer compares the same sets:
-    /// scripts/stage_c/test_cross_language_constants.py).
+    /// Every end reason the code can write is one the schema's CHECK accepts, and the CHECK accepts nothing else.
     #[test]
     fn every_end_reason_satisfies_the_schemas_check() {
         // the match is exhaustive: a new variant does not compile until it is listed here, and the loop then proves the schema takes it

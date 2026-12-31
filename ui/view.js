@@ -3,7 +3,6 @@
 // observations, notes, event data, reports, model ids) goes in through el()/textContent, never as markup.
 const D = JSON.parse(document.getElementById("data").textContent);
 const NS = "http://www.w3.org/2000/svg";
-const RUN_ID = /\d{8}T\d{6}Z-s\d+[-\w]*/g;
 
 function put(e, kids) {
   for (const k of kids) if (k != null && k !== false) e.append(k); // append(string) makes a text node
@@ -55,27 +54,11 @@ function footer() {
   return el("div", "foot", `generated ${f.generated_at} - playtrace core ${f.core_sha || "unknown"}`);
 }
 
-// run ids "game/run" generated into this root, by bare run name
-const GEN = new Map((D.generated || []).map((id) => [id.split("/")[1], id]));
 const runHref = (id) => (D.generated || []).includes(id) ? `${D.root || ""}runs/${id}/index.html` : null;
 
 function runLink(id, text) {
   const h = runHref(id);
   return h ? at(el("a", null, text || id), { href: h }) : el("span", null, text || id);
-}
-
-// text with run ids made into links, built as DOM nodes
-function linkified(text) {
-  const pre = el("pre");
-  let last = 0;
-  for (const m of text.matchAll(RUN_ID)) {
-    pre.append(text.slice(last, m.index));
-    const id = GEN.get(m[0]);
-    pre.append(id ? runLink(id, m[0]) : m[0]);
-    last = m.index + m[0].length;
-  }
-  pre.append(text.slice(last));
-  return pre;
 }
 
 // a string with its author, or why there is none
@@ -266,86 +249,6 @@ function runPage() {
   select(0, false);
 }
 
-// ---- study page
-
-function studyPage() {
-  const S = D.show, root = el("div", "wrap");
-  root.append(el("h1", null, S.study), meta(`source: ${S.source === "sealed-experiment" ? "sealed experiment (workspace database)" : "legacy ledger files"}`, `state: ${S.state.status} (${S.state.sessions_done} of ${S.state.sessions_total} sessions)`,
-    `spend ${usd(S.spend.total_usd)}${S.spend.cap_usd != null ? " of cap " + usd(S.spend.cap_usd) : " (no cap recorded)"}`));
-  if (S.seal) root.append(el("div", null, el("span", "badge", "seal: " + S.seal.label), el("span", "mute", ` ${S.seal.at}${S.seal.records_sha256 ? " - records sha256 " + S.seal.records_sha256.slice(0, 12) : ""}`)));
-  for (const w of S.warnings) root.append(el("div", "banner", w));
-  if (S.prereg_path) root.append(el("div", "mute", "preregistration named by the report: " + S.prereg_path));
-
-  // metrics: numbers the study's own rows carry, plus the run's counts when its page exists; none derived here
-  const stat = (id) => (D.stats[id] ? { steps: D.stats[id].steps, deaths: D.stats[id].deaths, ticks: D.stats[id].end_tick, cost: D.stats[id].cost } : {});
-  const rec = (p) => Object.fromEntries(Object.entries((p.values && typeof p.values === "object") ? p.values : {}).filter(([, v]) => typeof v === "number"));
-  // the sealed record wins; run-folder stats only fill fields the record lacks
-  const valuesOf = (p) => Object.fromEntries(Object.entries({ ...stat(p.run), ...rec(p) }).filter(([, v]) => typeof v === "number"));
-  const keys = (f) => [...new Set(S.cells.flatMap((c) => c.per_run.flatMap((p) => Object.keys(f(p)))))].sort();
-  const recorded = keys(rec), folderOnly = keys(valuesOf).filter((m) => !recorded.includes(m));
-  const metrics = [...recorded, ...folderOnly];
-  const pick = el("select");
-  for (const m of recorded) pick.append(el("option", null, m));
-  for (const m of folderOnly) pick.append(at(el("option", null, m + " (from run folder)"), { value: m }));
-  if (metrics.includes("deaths")) pick.value = "deaths";
-  const plots = el("div");
-  root.append(el("h2", null, "Cells"), el("div", null, "dot plot metric: ", metrics.length ? pick : el("span", "mute", "no numeric per-run values recorded")));
-  root.append(plots);
-
-  function draw() {
-    plots.replaceChildren();
-    for (const st of S.strata.length ? S.strata : [{ id: "", ckrun: "" }]) {
-      const cells = S.cells.filter((c) => c.stratum === st.id || !S.strata.length);
-      if (!cells.length) continue;
-      plots.append(el("h3", null, S.strata.length ? `Stratum ${st.id}${st.cktick ? ` (checkpoint tick ${st.cktick})` : ""} ` : "", st.resolved && runHref(st.ckrun) ? runLink(st.ckrun, "checkpoint run") : null));
-      const t = el("table");
-      t.append(el("tr", null, ...["arm", "planned", "valid runs", "invalid (by kind)", "cost"].map((h) => el("th", h === "arm" ? "" : "num", h))));
-      for (const c of cells) {
-        const inv = Object.entries(c.invalid_by_kind).map(([k, n]) => `${n} ${k}`).join(", ");
-        t.append(el("tr", null, el("td", null, c.arm), el("td", "num", c.n_planned || "n/a"), el("td", "num", c.n_ok), el("td", "num", inv ? el("span", "red", inv) : "0"), el("td", "num", usd(c.cost_usd))));
-      }
-      plots.append(el("div", "scroll", t));
-      const m = pick.value;
-      if (!m) continue;
-      const pts = cells.map((c) => c.per_run.map((p) => ({ p, v: valuesOf(p)[m] })).filter((q) => q.v != null));
-      const all = pts.flat().map((q) => q.v);
-      if (!all.length) continue;
-      const lo = Math.min(...all), hi = Math.max(...all), span = hi - lo || 1, W = 900, L = 150, RH = 30, H = cells.length * RH + 24;
-      const svg = sv("svg", { class: "strip", viewBox: `0 0 ${W} ${H}`, width: "100%" });
-      const X = (v) => L + ((v - lo) / span) * (W - L - 30);
-      svg.append(sv("line", { class: "axis", x1: L, x2: W - 30, y1: H - 18, y2: H - 18 }), sv("text", { x: L, y: H - 4 }, String(lo)), sv("text", { x: W - 30, y: H - 4, "text-anchor": "end" }, String(hi)), sv("text", { x: W / 2, y: H - 4, "text-anchor": "middle" }, m));
-      cells.forEach((c, i) => {
-        const y = i * RH + 14;
-        svg.append(sv("text", { x: L - 8, y: y + 4, "text-anchor": "end" }, c.arm));
-        pts[i].forEach(({ p, v }, j) => {
-          const dot = sv("circle", { class: "dot", cx: X(v), cy: y + ((j % 5) - 2) * 3, r: 4 }, sv("title", {}, `${p.run}${p.k != null ? " (k " + p.k + ")" : ""}: ${m} ${v}`));
-          const h = runHref(p.run);
-          if (h) { const a = sv("a", { href: h }); a.append(dot); svg.append(a); } else svg.append(dot);
-        });
-      });
-      plots.append(svg);
-    }
-  }
-  pick.onchange = draw;
-  draw();
-
-  root.append(el("h2", null, "Runs"));
-  const t = el("table");
-  t.append(el("tr", null, ...["k", "arm", "run", "status", "steps", "deaths", "end reason", "cost", "model"].map((h) => el("th", null, h))));
-  for (const c of S.cells) for (const p of c.per_run) {
-    const v = (p.values && typeof p.values === "object") ? p.values : {}, st = D.stats[p.run] || {};
-    const pickv = (a, b) => (a != null ? a : b);
-    t.append(el("tr", null, el("td", "num", num(p.k)), el("td", null, c.arm), el("td", "mono", runLink(p.run)), el("td", null, v.status != null ? String(v.status) : "n/a"),
-      el("td", "num", num(pickv(v.steps, st.steps))), el("td", "num", num(pickv(v.deaths, st.deaths))), el("td", null, v.end_reason != null ? String(v.end_reason) : "n/a"),
-      el("td", "num", usd(pickv(v.cost, st.cost))), el("td", null, String(v.model != null ? v.model : (st.models || []).join(", ") || "n/a"))));
-  }
-  root.append(el("div", "scroll", t));
-  if (S.results.length) root.append(el("h2", null, "Results (verbatim)"));
-  for (const r of S.results) root.append(el("h3", null, r.name), linkified(r.text));
-  root.append(footer());
-  document.getElementById("app").append(root);
-}
-
 // ---- game page
 
 function gamePage() {
@@ -391,70 +294,4 @@ function gamePage() {
   document.getElementById("app").append(root);
 }
 
-// ---- note labeling page (`playtrace view --label`): the owner's hand-labels for the note judge's calibration (prereg §8)
-// labels.jsonl: line 1 {type:"meta",format:1,study,seed,sample_sha256,note_ids,saved_at}, then one {type:"label",note_id,kind,correctness,comment}
-// per note in page order. kind null = "unsure / skip" (or not chosen); correctness null = not chosen. No arm, run or notebook name anywhere.
-const SKIP = "skip";
-
-function labelPage() {
-  const key = `playtrace-label:${D.study}:${D.sample_sha256}`;
-  let state = {};
-  try { state = JSON.parse(localStorage.getItem(key) || "{}") || {}; } catch (e) { state = {}; }
-  const of = (id) => (state[id] = state[id] || { comment: "" });
-  const store = () => { try { localStorage.setItem(key, JSON.stringify(state)); } catch (e) { /* private mode: no autosave */ } };
-  const done = () => D.note_ids.filter((id) => of(id).kind).length;
-  const root = el("div", "wrap");
-  const progress = el("span", "badge");
-  const refresh = () => { progress.textContent = `${done()} of ${D.note_ids.length} labelled`; };
-
-  const saveLabels = () => {
-    const lines = [{ type: "meta", format: 1, study: D.study, seed: D.seed, sample_sha256: D.sample_sha256, note_ids: D.note_ids, saved_at: new Date().toISOString() }];
-    for (const id of D.note_ids) {
-      const s = of(id);
-      lines.push({ type: "label", note_id: id, kind: s.kind && s.kind !== SKIP ? s.kind : null, correctness: s.correctness || null, comment: s.comment || "" });
-    }
-    const a = at(el("a"), { href: URL.createObjectURL(new Blob([lines.map((l) => JSON.stringify(l)).join("\n") + "\n"], { type: "application/x-ndjson" })), download: "labels.jsonl" });
-    document.body.append(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-  };
-  const saveBtn = () => { const b = el("button", null, "Save labels"); b.onclick = saveLabels; return b; };
-
-  root.append(el("h1", null, `Label notes: ${D.study}`));
-  root.append(meta(`seed ${D.seed}`, `${D.note_ids.length} notes`, `sample sha256 ${D.sample_sha256.slice(0, 16)}`, progress));
-  root.append(el("div", "banner", "Blind to arm: the notes are in a seeded order. Pick the kind, and whether the evidence excerpt supports the claim. Choices autosave in this browser; Save labels downloads labels.jsonl."));
-  root.append(el("div", null, saveBtn()));
-
-  const radios = (id, field, choices, extra) => {
-    const box = el("div", "choices");
-    for (const [val, help] of choices.concat(extra || [])) {
-      const input = at(el("input"), { type: "radio", name: `${field}-${id}`, value: val });
-      input.checked = of(id)[field] === val;
-      input.onchange = () => { of(id)[field] = val; store(); refresh(); };
-      box.append(el("label", "choice", input, el("b", null, ` ${val} `), el("span", "mute", help)));
-    }
-    return box;
-  };
-
-  D.notes.forEach((n, i) => {
-    const card = el("div", "item");
-    card.append(el("h3", null, `Note ${i + 1} of ${D.notes.length}`), meta(`id ${n.id}`, `level ${num(n.level)}`, `room ${num(n.room)}`, `evidence tick ${n.tick}`));
-    card.append(el("pre", null, n.text));
-    card.append(el("details", null, el("summary", null, "Evidence excerpt (what the judge sees: every death of the run)"), el("pre", null, n.excerpt)));
-    card.append(el("h3", null, "Kind"), radios(n.id, "kind", D.kinds, [[SKIP, "unsure / skip (written as kind null; the judge ignores it)."]]));
-    card.append(el("h3", null, "Correctness"), radios(n.id, "correctness", D.correctness));
-    const c = el("textarea");
-    c.rows = 2;
-    c.value = of(n.id).comment || "";
-    c.oninput = () => { of(n.id).comment = c.value; store(); };
-    card.append(el("h3", null, "Comment (optional)"), c);
-    root.append(card);
-  });
-  root.append(el("div", null, saveBtn()));
-  root.append(footer());
-  refresh();
-  document.getElementById("app").append(root);
-}
-
-({ run: runPage, study: studyPage, game: gamePage, label: labelPage })[D.kind]();
+({ run: runPage, game: gamePage })[D.kind]();
