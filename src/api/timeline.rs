@@ -24,7 +24,9 @@
 
 use super::Ctx;
 use super::author::{Author, Authored, NO_REASONING, REASONING, authored, not_stored};
-use super::envelope::{ApiError, Untrusted, UntrustedJson, limit, page, strip_paths};
+use super::envelope::{ApiError, Untrusted, UntrustedJson, strip_paths};
+#[cfg(test)]
+use super::envelope::{limit, page};
 use super::ids::{RunRef, numbered};
 use super::rules::{self, Feedback, Trace};
 use super::stored;
@@ -34,12 +36,18 @@ use crate::protocol::{
 use crate::settings::{RunSettings, confine};
 use crate::store::turns::Turn;
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+#[cfg(test)]
+use serde::Deserialize;
+use serde::Serialize;
+use serde_json::Value;
+#[cfg(test)]
+use serde_json::json;
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 
+#[cfg(test)]
 const PAGE: usize = 500;
+#[cfg(test)]
 const MAX_PAGE: usize = 1000;
 /// Batch merge window: the next line starts at least 0 and less than this many ms after the previous one ended.
 const MERGE_GAP_MS: i64 = 50;
@@ -738,10 +746,6 @@ pub struct GroupSummary {
 #[serde(rename_all = "snake_case")]
 pub enum ObsStatus {
     Reconstructed,
-    #[allow(dead_code)] // reserved for when core records obs_sha256
-    Identical,
-    #[allow(dead_code)] // reserved alongside Identical
-    Differs,
     NotReconstructible,
     ReplayFailed,
     Live,
@@ -793,6 +797,7 @@ pub struct Mark {
     pub label: Option<Untrusted>,
 }
 
+#[cfg(test)]
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TimelineReq {
@@ -884,6 +889,7 @@ fn marks(trace: &Trace, fb: &[Feedback]) -> Vec<Mark> {
     out
 }
 
+#[cfg(test)]
 pub fn timeline(ctx: &Ctx, req: TimelineReq) -> Result<Timeline, ApiError> {
     let n = limit(req.limit, PAGE, MAX_PAGE)?;
     let b = Built::of(ctx, &req.run)?;
@@ -941,12 +947,14 @@ pub(crate) fn run_page(ctx: &Ctx, run: &str) -> Result<RunPage, ApiError> {
 
 // ---------------------------------------------------------------- run.observations
 
+#[cfg(test)]
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ObservationsReq {
     pub run: String,
 }
 
+#[cfg(test)]
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ObservationRow {
     pub group: String,
@@ -954,12 +962,14 @@ pub struct ObservationRow {
     pub observation: Observation,
 }
 
+#[cfg(test)]
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct Observations {
     pub run: String,
     pub observations: Vec<ObservationRow>,
 }
 
+#[cfg(test)]
 pub fn observations(ctx: &Ctx, req: ObservationsReq) -> Result<Observations, ApiError> {
     let b = Built::of(ctx, &req.run)?;
     let observations = (0..b.groups.len())
@@ -977,6 +987,7 @@ pub fn observations(ctx: &Ctx, req: ObservationsReq) -> Result<Observations, Api
 
 // ---------------------------------------------------------------- run.group
 
+#[cfg(test)]
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GroupReq {
@@ -1216,6 +1227,7 @@ fn frames(run: &RunRef, lo: u64, hi: u64) -> Result<Vec<Frame>, ApiError> {
     Ok(out)
 }
 
+#[cfg(test)]
 pub fn group(ctx: &Ctx, req: GroupReq) -> Result<Group, ApiError> {
     let bad = || {
         ApiError::usage(
@@ -1349,7 +1361,6 @@ fn build_group(
 
 #[cfg(test)]
 mod tests {
-    use super::super::Role;
     use super::super::tests::ok;
     use super::*;
     use serde_json::json;
@@ -1360,8 +1371,8 @@ mod tests {
     const AUTO: &str = "sdlpop/20261125T052912Z-s0";
     const HUMAN: &str = "sdlpop/20261128T104424Z-s3039323710";
 
-    fn tl(role: Role, run: &str) -> Value {
-        ok(role, "run.timeline", json!({"run": run}))
+    fn tl(run: &str) -> Value {
+        ok("run.timeline", json!({"run": run}))
     }
     fn marks_of<'a>(t: &'a Value, kind: &str) -> Vec<&'a Value> {
         t["marks"]
@@ -1385,7 +1396,7 @@ mod tests {
 
     #[test]
     fn probe_groups_follow_acts() {
-        let t = tl(Role::Owner, P01);
+        let t = tl(P01);
         let groups = t["groups"].as_array().unwrap();
         assert_eq!(
             (
@@ -1441,7 +1452,7 @@ mod tests {
 
     #[test]
     fn probe_costs_and_deaths() {
-        let t = tl(Role::Owner, P01);
+        let t = tl(P01);
         let mut seen = BTreeSet::new();
         let mut cost = 0.0;
         for g in t["groups"].as_array().unwrap() {
@@ -1454,10 +1465,7 @@ mod tests {
         // 52 requests in agent.jsonl; the 5 calls without acts (look, help, ...) are in no group, so the group
         // sum (47 requests, 0.02510915) is below the run's cost (0.02750828).
         assert_eq!((seen.len(), (cost * 1e8).round() as i64), (47, 2_510_915));
-        let run = super::super::tests::ctx(Role::Owner)
-            .roots
-            .run(P01)
-            .unwrap();
+        let run = super::super::tests::ctx().roots.run(P01).unwrap();
         let total = rules::cost(&run, &rules::agent(&run).unwrap())
             .unwrap()
             .0
@@ -1498,7 +1506,7 @@ mod tests {
 
     #[test]
     fn group_costs_plus_unattributed_are_the_run_cost() {
-        let t = tl(Role::Owner, P01);
+        let t = tl(P01);
         let mut seen = BTreeSet::new();
         let mut units = 0;
         for g in t["groups"].as_array().unwrap() {
@@ -1512,10 +1520,7 @@ mod tests {
         }
         let u = &t["unattributed"];
         assert!(u["requests"].as_u64().unwrap() > 0);
-        let run = super::super::tests::ctx(Role::Owner)
-            .roots
-            .run(P01)
-            .unwrap();
+        let run = super::super::tests::ctx().roots.run(P01).unwrap();
         let total = rules::cost(&run, &rules::agent(&run).unwrap())
             .unwrap()
             .0
@@ -1529,7 +1534,7 @@ mod tests {
 
     #[test]
     fn fork_k02_has_no_parent_deaths() {
-        let t = tl(Role::Owner, K02);
+        let t = tl(K02);
         assert_eq!(t["fork_tick"], 2037);
         let groups = t["groups"].as_array().unwrap();
         assert_eq!(
@@ -1550,7 +1555,6 @@ mod tests {
         );
         // The parent's run_end@2037 is inherited: group 0 starts with the child's own act.
         let g0 = ok(
-            Role::Owner,
             "run.group",
             json!({"run": K02, "group": format!("{K02}#0")}),
         );
@@ -1566,7 +1570,7 @@ mod tests {
 
     #[test]
     fn act_without_agent_groups_by_line() {
-        let t = tl(Role::Owner, ACT);
+        let t = tl(ACT);
         let groups = t["groups"].as_array().unwrap();
         assert_eq!(groups.len(), 8);
         assert!(groups.iter().all(|g| g["steps"] == 1
@@ -1587,13 +1591,6 @@ mod tests {
             groups[0]["command"]["text"],
             "…/playtrace act …/20261125T045824Z-s0 step 12"
         );
-        assert_eq!(tl(Role::Operator, ACT)["groups"], t["groups"]);
-    }
-
-    #[test]
-    fn operator_sees_known_authors() {
-        let (o, p) = (tl(Role::Owner, P01), tl(Role::Operator, P01));
-        assert_eq!(o["groups"], p["groups"]);
     }
 
     #[test]
@@ -1657,7 +1654,7 @@ mod tests {
 
     #[test]
     fn autoplay_is_not_reconstructible() {
-        let t = tl(Role::Owner, AUTO);
+        let t = tl(AUTO);
         let groups = t["groups"].as_array().unwrap();
         assert_eq!(groups.len(), 240);
         assert!(groups.iter().all(|g| g["reconstructible"] == false));
@@ -1665,7 +1662,7 @@ mod tests {
             groups[0]["command"]["author"], "kev:0.8b-mlx-bf16",
             "a run with a model on record never labels its argv harness"
         );
-        let obs = ok(Role::Owner, "run.observations", json!({"run": AUTO}));
+        let obs = ok("run.observations", json!({"run": AUTO}));
         let rows = obs["observations"].as_array().unwrap();
         assert_eq!(rows.len(), 240);
         assert!(
@@ -1677,7 +1674,7 @@ mod tests {
 
     #[test]
     fn observations_are_not_replayed_in_b1() {
-        let obs = ok(Role::Owner, "run.observations", json!({"run": P01}));
+        let obs = ok("run.observations", json!({"run": P01}));
         let rows = obs["observations"].as_array().unwrap();
         assert_eq!(rows.len(), 47);
         assert!(
@@ -1696,18 +1693,11 @@ mod tests {
     #[test]
     fn human_run_and_feedback_placement() {
         assert_eq!(
-            tl(Role::Operator, HUMAN)["groups"]
-                .as_array()
-                .unwrap()
-                .len(),
+            tl(HUMAN)["groups"].as_array().unwrap().len(),
             500,
             "the default page"
         );
-        let t = ok(
-            Role::Operator,
-            "run.timeline",
-            json!({"run": HUMAN, "limit": 1000}),
-        );
+        let t = ok("run.timeline", json!({"run": HUMAN, "limit": 1000}));
         let groups = t["groups"].as_array().unwrap();
         assert_eq!((groups.len(), t["end_tick"].as_u64()), (569, Some(3333)));
         assert_eq!(groups[0]["command"]["author"], "human");
@@ -1717,11 +1707,10 @@ mod tests {
         );
         assert!(groups.iter().all(|g| g["reconstructible"] == false));
         let ids: Vec<String> =
-            ok(Role::Operator, "feedback.list", json!({"run": HUMAN}))["feedback"]
-                .as_array()
+            rules::feedback(&super::super::tests::ctx().roots.run(HUMAN).unwrap())
                 .unwrap()
-                .iter()
-                .map(|f| f["id"].as_str().unwrap().to_string())
+                .into_iter()
+                .map(|f| f.id)
                 .collect();
         assert!(ids.iter().all(|i| i.starts_with(&format!("{HUMAN}/fb-"))));
         let fb: Vec<_> = marks_of(&t, "feedback")
@@ -1739,7 +1728,6 @@ mod tests {
         );
         let g = |n: usize| {
             ok(
-                Role::Operator,
                 "run.group",
                 json!({"run": HUMAN, "group": format!("{HUMAN}#{n}")}),
             )
@@ -1769,7 +1757,6 @@ mod tests {
     #[test]
     fn group_detail_for_probe() {
         let v = ok(
-            Role::Owner,
             "run.group",
             json!({"run": P01, "group": format!("{P01}#0")}),
         );
@@ -1818,62 +1805,52 @@ mod tests {
     #[test]
     fn paths_are_clean_everywhere() {
         for run in [P01, K02, ACT, AUTO, HUMAN] {
-            for role in [Role::Owner, Role::Operator] {
-                let s = serde_json::to_string(&tl(role, run)).unwrap()
-                    + &serde_json::to_string(&ok(role, "run.observations", json!({"run": run})))
-                        .unwrap();
-                assert!(!s.contains("/Users/") && !s.contains("/private/"), "{run}");
-            }
+            let s = serde_json::to_string(&tl(run)).unwrap()
+                + &serde_json::to_string(&ok("run.observations", json!({"run": run}))).unwrap();
+            assert!(!s.contains("/Users/") && !s.contains("/private/"), "{run}");
         }
     }
 
     #[test]
     fn paging_and_errors() {
-        let first = ok(
-            Role::Owner,
-            "run.timeline",
-            json!({"run": P01, "limit": 20}),
-        );
+        let first = ok("run.timeline", json!({"run": P01, "limit": 20}));
         assert_eq!(first["groups"].as_array().unwrap().len(), 20);
         assert_eq!(
             first["marks"].as_array().unwrap().len(),
-            tl(Role::Owner, P01)["marks"].as_array().unwrap().len(),
+            tl(P01)["marks"].as_array().unwrap().len(),
             "marks are not paged"
         );
         let c = first["next_cursor"].as_str().unwrap();
         let second = ok(
-            Role::Owner,
             "run.timeline",
             json!({"run": P01, "limit": 20, "cursor": c}),
         );
         assert_eq!(second["groups"][0]["index"], 20);
         let e = |req: Value| {
-            super::super::call(&super::super::tests::ctx(Role::Owner), "run.group", req)
-                .error
-                .unwrap()
+            super::super::tests::call(&super::super::tests::ctx(), "run.group", req).unwrap_err()
         };
         assert_eq!(
             e(json!({"run": P01, "group": "mari0/other#1"})).code,
-            super::super::Code::Usage
+            super::super::envelope::Code::Usage
         );
         assert_eq!(
             e(json!({"run": P01, "group": "mari0/probe-ckB-p01"})).code,
-            super::super::Code::Usage
+            super::super::envelope::Code::Usage
         );
         assert_eq!(
             e(json!({"run": P01, "group": "mari0/probe-ckB-p01#x"})).code,
-            super::super::Code::Usage
+            super::super::envelope::Code::Usage
         );
         assert_eq!(
             e(json!({"run": P01, "group": "mari0/probe-ckB-p01#999"})).code,
-            super::super::Code::NotFound
+            super::super::envelope::Code::NotFound
         );
-        let over = super::super::call(
-            &super::super::tests::ctx(Role::Owner),
+        let over = super::super::tests::call(
+            &super::super::tests::ctx(),
             "run.timeline",
             json!({"run": P01, "limit": 1001}),
         );
-        assert_eq!(over.error.unwrap().code, super::super::Code::Usage);
+        assert_eq!(over.unwrap_err().code, super::super::envelope::Code::Usage);
     }
 
     #[test]
@@ -1927,7 +1904,6 @@ mod tests {
         )
         .unwrap();
         Ctx {
-            role: Role::Owner,
             roots: super::super::Roots::new(&[game], &[]),
         }
     }
@@ -1935,12 +1911,11 @@ mod tests {
     #[test]
     fn notes_shown_come_from_a_notebook_inside_the_game() {
         let get = |ctx: &Ctx| {
-            super::super::call(
+            super::super::tests::call(
                 ctx,
                 "run.group",
                 json!({"run": P01, "group": format!("{P01}#0")}),
             )
-            .data
             .unwrap()
         };
         let inside = get(&scratch_game("in", |nb| nb.display().to_string()));
@@ -2069,7 +2044,7 @@ mod tests {
     fn stored_turns_belong_to_the_step_they_made() {
         use super::super::tests::{Ev, stored_run};
         use crate::store::turns::{Call, Link, replace};
-        let (mut ctx, mut db) = stored_run(
+        let (ctx, mut db) = stored_run(
             "tl-turns",
             &[
                 Ev::Step("hold left", 5, "one"),
@@ -2221,7 +2196,6 @@ mod tests {
             }],
         )
         .unwrap();
-        ctx.role = Role::Operator;
         let (t, _) = page(&ctx);
         let c = &t["other_turns"][0]["calls"][0];
         assert_eq!(
@@ -2271,7 +2245,7 @@ mod tests {
     #[test]
     fn replay_failure_marks_every_group_and_shows_no_partial_text() {
         // The fixture's adapter does not exist here, so the one replay fails.
-        let page = run_page(&super::super::tests::ctx(Role::Owner), P01).unwrap();
+        let page = run_page(&super::super::tests::ctx(), P01).unwrap();
         assert_eq!(page.groups.len(), 47);
         assert!(
             page.groups
@@ -2289,7 +2263,7 @@ mod tests {
             "{e}"
         );
         // Groups that can't be rebuilt are not replayed, so a run of them has no replay error.
-        let page = run_page(&super::super::tests::ctx(Role::Owner), AUTO).unwrap();
+        let page = run_page(&super::super::tests::ctx(), AUTO).unwrap();
         assert!(
             page.replay_error.is_none()
                 && page
@@ -2314,11 +2288,7 @@ mod tests {
         // No model on record: unknown author.
         let run = ctx.roots.run("tl-typed/r1").unwrap();
         std::fs::remove_file(run.dir.join("cycle/claude.json")).unwrap();
-        let op = Ctx {
-            role: Role::Operator,
-            roots: ctx.roots.clone(),
-        };
-        let page = run_page(&op, "tl-typed/r1").unwrap();
+        let page = run_page(&ctx, "tl-typed/r1").unwrap();
         let o = &page.groups[0].observation;
         assert!(
             page.timeline.groups[0].command.author_unknown

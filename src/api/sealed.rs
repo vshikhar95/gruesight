@@ -12,7 +12,7 @@
 
 use super::Ctx;
 use super::envelope::{ApiError, UntrustedJson, strip_paths};
-use super::ids::{GameRef, Roots};
+use super::ids::Roots;
 use super::rules;
 use super::studies::{Cell, PerRun, Seal, Show, Spend, State, Stratum};
 use rusqlite::{Connection, OptionalExtension};
@@ -20,13 +20,9 @@ use serde_json::{Map, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
-/// The `Show` and what a caller needs to open its runs (a path, so not part of the response).
+/// The `Show` built for a sealed experiment.
 pub(crate) struct Sealed {
     pub show: Show,
-    /// `None` when the game isn't registered (the runs are then unresolved).
-    #[allow(dead_code)]
-    // `view` resolves runs through Roots; kept for callers that need the dir
-    pub game: Option<GameRef>,
 }
 
 /// The row values a viewer may see (no hashes, no transcript or notebook names).
@@ -400,7 +396,6 @@ pub(crate) fn show(ctx: &Ctx, dir: &Path, game_dir: Option<&Path>) -> Result<Sea
             },
             warnings,
         },
-        game,
     })
 }
 
@@ -528,7 +523,7 @@ mod tests {
             ),
             (Some("complete"), Some(3))
         );
-        assert_eq!(s.game.map(|g| g.id), Some("sealed-a".into()));
+        assert_eq!(s.show.game.as_deref(), Some("sealed-a"));
     }
 
     #[test]

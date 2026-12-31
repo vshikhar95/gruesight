@@ -14,13 +14,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeSet;
 
-/// The run's header and events, from `trace.jsonl` (no replay). Unparseable event lines are skipped and
-/// counted; an unreadable header is an error.
+/// The run's header and events, from `trace.jsonl` (no replay). Unparseable event lines are skipped;
+/// an unreadable header is an error.
 pub struct Trace {
     pub header: Header,
     pub events: Vec<TraceEvent>,
-    #[allow(dead_code)] // not yet exposed in API responses
-    pub bad_lines: usize,
 }
 
 pub fn trace(run: &RunRef) -> Result<Trace, ApiError> {
@@ -36,18 +34,13 @@ pub fn trace(run: &RunRef) -> Result<Trace, ApiError> {
             ));
         }
     };
-    let (mut events, mut bad_lines) = (vec![], 0);
+    let mut events = vec![];
     for l in it {
-        match serde_json::from_str::<TraceRecord>(l) {
-            Ok(TraceRecord::Event(e)) => events.push(e),
-            _ => bad_lines += 1,
+        if let Ok(TraceRecord::Event(e)) = serde_json::from_str::<TraceRecord>(l) {
+            events.push(e);
         }
     }
-    Ok(Trace {
-        header,
-        events,
-        bad_lines,
-    })
+    Ok(Trace { header, events })
 }
 
 /// Parse each complete line of a run file as `T`, skipping lines that don't parse. Absent file = empty.

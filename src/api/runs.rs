@@ -669,8 +669,9 @@ pub fn show(ctx: &Ctx, req: ShowReq) -> Result<Show, ApiError> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::{ctx, ok};
-    use super::super::{Code, Ctx, Role, Roots, call};
+    use super::super::envelope::Code;
+    use super::super::tests::{call, ctx, ok};
+    use super::super::{Ctx, Roots};
     use super::*;
     use serde_json::json;
 
@@ -683,7 +684,7 @@ mod tests {
             .collect()
     }
     fn row(game: &str, name: &str) -> Value {
-        let d = ok(Role::Owner, "runs.list", json!({"game": game}));
+        let d = ok("runs.list", json!({"game": game}));
         d["runs"]
             .as_array()
             .unwrap()
@@ -701,7 +702,7 @@ mod tests {
 
     #[test]
     fn list_counts_and_order() {
-        let m = ok(Role::Owner, "runs.list", json!({"game": "mari0"}));
+        let m = ok("runs.list", json!({"game": "mari0"}));
         // The file notebook.smoke.jsonl is not a run and not counted as skipped.
         assert_eq!(
             ids(&m),
@@ -714,7 +715,7 @@ mod tests {
         );
         assert_eq!(m["skipped"], 0);
         assert_eq!(m["next_cursor"], Value::Null);
-        let s = ok(Role::Operator, "runs.list", json!({"game": "sdlpop"}));
+        let s = ok("runs.list", json!({"game": "sdlpop"}));
         assert_eq!(ids(&s).len(), 5);
         assert_eq!(ids(&s)[0], "sdlpop/20261128T104424Z-s3039323710");
         no_paths(&m);
@@ -798,9 +799,7 @@ mod tests {
     fn replay_badges_and_unknown_deaths() {
         let log = |l: &str| super::super::tests::scratch_run("replay", &[("cycle/replay.log", l)]);
         let badge = |l: &str| {
-            let r = call(&log(l), "run.show", json!({"run": "replay/r1"}))
-                .data
-                .unwrap();
+            let r = call(&log(l), "run.show", json!({"run": "replay/r1"})).unwrap();
             (r["replay"]["status"].clone(), r["replay"]["badge"].clone())
         };
         assert_eq!(
@@ -899,16 +898,11 @@ mod tests {
     #[test]
     fn pagination_walks_every_row_under_every_sort() {
         for sort in ["id", "cost", "deaths", "end_tick"] {
-            let all = ok(
-                Role::Owner,
-                "runs.list",
-                json!({"game": "mari0", "sort": sort}),
-            );
+            let all = ok("runs.list", json!({"game": "mari0", "sort": sort}));
             let all = ids(&all).iter().map(|s| s.to_string()).collect::<Vec<_>>();
             let (mut seen, mut cursor, mut pages) = (vec![], None::<String>, 0);
             loop {
                 let d = ok(
-                    Role::Owner,
                     "runs.list",
                     json!({"game": "mari0", "sort": sort, "limit": 2, "cursor": cursor}),
                 );
@@ -923,27 +917,19 @@ mod tests {
             assert_eq!((pages, seen), (2, all), "{sort}");
         }
         let e = call(
-            &ctx(Role::Owner),
+            &ctx(),
             "runs.list",
             json!({"game": "mari0", "cursor": "zz"}),
         );
-        assert_eq!(e.error.unwrap().code, Code::Usage);
-        let e = call(
-            &ctx(Role::Owner),
-            "runs.list",
-            json!({"game": "mari0", "limit": 1001}),
-        );
-        assert_eq!(e.error.unwrap().code, Code::Usage);
+        assert_eq!(e.unwrap_err().code, Code::Usage);
+        let e = call(&ctx(), "runs.list", json!({"game": "mari0", "limit": 1001}));
+        assert_eq!(e.unwrap_err().code, Code::Usage);
     }
 
     #[test]
     fn sorts_and_filters() {
         let by = |sort: &str| {
-            let d = ok(
-                Role::Owner,
-                "runs.list",
-                json!({"game": "mari0", "sort": sort}),
-            );
+            let d = ok("runs.list", json!({"game": "mari0", "sort": sort}));
             ids(&d).iter().map(|s| s.to_string()).collect::<Vec<_>>()
         };
         assert_eq!(
@@ -975,11 +961,7 @@ mod tests {
             ]
         );
         let f = |filter: Value| {
-            let d = ok(
-                Role::Owner,
-                "runs.list",
-                json!({"game": "mari0", "filter": filter}),
-            );
+            let d = ok("runs.list", json!({"game": "mari0", "filter": filter}));
             ids(&d).iter().map(|s| s.to_string()).collect::<Vec<_>>()
         };
         assert_eq!(
@@ -1001,20 +983,16 @@ mod tests {
         let live = f(json!({"live": true})).len() + f(json!({"live": false})).len();
         assert_eq!(live, 4);
         let e = call(
-            &ctx(Role::Owner),
+            &ctx(),
             "runs.list",
             json!({"game": "mari0", "filter": {"since": "yesterday"}}),
         );
-        assert_eq!(e.error.unwrap().code, Code::Usage);
+        assert_eq!(e.unwrap_err().code, Code::Usage);
     }
 
     #[test]
     fn show_legacy_agent_run() {
-        let d = ok(
-            Role::Owner,
-            "run.show",
-            json!({"run": "mari0/probe-ckB-p01"}),
-        );
+        let d = ok("run.show", json!({"run": "mari0/probe-ckB-p01"}));
         no_paths(&d);
         assert_eq!(d["legacy"], true);
         let cfg: Vec<(String, Value, String)> = d["effective_config"]
@@ -1081,7 +1059,6 @@ mod tests {
     #[test]
     fn show_children_and_legacy_argv_values() {
         let d = ok(
-            Role::Operator,
             "run.show",
             json!({"run": "mari0/20261127T215720Z-s7-R-none-k01"}),
         );
@@ -1102,14 +1079,13 @@ mod tests {
             (json!("experience-since-fork"), json!(true))
         );
         assert_eq!(d["copy_commands"]["fork_tick"], 0);
-        let e = call(&ctx(Role::Owner), "run.show", json!({"run": "mari0/nope"}));
-        assert_eq!(e.error.unwrap().code, Code::NotFound);
+        let e = call(&ctx(), "run.show", json!({"run": "mari0/nope"}));
+        assert_eq!(e.unwrap_err().code, Code::NotFound);
     }
 
     #[test]
     fn show_human_run() {
         let d = ok(
-            Role::Owner,
             "run.show",
             json!({"run": "sdlpop/20261128T104424Z-s3039323710"}),
         );
@@ -1156,12 +1132,9 @@ mod tests {
         h.as_object_mut().unwrap().remove("parent");
         std::fs::write(run.join("trace.jsonl"), format!("{h}\n")).unwrap();
         let c = Ctx {
-            role: Role::Owner,
             roots: Roots::new(&[game], &[]),
         };
-        let e = call(&c, "run.show", json!({"run": "synth/r1"}));
-        assert!(e.ok, "{}", e.text());
-        let d = e.data.unwrap();
+        let d = call(&c, "run.show", json!({"run": "synth/r1"})).unwrap();
         assert_eq!(d["legacy"], false);
         let src_of = |f: &str| {
             d["effective_config"]
@@ -1281,12 +1254,9 @@ mod tests {
             b"",
         )
         .unwrap();
-        let listed = call(&ctx, "runs.list", json!({"game": "ws-files"}));
-        assert!(listed.ok, "{}", listed.text());
-        let d = listed.data.unwrap();
+        let d = call(&ctx, "runs.list", json!({"game": "ws-files"})).unwrap();
         assert_eq!(ids(&d), ["ws-files/r1"]);
         assert_eq!(d["skipped"], 0);
-        let shown = call(&ctx, "run.show", json!({"run": "ws-files/r1"}));
-        assert!(shown.ok, "{}", shown.text());
+        call(&ctx, "run.show", json!({"run": "ws-files/r1"})).unwrap();
     }
 }

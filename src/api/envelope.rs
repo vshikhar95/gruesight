@@ -1,31 +1,19 @@
-//! The API output contract: response envelope, error codes and their three-line text form,
-//! untrusted strings, and opaque pagination cursors.
+//! Error codes, untrusted string wrappers, and opaque pagination cursors.
 
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::borrow::Cow;
 
-pub const SCHEMA: &str = "playtrace.api/0";
-
-/// Error codes (backend.md §5.2). Stable: the text of `message` may change, the code may not.
+/// Error codes for viewer/API failures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Code {
     Usage,
     NotFound,
     AmbiguousId,
-    NotInRole,
-    NeedsOwner,
     PathOutsideRoot,
     ConfigInvalid,
-    CapRequired,
-    CapMismatch,
-    PolicyForbidsStore,
-    Busy,
-    RunLive,
-    NoRenderer,
-    ReplayFailed,
     Internal,
 }
 
@@ -76,71 +64,6 @@ impl ApiError {
             self.message,
             self.fix
         )
-    }
-}
-
-/// Every response, ok or not.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-pub struct Envelope {
-    pub schema: String,
-    pub name: String,
-    pub ok: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub data: Option<Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub error: Option<ApiError>,
-    #[serde(default)]
-    pub next_cursor: Option<String>,
-    #[serde(default)]
-    pub warnings: Vec<String>,
-}
-
-impl Envelope {
-    pub fn of(name: &str, r: Result<Value, ApiError>) -> Envelope {
-        let mut e = Envelope {
-            schema: SCHEMA.into(),
-            name: name.into(),
-            ok: r.is_ok(),
-            data: None,
-            error: None,
-            next_cursor: None,
-            warnings: vec![],
-        };
-        match r {
-            Ok(data) => {
-                // Paged and warning-bearing responses carry these in `data`; the envelope mirrors them.
-                e.next_cursor = data
-                    .get("next_cursor")
-                    .and_then(Value::as_str)
-                    .map(String::from);
-                if let Some(w) = data.get("warnings").and_then(Value::as_array) {
-                    e.warnings = w
-                        .iter()
-                        .filter_map(|v| v.as_str().map(String::from))
-                        .collect();
-                }
-                e.data = Some(data);
-            }
-            Err(err) => e.error = Some(err),
-        }
-        e
-    }
-    #[allow(dead_code)]
-    /// 0 ok; 2 for an error the caller can fix; 1 for internal errors.
-    pub fn exit_code(&self) -> i32 {
-        match &self.error {
-            None => 0,
-            Some(e) if e.code == Code::Internal => 1,
-            Some(_) => 2,
-        }
-    }
-    #[allow(dead_code)]
-    /// The JSON form for success, three lines for errors.
-    pub fn text(&self) -> String {
-        match &self.error {
-            Some(e) => e.text(),
-            None => serde_json::to_string_pretty(self).unwrap_or_default(),
-        }
     }
 }
 
@@ -296,12 +219,6 @@ mod tests {
             e.text(),
             "error[not_found]: no run sdlpop/x\nnothing changed\nfix: list runs with runs.list"
         );
-        assert_eq!(Envelope::of("run.show", Err(e)).exit_code(), 2);
-        assert_eq!(
-            Envelope::of("run.show", Err(ApiError::internal("boom"))).exit_code(),
-            1
-        );
-        assert_eq!(Envelope::of("run.show", Ok(json!({}))).exit_code(), 0);
     }
 
     #[test]
