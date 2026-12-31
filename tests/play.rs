@@ -621,7 +621,7 @@ fn openrouter_refuses_non_free_before_any_network() {
         "--allow-paid",
     ]);
     assert!(String::from_utf8_lossy(&out.stderr).contains("--max-cost-usd"));
-    for provider in ["gemini", "anthropic", "openai-responses"] {
+    for provider in ["gemini", "anthropic", "openai-responses", "nvidia"] {
         let out = pt(&[
             "play",
             "--run",
@@ -2005,26 +2005,9 @@ fn max_tokens_stops_play_on_any_provider() {
 }
 
 #[test]
-fn rate_flags_enable_max_cost_usd_and_openai_chat_fails_closed() {
-    let (g, run) = new_run("play_rate_guard");
+fn openai_chat_max_cost_usd_uses_provider_body_cost_or_fails_closed() {
+    let (g, run) = new_run("play_openai_chat_cost_unknown");
     let _stop = Stop(run.clone());
-
-    // Passing only one rate flag is refused upfront.
-    let out = pt(&[
-        "play",
-        "--run",
-        &run,
-        "--game",
-        g.to_str().unwrap(),
-        "--provider",
-        "anthropic",
-        "--model",
-        "claude-sonnet",
-        "--input-usd-per-mtok",
-        "3.0",
-    ]);
-    assert!(!out.status.success());
-    assert!(String::from_utf8_lossy(&out.stderr).contains("must be given together"));
 
     // openai-chat with --max-cost-usd fails closed on cost_unknown when the server omits usage.cost.
     let (base_u, seen_u) = mock(
@@ -2067,7 +2050,7 @@ fn rate_flags_enable_max_cost_usd_and_openai_chat_fails_closed() {
     .unwrap();
     assert_eq!(cfg_u["segments"][0]["stop_reason"], "cost_unknown");
 
-    // openai-chat with a proxy returning usage.cost in the JSON body enforces max_cost with cost_source = provider.
+    // openai-chat with a proxy returning usage.cost in the JSON body enforces max_cost.
     let (g2, run2) = new_run("play_proxy_body_cost");
     let _stop2 = Stop(run2.clone());
     let priced = |i: usize| {
@@ -2105,76 +2088,9 @@ fn rate_flags_enable_max_cost_usd_and_openai_chat_fails_closed() {
         String::from_utf8_lossy(&out_p.stderr)
     );
     assert_eq!(seen_p.lock().unwrap().len(), 2);
-    let log_p: Value = serde_json::from_str(
-        fs::read_to_string(Path::new(&run2).join("play/log.jsonl"))
-            .unwrap()
-            .lines()
-            .next()
-            .unwrap(),
+    let cfg_p: Value = serde_json::from_str(
+        &fs::read_to_string(Path::new(&run2).join("play/config.json")).unwrap(),
     )
     .unwrap();
-    assert_eq!(log_p["cost_source"], "provider");
-
-    // Direct provider (anthropic) with caller-supplied rates enforces --max-cost-usd cleanly.
-    let (g3, run3) = new_run("play_anthropic_rates");
-    let _stop3 = Stop(run3.clone());
-    let anth = |i: usize| {
-        json!({
-            "id": format!("msg_{i}"),
-            "type": "message",
-            "role": "assistant",
-            "model": "claude-mock",
-            "content": [{"type": "tool_use", "id": format!("c{i}"), "name": "step", "input": {"action": "hold right 2"}}],
-            "stop_reason": "tool_use",
-            "usage": {"input_tokens": 1000, "output_tokens": 500}
-        })
-    };
-    // 1000 * $20/M + 500 * $40/M = $0.02 + $0.02 = $0.04 per request -> 2 requests = $0.08 > $0.05.
-    let (base_a, seen_a) = mock((0..4).map(anth).collect());
-    let out_a = Std::new(BIN)
-        .args([
-            "play",
-            "--run",
-            &run3,
-            "--game",
-            g3.to_str().unwrap(),
-            "--provider",
-            "anthropic",
-            "--base-url",
-            &base_a,
-            "--model",
-            "claude-mock",
-            "--max-cost-usd",
-            "0.05",
-            "--input-usd-per-mtok",
-            "20",
-            "--output-usd-per-mtok",
-            "40",
-            "--max-turns",
-            "4",
-        ])
-        .env("ANTHROPIC_API_KEY", "test-key")
-        .output()
-        .unwrap();
-    assert!(
-        out_a.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out_a.stderr)
-    );
-    assert_eq!(seen_a.lock().unwrap().len(), 2);
-    let cfg_a: Value = serde_json::from_str(
-        &fs::read_to_string(Path::new(&run3).join("play/config.json")).unwrap(),
-    )
-    .unwrap();
-    assert_eq!(cfg_a["segments"][0]["stop_reason"], "max_cost");
-    let log_a: Value = serde_json::from_str(
-        fs::read_to_string(Path::new(&run3).join("play/log.jsonl"))
-            .unwrap()
-            .lines()
-            .next()
-            .unwrap(),
-    )
-    .unwrap();
-    assert_eq!(log_a["cost_source"], "rates");
-    assert!((log_a["cost_usd"].as_f64().unwrap() - 0.04).abs() < 1e-9);
+    assert_eq!(cfg_p["segments"][0]["stop_reason"], "max_cost");
 }

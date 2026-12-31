@@ -60,15 +60,9 @@ pub struct PlayArgs {
     /// Stop once a step brought this event of the game, e.g. `death` or `room[name=Exit]` (repeatable): the goal is reached, or the game is lost.
     #[arg(long, value_name = "KIND[key=value]")]
     pub stop_on: Vec<String>,
-    /// Stop when cumulative cost exceeds this (0 = no cap; needed with --allow-paid). Uses provider-reported cost when present, else --input-usd-per-mtok / --output-usd-per-mtok. Checked after each request.
+    /// Stop when provider-reported cost in this invocation exceeds this (0 = no cap; needed with --allow-paid). Checked after each request.
     #[arg(long, default_value_t = 0.0)]
     pub max_cost_usd: f64,
-    /// Optional input token price in USD per 1M tokens (used with --output-usd-per-mtok when the provider does not report request cost).
-    #[arg(long, value_name = "USD")]
-    pub input_usd_per_mtok: Option<f64>,
-    /// Optional output token price in USD per 1M tokens (used with --input-usd-per-mtok when the provider does not report request cost).
-    #[arg(long, value_name = "USD")]
-    pub output_usd_per_mtok: Option<f64>,
     /// Permit a paid OpenRouter model (needs --max-cost-usd > 0; stops immediately if a response omits cost).
     #[arg(long)]
     pub allow_paid: bool,
@@ -210,34 +204,6 @@ fn finish_name(f: FinishReason) -> String {
     }
 }
 
-/// Caller-supplied per-million-token prices, used only when a provider omits request cost.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Rates {
-    input_usd_per_mtok: f64,
-    output_usd_per_mtok: f64,
-}
-
-fn parse_rates(a: &PlayArgs) -> Result<Option<Rates>> {
-    match (a.input_usd_per_mtok, a.output_usd_per_mtok) {
-        (None, None) => Ok(None),
-        (Some(inp), Some(out)) => {
-            anyhow::ensure!(
-                inp.is_finite() && inp >= 0.0,
-                "--input-usd-per-mtok must be a non-negative finite number"
-            );
-            anyhow::ensure!(
-                out.is_finite() && out >= 0.0,
-                "--output-usd-per-mtok must be a non-negative finite number"
-            );
-            Ok(Some(Rates {
-                input_usd_per_mtok: inp,
-                output_usd_per_mtok: out,
-            }))
-        }
-        _ => bail!("--input-usd-per-mtok and --output-usd-per-mtok must be given together"),
-    }
-}
-
 /// Uppercase env var identifier check (`[A-Z_][A-Z0-9_]*`, max 64 chars): rejects raw API keys
 /// including mixed-case underscore prefixes such as `gsk_...` or `hf_...`.
 fn is_valid_env_name(name: &str) -> bool {
@@ -274,45 +240,20 @@ fn is_openrouter_host(url: &str) -> bool {
 struct Usage {
     input_tokens: Option<u64>,
     output_tokens: Option<u64>,
-    /// Provider-reported cost (OpenRouter, LiteLLM), else computed from caller-supplied `--input-usd-per-mtok`/`--output-usd-per-mtok`.
+    /// The provider's own figure (JSON body `usage.cost`), never one estimated from a price list.
     cost_usd: Option<f64>,
-    cost_source: &'static str,
 }
 
 impl Usage {
-    fn of(r: &CompletionResponse, rates: Option<Rates>) -> Usage {
-        Self::from_parts(
-            r.usage.input_tokens,
-            r.usage.output_tokens,
-            r.raw.pointer("/usage/cost").and_then(Value::as_f64),
-            rates,
-        )
-    }
-
-    fn from_parts(
-        input_tokens: Option<u64>,
-        output_tokens: Option<u64>,
-        provider_cost: Option<f64>,
-        rates: Option<Rates>,
-    ) -> Usage {
-        let (cost_usd, cost_source) = match provider_cost.filter(|c| c.is_finite() && *c >= 0.0) {
-            Some(c) => (Some(c), "provider"),
-            None => match (rates, input_tokens, output_tokens) {
-                (Some(rt), Some(inp), Some(out)) => (
-                    Some(
-                        (inp as f64) * rt.input_usd_per_mtok / 1_000_000.0
-                            + (out as f64) * rt.output_usd_per_mtok / 1_000_000.0,
-                    ),
-                    "rates",
-                ),
-                _ => (None, "none"),
-            },
-        };
+    fn of(r: &CompletionResponse) -> Usage {
         Usage {
-            input_tokens,
-            output_tokens,
-            cost_usd,
-            cost_source,
+            input_tokens: r.usage.input_tokens,
+            output_tokens: r.usage.output_tokens,
+            cost_usd: r
+                .raw
+                .pointer("/usage/cost")
+                .and_then(Value::as_f64)
+                .filter(|c| c.is_finite() && *c >= 0.0),
         }
     }
 }
@@ -763,7 +704,6 @@ struct Session<'a> {
     exhausted: bool,
     specs: &'a [ToolDefinition],
     model_reported: Option<String>,
-    rates: Option<Rates>,
     totals: Totals,
     /// The reminders sent (`remind`).
     resumes: u64,
@@ -835,7 +775,7 @@ fn run_loop(
             }
         };
         let latency_ms = t0.elapsed().as_millis() as u64;
-        let usage = Usage::of(&reply, s.rates);
+        let usage = Usage::of(&reply);
         s.totals.add_usage(&usage);
         let model = reply.origin.response_model.clone();
         if model.is_some() {
@@ -936,7 +876,7 @@ fn run_loop(
             s.say(tr, &m)?;
             msgs.push(m);
         }
-        let mut entry = json!({"turn": turn, "t_wall": humantime::format_rfc3339_millis(SystemTime::now()).to_string(), "model_requested": s.model, "model": model, "usage": {"input_tokens": usage.input_tokens, "output_tokens": usage.output_tokens}, "cost_usd": usage.cost_usd, "cost_source": usage.cost_source,
+        let mut entry = json!({"turn": turn, "t_wall": humantime::format_rfc3339_millis(SystemTime::now()).to_string(), "model_requested": s.model, "model": model, "usage": {"input_tokens": usage.input_tokens, "output_tokens": usage.output_tokens}, "cost_usd": usage.cost_usd,
                 "finish": finish, "latency_ms": latency_ms, "retries": retries, "reasoning": reasoning, "calls": logged}); // null: the provider returned none
         if s.told_every_turn.is_some() {
             entry["told_shown"] = json!(true);
@@ -1006,7 +946,6 @@ pub fn run(a: PlayArgs) -> Result<()> {
         a.max_cost_usd.is_finite() && a.max_cost_usd >= 0.0,
         "--max-cost-usd must be a non-negative finite number"
     );
-    let rates = parse_rates(&a)?;
     if a.provider == "openrouter" {
         if let Some(m) = a.model.as_deref()
             && !m.ends_with(":free")
@@ -1018,14 +957,13 @@ pub fn run(a: PlayArgs) -> Result<()> {
             bail!("--allow-paid needs --max-cost-usd > 0");
         }
     } else if a.max_cost_usd > 0.0
-        && rates.is_none()
         && matches!(
             a.provider.as_str(),
-            "gemini" | "anthropic" | "openai-responses"
+            "gemini" | "anthropic" | "openai-responses" | "nvidia"
         )
     {
         bail!(
-            "--max-cost-usd is not supported for provider {} without --input-usd-per-mtok and --output-usd-per-mtok (it does not report request cost); pass per-token rates, --max-tokens, or use openrouter",
+            "--max-cost-usd is not supported for provider {} (it does not report request cost); use --max-tokens or openrouter",
             a.provider
         );
     }
@@ -1165,7 +1103,6 @@ pub fn run(a: PlayArgs) -> Result<()> {
         exhausted: false,
         specs: &specs,
         model_reported: None,
-        rates,
         totals: Totals::default(),
         resumes: 0,
         told_every_turn: (told_placement == "every_turn").then_some(told.clone()),
@@ -1184,7 +1121,7 @@ pub fn run(a: PlayArgs) -> Result<()> {
     let t = &s.totals;
     let mut seg = json!({
         "from_tick": from_tick, "provider": a.provider, "base_url": client.endpoint.base_url, "api_key_env": client.endpoint.key_env, "reasoning": a.reasoning, "host": a.host, "model_requested": a.model, "model_used": s.model, "models_skipped": s.skipped.iter().map(|(m, r)| json!({"model": m, "reason": r})).collect::<Vec<_>>(), "model_reported": s.model_reported,
-        "max_turns": a.max_turns, "max_acts": a.max_acts, "max_tool_errors": a.max_tool_errors, "max_tokens": a.max_tokens, "stop_on": a.stop_on, "max_cost_usd": a.max_cost_usd, "input_usd_per_mtok": a.input_usd_per_mtok, "output_usd_per_mtok": a.output_usd_per_mtok, "allow_paid": a.allow_paid,
+        "max_turns": a.max_turns, "max_acts": a.max_acts, "max_tool_errors": a.max_tool_errors, "max_tokens": a.max_tokens, "stop_on": a.stop_on, "max_cost_usd": a.max_cost_usd, "allow_paid": a.allow_paid,
         "tools": specs.iter().map(|t| &t.name).collect::<Vec<_>>(), "template_id": TEMPLATE_ID, "system_sha256": system_sha, "user_sha256": user_sha,
         "started": started, "ended": now(), "stop_reason": stop_reason, "resumes": s.resumes, "told_placement": told_placement, "why": why, "sees": if ps.picture { "picture" } else { "text" }, "history_steps": history_steps, "to_tick": end_tick,
         "totals": {"requests": t.requests, "acts": t.acts, "tool_errors": t.tool_errors, "input_tokens": t.input_tokens, "output_tokens": t.output_tokens, "token_unknown_requests": t.token_unknown_requests, "cost_usd": t.cost_usd, "cost_unknown_requests": t.cost_unknown_requests},
@@ -1404,7 +1341,7 @@ mod tests {
                 "{provider:?}"
             );
             assert_eq!(
-                Usage::of(&r, None).cost_usd,
+                Usage::of(&r).cost_usd,
                 (provider == Provider::OpenAiChat).then_some(0.5),
                 "only a reported cost counts"
             );
@@ -1474,17 +1411,14 @@ mod tests {
             input_tokens: Some(5),
             output_tokens: Some(1),
             cost_usd: Some(0.25),
-            cost_source: "provider",
         });
         t.add_usage(&Usage {
             input_tokens: Some(5),
             output_tokens: None,
             cost_usd: None,
-            cost_source: "none",
         });
         t.add_usage(&Usage {
             cost_usd: Some(0.0),
-            cost_source: "rates",
             input_tokens: None,
             output_tokens: None,
         });
@@ -1492,15 +1426,16 @@ mod tests {
             (
                 t.requests,
                 t.cost_unknown_requests,
+                t.token_unknown_requests,
                 t.cost_usd,
                 t.input_tokens
             ),
-            (3, 1, 0.25, 10)
+            (3, 1, 2, 0.25, 10)
         );
     }
 
     #[test]
-    fn env_name_and_rate_cost_helpers() {
+    fn env_name_and_host_helpers() {
         assert!(is_valid_env_name("DEEPSEEK_API_KEY"));
         assert!(is_valid_env_name("_CUSTOM_2"));
         for bad in [
@@ -1521,21 +1456,6 @@ mod tests {
         assert!(is_openrouter_host("https://api.openrouter.ai:443/v1"));
         assert!(!is_openrouter_host("https://notopenrouter.ai/api/v1"));
         assert!(!is_openrouter_host("http://127.0.0.1:8080/v1"));
-        let rates = Rates {
-            input_usd_per_mtok: 2.0,
-            output_usd_per_mtok: 8.0,
-        };
-        let u = Usage::from_parts(Some(500_000), Some(250_000), None, Some(rates));
-        assert_eq!(u.cost_source, "rates");
-        assert!((u.cost_usd.unwrap() - 3.0).abs() < 1e-12);
-
-        // Provider-reported cost takes precedence over rate estimates.
-        let u2 = Usage::from_parts(Some(500_000), Some(250_000), Some(1.25), Some(rates));
-        assert_eq!((u2.cost_source, u2.cost_usd), ("provider", Some(1.25)));
-
-        // Missing token counts with rates still produces unknown cost.
-        let u3 = Usage::from_parts(Some(500_000), None, None, Some(rates));
-        assert_eq!((u3.cost_source, u3.cost_usd), ("none", None));
     }
 
     #[test]
