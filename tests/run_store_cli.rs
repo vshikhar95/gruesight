@@ -280,7 +280,39 @@ fn config_check_validates_and_prints_effective_store_defaults() {
         String::from_utf8_lossy(&out.stderr)
     );
     let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert!(v.get("ok").is_none());
+    let mut top_keys: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
+    top_keys.sort();
+    assert_eq!(top_keys, ["config_sha256", "store"]);
+    let mut store_keys: Vec<&str> = v["store"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    store_keys.sort();
+    assert_eq!(
+        store_keys,
+        [
+            "budget_shown",
+            "claims_told",
+            "continue_until_budget",
+            "goal",
+            "goal_text",
+            "history_steps",
+            "lose",
+            "max_resumes",
+            "note_limit",
+            "rebuild_secs",
+            "sees",
+            "step_budget",
+            "step_deadline_secs",
+            "tick_budget",
+            "told_placement",
+            "transport",
+            "turn_cap",
+            "why",
+        ]
+    );
     let sha = v["config_sha256"].as_str().unwrap();
     assert_eq!(sha.len(), 64);
     assert!(plain.contains(&sha[..12]), "{plain} vs {sha}");
@@ -409,9 +441,22 @@ fn version_command_reports_version_and_schema_identity() {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
+    let ws = tempfile::tempdir().unwrap();
+    assert!(cli(ws.path(), &["workspace", "init"]).status.success());
+    let expected_schema_version = Connection::open(ws.path().join("playtrace.db"))
+        .unwrap()
+        .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+        .unwrap();
+
     let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let mut keys: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
+    keys.sort();
+    assert_eq!(
+        keys,
+        ["core_sha", "schema_sha", "schema_version", "version"]
+    );
     assert_eq!(v["version"], env!("CARGO_PKG_VERSION"));
-    assert_eq!(v["schema_version"], 3);
+    assert_eq!(v["schema_version"], expected_schema_version);
     assert_eq!(v["schema_sha"], expected_schema_sha);
     assert!(v["core_sha"].is_string() || v["core_sha"].is_null());
 }

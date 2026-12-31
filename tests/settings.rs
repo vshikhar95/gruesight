@@ -1008,3 +1008,65 @@ fn a_crafted_header_notebook_fails_loudly_when_read_back() {
         }
     }
 }
+
+#[test]
+fn config_check_matches_new_validation_and_recorded_sha256() {
+    let g = setup("config_check_parity");
+    let dir = tempfile::tempdir().unwrap();
+
+    for (name, body) in [
+        (
+            "read_custom.toml",
+            "preset = \"read\"\n[store]\nnote_limit = 750\nbudget_shown = \"start\"\n",
+        ),
+        (
+            "assisted_explicit.toml",
+            "mode = \"assisted\"\nfacts = [\"told\", \"experience\"]\n",
+        ),
+    ] {
+        let cfg = write(dir.path(), name, body);
+        let cfg_str = cfg.to_str().unwrap();
+        let checked_out = pt(&["config", "check", cfg_str, "--json"]);
+        assert!(
+            checked_out.status.success(),
+            "{name}: {}",
+            String::from_utf8_lossy(&checked_out.stderr)
+        );
+        let checked: Value = serde_json::from_slice(&checked_out.stdout).unwrap();
+        let run = new_run(&g, &["--config", cfg_str]);
+        assert_eq!(
+            header(&run)["config"]["sha256"],
+            checked["config_sha256"],
+            "{name}"
+        );
+    }
+
+    for (name, body) in [
+        (
+            "preset_told_strict.toml",
+            "preset = \"told\"\nstrict = true\n",
+        ),
+        (
+            "fork_window_no_facts.toml",
+            "window = \"fork\"\nfacts = []\n",
+        ),
+        ("zero_step_budget.toml", "[store]\nstep_budget = 0\n"),
+    ] {
+        let cfg = write(dir.path(), name, body);
+        let cfg_str = cfg.to_str().unwrap();
+        let checked_out = pt(&["config", "check", cfg_str, "--json"]);
+        assert!(
+            !checked_out.status.success(),
+            "{name}: config check should fail"
+        );
+        let new_out = pt(&[
+            "new",
+            g.to_str().unwrap(),
+            "--start",
+            "level1",
+            "--config",
+            cfg_str,
+        ]);
+        assert!(!new_out.status.success(), "{name}: new should fail");
+    }
+}

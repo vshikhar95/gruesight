@@ -807,6 +807,11 @@ pub struct LoadedConfig {
     pub name: String,
 }
 
+/// Effective `[store]` values resolved for a config file.
+/// Persisted as columns on `runs` in `playtrace.db`: `goal`, `goal_text`, `lose`, `tick_budget`,
+/// `step_budget`, `turn_cap`, `note_limit`, `budget_shown`, `claims_told`, and `transport`.
+/// Read at runtime from `<run>/config.toml`: `step_deadline_secs`, `rebuild_secs`,
+/// `continue_until_budget`, `max_resumes`, `told_placement`, `why`, `history_steps`, and `sees`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct EffectiveStore {
     pub goal: Option<String>,
@@ -842,6 +847,7 @@ pub struct CheckedConfig {
 /// paths (`lexicon.file`, `memory.notebook`) are checked when a run is created.
 pub fn check_config(path: &Path) -> Result<CheckedConfig> {
     let loaded = load_config(path)?;
+    let cfg_layer = loaded.cfg.base_layer()?;
     let preset_layer = loaded
         .cfg
         .preset
@@ -849,32 +855,14 @@ pub fn check_config(path: &Path) -> Result<CheckedConfig> {
         .map(preset)
         .transpose()?
         .unwrap_or_default();
-    let cfg_facts = loaded
-        .cfg
-        .facts
-        .as_ref()
-        .map(|f| {
-            let spec = if f.is_empty() {
-                "none".to_string()
-            } else {
-                f.join(",")
-            };
-            Facts::parse(&spec).map(Facts::names)
-        })
-        .transpose()
-        .context("config `facts`")?;
-    let mode = loaded.cfg.mode.or(preset_layer.mode).unwrap_or(Mode::Blind);
-    let strict = loaded.cfg.strict.or(preset_layer.strict).unwrap_or(false);
-    let window = loaded
-        .cfg
-        .window
-        .or(preset_layer.window)
-        .unwrap_or(Window::Run);
-    let facts = cfg_facts.or(preset_layer.facts).map_or_else(
-        || Facts::default_for(mode, strict),
-        |n| Facts::from_names(&n),
-    );
-    crate::facts::check_new(strict, &facts, false, Some(window))?;
+    let _ = resolve_channels(
+        &Layer::default(),
+        &cfg_layer,
+        &preset_layer,
+        &Layer::default(),
+        false,
+        &mut Vec::new(),
+    )?;
 
     let StoreCfg {
         goal,
@@ -954,8 +942,7 @@ pub fn parse_config(raw: &[u8], what: &str) -> Result<RunConfig> {
 }
 
 pub fn load_config(path: &Path) -> Result<LoadedConfig> {
-    let raw =
-        std::fs::read(path).with_context(|| format!("reading --config {}", path.display()))?;
+    let raw = std::fs::read(path).with_context(|| format!("reading config {}", path.display()))?;
     let cfg = parse_config(&raw, &path.display().to_string())?;
     if cfg.data_policy.values().any(|p| !p.view || !p.store) {
         eprintln!(
@@ -990,48 +977,81 @@ pub fn load_config(path: &Path) -> Result<LoadedConfig> {
     })
 }
 
-impl LoadedConfig {
-    fn layer(&self, runs_dir: &Path) -> Result<Layer> {
-        let c = &self.cfg;
-        let m = c.memory.clone().unwrap_or_default();
-        let facts = c
-            .facts
-            .as_ref()
-            .map(|f| {
-                Facts::parse(&if f.is_empty() {
-                    "none".to_string()
-                } else {
-                    f.join(",")
-                })
-                .map(Facts::names)
-            })
-            .transpose()
-            .context("config `facts`")?;
+fn parse_facts_list(f: &[String]) -> Result<Vec<String>> {
+    Facts::parse(&if f.is_empty() {
+        "none".to_string()
+    } else {
+        f.join(",")
+    })
+    .map(Facts::names)
+    .context("config `facts`")
+}
+
+impl RunConfig {
+    fn base_layer(&self) -> Result<Layer> {
+        let m = self.memory.clone().unwrap_or_default();
+        let facts = self.facts.as_deref().map(parse_facts_list).transpose()?;
         Ok(Layer {
-            mode: c.mode,
-            strict: c.strict,
+            mode: self.mode,
+            strict: self.strict,
             facts,
-            window: c.window,
+            window: self.window,
             read: m.read,
             write: m.write,
-            notebook: m
-                .notebook
-                .map(|p| {
-                    confine_notebook(
-                        &self.dir.join(p),
-                        runs_dir,
-                        notebook_workspace().as_deref(),
-                        "config memory.notebook",
-                    )
-                    .map(|p| p.to_string_lossy().into_owned())
-                })
-                .transpose()?,
+            notebook: None,
             shown: m.shown,
             filter: m.filter,
-            player_model: c.who.as_ref().and_then(|w| w.player_model.clone()),
-            writer_model: c.who.as_ref().and_then(|w| w.writer_model.clone()),
+            player_model: self.who.as_ref().and_then(|w| w.player_model.clone()),
+            writer_model: self.who.as_ref().and_then(|w| w.writer_model.clone()),
         })
     }
+}
+
+impl LoadedConfig {
+    fn layer(&self, runs_dir: &Path) -> Result<Layer> {
+        let mut layer = self.cfg.base_layer()?;
+        layer.notebook = self
+            .cfg
+            .memory
+            .as_ref()
+            .and_then(|m| m.notebook.as_ref())
+            .map(|p| {
+                confine_notebook(
+                    &self.dir.join(p),
+                    runs_dir,
+                    notebook_workspace().as_deref(),
+                    "config memory.notebook",
+                )
+                .map(|p| p.to_string_lossy().into_owned())
+            })
+            .transpose()?;
+        Ok(layer)
+    }
+}
+
+fn resolve_channels(
+    flag: &Layer,
+    c: &Layer,
+    p: &Layer,
+    b: &Layer,
+    told_file: bool,
+    ovr: &mut Vec<SettingOverride>,
+) -> Result<(Mode, bool, Facts, Window)> {
+    macro_rules! pk {
+        ($f:ident, $name:expr) => {
+            pick($name, &flag.$f, &c.$f, &p.$f, &b.$f, ovr)
+        };
+    }
+    let mode = pk!(mode, "mode").unwrap_or(Mode::Blind);
+    let strict = pk!(strict, "strict").unwrap_or(false);
+    let names = pk!(facts, "facts");
+    let window = pk!(window, "window").unwrap_or(Window::Run);
+    let facts = names.map_or_else(
+        || Facts::default_for(mode, strict),
+        |n| Facts::from_names(&n),
+    );
+    crate::facts::check_new(strict, &facts, told_file, Some(window))?;
+    Ok((mode, strict, facts, window))
 }
 
 /// `--notes-from source=a,model=b`.
@@ -1157,15 +1177,12 @@ fn resolve(
         });
     }
     let (c, p, b) = (&cfg_layer, &preset_layer, &base);
+    let (mode, strict, facts, window) = resolve_channels(&flag, c, p, b, inp.told_file, &mut ovr)?;
     macro_rules! pk {
         ($f:ident, $name:expr) => {
             pick($name, &flag.$f, &c.$f, &p.$f, &b.$f, &mut ovr)
         };
     }
-    let mode = pk!(mode, "mode").unwrap_or(Mode::Blind);
-    let strict = pk!(strict, "strict").unwrap_or(false);
-    let names = pk!(facts, "facts");
-    let window = pk!(window, "window").unwrap_or(Window::Run);
     let read = pk!(read, "memory.read").unwrap_or(OnOff::Off);
     let write = pk!(write, "memory.write").unwrap_or(MemWrite::Off);
     let notebook = pk!(notebook, "memory.notebook");
@@ -1173,11 +1190,6 @@ fn resolve(
     let filter = pk!(filter, "memory.filter");
     let player_model = pk!(player_model, "who.player_model");
     let writer_model = pk!(writer_model, "who.writer_model");
-    let facts = names.map_or_else(
-        || Facts::default_for(mode, strict),
-        |n| Facts::from_names(&n),
-    );
-    crate::facts::check_new(strict, &facts, inp.told_file, Some(window))?;
     let stored = notebook.map(|p| {
         let p = PathBuf::from(p);
         let root = canon(runs_dir).unwrap_or_else(|_| runs_dir.to_path_buf());
@@ -1836,5 +1848,14 @@ mod tests {
         assert_eq!(checked.why, play.why);
         assert_eq!(checked.sees == "picture", play.picture);
         assert_eq!(checked.history_steps, None);
+
+        let schema = crate::store::SCHEMA_SQL;
+        let note_limit_sql = format!(
+            "note_limit    INTEGER NOT NULL DEFAULT {DEFAULT_NOTE_LIMIT} CHECK (note_limit > 0 AND note_limit <= {MAX_NOTE_LIMIT})"
+        );
+        let budget_shown_sql =
+            format!("budget_shown  TEXT NOT NULL DEFAULT '{DEFAULT_BUDGET_SHOWN}'");
+        assert!(schema.contains(&note_limit_sql), "{note_limit_sql}");
+        assert!(schema.contains(&budget_shown_sql), "{budget_shown_sql}");
     }
 }

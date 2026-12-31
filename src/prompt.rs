@@ -114,7 +114,9 @@ pub fn render(a: &PromptArgs) -> Result<Rendered> {
             )
         }
         None => (
-            a.budget_shown.clone().unwrap_or_else(|| "hidden".into()),
+            a.budget_shown
+                .clone()
+                .unwrap_or_else(|| crate::settings::DEFAULT_BUDGET_SHOWN.into()),
             a.goal.clone(),
         ),
     };

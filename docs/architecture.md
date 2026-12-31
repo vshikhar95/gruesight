@@ -34,7 +34,7 @@ The game advances only when `playtrace` sends `step(buttons, frames)`. Time is f
 
 ## Boundaries
 
-- **Tool vs. Lab (single run vs. many runs):** `playtrace` owns single-run mechanism and enforcement (protocol, stepping, replay, fork, lint, optional per-run `--notebook` scratchpad, and future pluggable controllers). Multi-run study designs, preregistrations, training scripts, and published results belong in a separate experiments repo (see #22).
+- **Tool vs. Lab (single run vs. many runs):** `playtrace` owns single-run mechanism and enforcement (protocol, stepping, replay, fork, lint, optional per-run `--notebook` scratchpad, and future pluggable controllers). Multi-run study designs, preregistrations, training scripts, and published results belong in a separate experiments repo (see #22). External experiment runners talk to `playtrace` through its CLI and `--json` outputs (`config check`, `run-counts`, `version`, `export`) rather than reading Rust sources or internal modules.
 - **Storage & artifacts:** One `playtrace.db` per workspace, always outside git (`PLAYTRACE_WORKSPACE`). Trained weights and large datasets live on Hugging Face or GitHub Releases pinned by hash, never in git.
 
 ## Codebase layout
