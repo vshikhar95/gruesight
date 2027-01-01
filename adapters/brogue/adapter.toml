@@ -1,7 +1,7 @@
 # `gruesight adapter fetch brogue`: Brogue CE at this commit, plus the files beside this one.
 upstream = "https://github.com/tmewett/BrogueCE"
 commit = "6a28a1e045ffc50e74ed68bbecb75144208bbb42"
-tree = "43cf9d7bd18104d3fd6d994784432579fadd4644"
+tree = "6b006d75c8e3b9f6ee5e73aff2ae74654b0b5a69"
 
 [needs]   # on the machine that builds and plays it; `gruesight doctor` checks this
 programs = ["cc", "pkg-config", "python3"]

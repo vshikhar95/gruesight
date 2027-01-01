@@ -18,7 +18,7 @@ if [ ! -x "$out/adapter" ]; then
   for s in $srcs; do
     extra=""
     # seg000 only: route the game's calls to init_game / end_replay into the adapter
-    [ "$s" = seg000 ] && extra="-Dinit_game=pt_init_game -Dend_replay=pt_end_replay"
+    [ "$s" = seg000 ] && extra="-Dinit_game=gs_init_game -Dend_replay=gs_end_replay"
     cc $cflags $extra -I"$root/src" -c "$root/src/$s.c" -o "$tmp/$s.o" >&2 &
     pids="$pids $!"
   done
@@ -30,4 +30,4 @@ if [ ! -x "$out/adapter" ]; then
 fi
 # cwd stays the snapshot root: the game finds data/ and SDLPoP.ini relative to it.
 cd "$root"
-PT_BUILD=$sha exec "$out/adapter" "$@"
+GS_BUILD=$sha exec "$out/adapter" "$@"

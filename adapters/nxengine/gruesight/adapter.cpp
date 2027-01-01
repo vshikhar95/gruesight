@@ -68,8 +68,8 @@ using namespace NXE::Graphics;
 
 // ---- from the game's main.cpp (compiled with -Dmain=nx_game_main) and game/misc_rng.cpp ------------------
 int nx_game_main(int argc, char *argv[]);
-uint32_t pt_rng_get();
-void pt_rng_set(uint32_t s);
+uint32_t gs_rng_get();
+void gs_rng_set(uint32_t s);
 
 // ---- adapter state -------------------------------------------------------------------------------------
 static const char *const BUTTONS[] = {"left", "right", "up", "down", "jump", "shoot", "prev_weapon", "next_weapon"};
@@ -104,20 +104,20 @@ static struct
   int page_face = 0;
   int page_script = -1;
   int page_no = 0;          // pages emitted since the text box opened (dialogue page numbers)
-  pt_w ev;                  // events of the current step (JSON array body)
+  gs_w ev;                  // events of the current step (JSON array body)
   int nev = 0;
 } A;
 
 static void ev_begin(const char *kind)
 {
-  pt_w_begin_object(&A.ev);
-  pt_w_kint(&A.ev, "tick", A.tick);
-  pt_w_kstr(&A.ev, "kind", kind);
-  pt_w_key(&A.ev, "data");
-  pt_w_begin_object(&A.ev);
+  gs_w_begin_object(&A.ev);
+  gs_w_kint(&A.ev, "tick", A.tick);
+  gs_w_kstr(&A.ev, "kind", kind);
+  gs_w_key(&A.ev, "data");
+  gs_w_begin_object(&A.ev);
   A.nev++;
 }
-static void ev_end() { pt_w_end_object(&A.ev); pt_w_end_object(&A.ev); }
+static void ev_end() { gs_w_end_object(&A.ev); gs_w_end_object(&A.ev); }
 
 static std::string collapse(const std::string &s)
 {
@@ -140,10 +140,10 @@ static void flush_page()
   A.page.clear();
   if (line.empty()) return;
   ev_begin("message");
-  pt_w_kstr(&A.ev, "line", line.c_str());
-  pt_w_kint(&A.ev, "page", ++A.page_no); // no "pages": TSC branches (FLJ, YNJ, EVE), so the total isn't known yet
-  pt_w_kint(&A.ev, "face", A.page_face);
-  pt_w_kint(&A.ev, "script", A.page_script);
+  gs_w_kstr(&A.ev, "line", line.c_str());
+  gs_w_kint(&A.ev, "page", ++A.page_no); // no "pages": TSC branches (FLJ, YNJ, EVE), so the total isn't known yet
+  gs_w_kint(&A.ev, "face", A.page_face);
+  gs_w_kint(&A.ev, "script", A.page_script);
   ev_end();
 }
 
@@ -156,7 +156,7 @@ static bool textbox_empty(TextBox *tb)
 }
 
 // tsc.cpp's textbox.AddText(str) lands here (via game/textbox_hook.cpp)
-void pt_on_tsc_text(TextBox *tb, const std::string &s)
+void gs_on_tsc_text(TextBox *tb, const std::string &s)
 {
   bool shown = tb->IsVisible();
   if (shown && textbox_empty(tb)) flush_page(); // the box was cleared (CLR, CLO, EVE): a new page starts
@@ -170,8 +170,8 @@ void pt_on_tsc_text(TextBox *tb, const std::string &s)
   A.page += s;
 }
 
-extern "C" char *pt_GetPrefPath(const char *, const char *) { return SDL_strdup(A.pref_dir.c_str()); }
-extern "C" char *pt_GetBasePath(void) { return SDL_strdup(A.data_root.c_str()); }
+extern "C" char *gs_GetPrefPath(const char *, const char *) { return SDL_strdup(A.pref_dir.c_str()); }
+extern "C" char *gs_GetBasePath(void) { return SDL_strdup(A.data_root.c_str()); }
 
 static std::string song_name(int n)
 {
@@ -185,18 +185,18 @@ static std::string song_name(int n)
 // object list for unseen pointers; malloc reuses addresses differently per process, so ids diverged.)
 static std::map<Object *, int> g_ids; // live object -> serial; overwritten when an address is reused; never iterated
 static int g_next_id = 1;
-Object *pt_CreateObject_impl(int x, int y, int type, int xinertia, int yinertia, int dir, Object *linkedobject, uint32_t createflags);
-Object *pt_CreateBullet_impl(int x, int y, int type);
+Object *gs_CreateObject_impl(int x, int y, int type, int xinertia, int yinertia, int dir, Object *linkedobject, uint32_t createflags);
+Object *gs_CreateBullet_impl(int x, int y, int type);
 Object *CreateObject(int x, int y, int type, int xinertia, int yinertia, int dir, Object *linkedobject, uint32_t createflags)
 {
-  Object *o = pt_CreateObject_impl(x, y, type, xinertia, yinertia, dir, linkedobject, createflags);
+  Object *o = gs_CreateObject_impl(x, y, type, xinertia, yinertia, dir, linkedobject, createflags);
   if (o) g_ids[o] = g_next_id++;
   return o;
 }
 Object *CreateObject(int x, int y, int type) { return CreateObject(x, y, type, 0, 0, RIGHT, NULL, CF_DEFAULT); } // as ObjManager.cpp
 Object *CreateBullet(int x, int y, int type)
 {
-  Object *o = pt_CreateBullet_impl(x, y, type);
+  Object *o = gs_CreateBullet_impl(x, y, type);
   if (o) g_ids[o] = g_next_id++;
   return o;
 }
@@ -223,15 +223,15 @@ static void diff_events(const Obs &a, const Obs &b)
   if (b.curmap != a.curmap && b.curmap >= 0 && b.curmap < num_stages)
   {
     ev_begin("stage_enter");
-    pt_w_kstr(&A.ev, "place", stages[b.curmap].stagename);
-    pt_w_kstr(&A.ev, "file", stages[b.curmap].filename);
-    pt_w_kint(&A.ev, "map", b.curmap);
+    gs_w_kstr(&A.ev, "place", stages[b.curmap].stagename);
+    gs_w_kstr(&A.ev, "file", stages[b.curmap].filename);
+    gs_w_kint(&A.ev, "map", b.curmap);
     ev_end();
   }
   if (b.script != a.script && b.script >= 0)
   {
     ev_begin("script_start");
-    pt_w_kint(&A.ev, "script", b.script);
+    gs_w_kint(&A.ev, "script", b.script);
     ev_end();
   }
   if (b.nod && !a.nod) flush_page(); // the page is fully shown and waits for a key
@@ -240,12 +240,12 @@ static void diff_events(const Obs &a, const Obs &b)
   {
     const char *opts[] = {"Yes", "No"};
     ev_begin("yes_no");
-    pt_w_key(&A.ev, "options");
-    pt_w_str_array(&A.ev, opts, 2);
+    gs_w_key(&A.ev, "options");
+    gs_w_str_array(&A.ev, opts, 2);
     // the prompt sets fAnswer on the tick it is confirmed; the script reads it on the next tick
     int ans = a.answer != -1 ? a.answer : textbox.YesNoPrompt.fAnswer;
-    pt_w_kstr(&A.ev, "picked", ans == YES ? "Yes" : "No");
-    pt_w_kint(&A.ev, "script", a.script);
+    gs_w_kstr(&A.ev, "picked", ans == YES ? "Yes" : "No");
+    gs_w_kint(&A.ev, "script", a.script);
     ev_end();
   }
   if (!textbox.IsVisible() || b.script < 0) flush_page();
@@ -255,37 +255,37 @@ static void diff_events(const Obs &a, const Obs &b)
     if (a.song > 0)
     {
       ev_begin("music");
-      pt_w_kstr(&A.ev, "track", song_name(a.song).c_str());
-      pt_w_kstr(&A.ev, "action", "stop");
-      pt_w_kint(&A.ev, "song", a.song);
+      gs_w_kstr(&A.ev, "track", song_name(a.song).c_str());
+      gs_w_kstr(&A.ev, "action", "stop");
+      gs_w_kint(&A.ev, "song", a.song);
       ev_end();
     }
     if (b.song > 0)
     {
       ev_begin("music");
-      pt_w_kstr(&A.ev, "track", song_name(b.song).c_str());
-      pt_w_kstr(&A.ev, "action", "start");
-      pt_w_kint(&A.ev, "song", b.song);
+      gs_w_kstr(&A.ev, "track", song_name(b.song).c_str());
+      gs_w_kstr(&A.ev, "action", "start");
+      gs_w_kint(&A.ev, "song", b.song);
       ev_end();
     }
   }
   if (b.locked != a.locked)
   {
     ev_begin("controls");
-    pt_w_kbool(&A.ev, "locked", b.locked);
+    gs_w_kbool(&A.ev, "locked", b.locked);
     ev_end();
   }
   if (a.hp >= 0 && b.hp != a.hp)
   {
     ev_begin("hp_change");
-    pt_w_kint(&A.ev, "hp", b.hp);
-    pt_w_kint(&A.ev, "delta", b.hp - a.hp);
+    gs_w_kint(&A.ev, "hp", b.hp);
+    gs_w_kint(&A.ev, "delta", b.hp - a.hp);
     ev_end();
   }
   if (b.dead && !a.dead)
   {
     ev_begin("death");
-    pt_w_kstr(&A.ev, "reason", player->drowned ? "drowned" : "hp reached 0");
+    gs_w_kstr(&A.ev, "reason", player->drowned ? "drowned" : "hp reached 0");
     ev_end();
   }
 }
@@ -316,8 +316,8 @@ static int tenths(int v) // 1/512 px -> tenths of a tile, half away from zero, i
 }
 static void ev_pos(int x, int y)
 {
-  pt_w_kint(&A.ev, "x", tenths(x));
-  pt_w_kint(&A.ev, "y", tenths(y));
+  gs_w_kint(&A.ev, "x", tenths(x));
+  gs_w_kint(&A.ev, "y", tenths(y));
 }
 static void start_flight(int x, int y, const char *cause)
 {
@@ -326,9 +326,9 @@ static void start_flight(int x, int y, const char *cause)
   F.take_x = F.best_x = x, F.take_y = F.best_y = y, F.best_tick = A.tick;
   F.take_hp = player->hp;
   ev_begin("takeoff");
-  pt_w_kint(&A.ev, "flight", F.flight);
+  gs_w_kint(&A.ev, "flight", F.flight);
   ev_pos(x, y);
-  pt_w_kstr(&A.ev, "cause", cause);
+  gs_w_kstr(&A.ev, "cause", cause);
   ev_end();
 }
 
@@ -355,9 +355,9 @@ static void flight_tick()
   {
     close_apex();
     ev_begin("land");
-    pt_w_kint(&A.ev, "flight", F.flight);
+    gs_w_kint(&A.ev, "flight", F.flight);
     ev_pos(x, y);
-    if (F.take_hp > player->hp) pt_w_kint(&A.ev, "hp_lost", F.take_hp - player->hp);
+    if (F.take_hp > player->hp) gs_w_kint(&A.ev, "hp_lost", F.take_hp - player->hp);
     ev_end();
     F.airborne = false;
   }
@@ -372,9 +372,9 @@ static void flight_tick()
   if (apex)
   {
     ev_begin("apex");
-    pt_w_kint(&A.ev, "flight", aflight);
+    gs_w_kint(&A.ev, "flight", aflight);
     ev_pos(ax, ay);
-    pt_w_kint(&A.ev, "at_tick", atick);
+    gs_w_kint(&A.ev, "at_tick", atick);
     ev_end();
   }
   F.prev_supported = sup, F.prev_x = x, F.prev_y = y;
@@ -414,7 +414,7 @@ static void capture()
 
 // ---- hooks the game's main.cpp calls -------------------------------------------------------------------
 // settings_load(): the private pref dir is empty, so these are the defaults; pin what affects play anyway.
-bool pt_settings_load(Settings *)
+bool gs_settings_load(Settings *)
 {
   bool r = settings_load();
   settings->resolution = 1; // 320x240, scale 1: the screen width changes scrolling, so it is part of the game
@@ -423,29 +423,29 @@ bool pt_settings_load(Settings *)
   settings->strafing = false;
   settings->control_scheme = false;
   settings->new_music = 0;
-  settings->skip_intro = true; // with pt_file_exists: main() takes its "continue a save" path, never the intro
+  settings->skip_intro = true; // with gs_file_exists: main() takes its "continue a save" path, never the intro
   return r;
 }
-bool pt_file_exists(const char *) { return true; }
+bool gs_file_exists(const char *) { return true; }
 
 // main() frees the save file name just before its main loop: choose "New game" (with the opening transmission),
 // as the title screen does. The game's loop then enters the first stage itself.
-extern "C" void pt_SDL_free(void *p)
+extern "C" void gs_SDL_free(void *p)
 {
   SDL_free(p);
   settings->skip_intro = false;
-  pt_rng_set(G.seed);
+  gs_rng_set(G.seed);
   A.tick = 0;
   A.held = A.prev = 0;
-  pt_w_reset(&A.ev);
-  pt_w_begin_array(&A.ev);
+  gs_w_reset(&A.ev);
+  gs_w_begin_array(&A.ev);
   A.nev = 0;
   G.before = observe();
   game.switchstage.mapno = NEW_GAME_FROM_MENU;
 }
 
 // gameloop() runs a frame when 20 ms have passed: let them have passed at every look.
-extern "C" Uint32 pt_SDL_GetTicks(void)
+extern "C" Uint32 gs_SDL_GetTicks(void)
 {
   static Uint32 t = 0;
   return t += 1000 / TICK_RATE;
@@ -453,7 +453,7 @@ extern "C" Uint32 pt_SDL_GetTicks(void)
 
 // run_tick() polls input once, before game.tick(). So this is the frame boundary: close the previous tick
 // (including any stage switch main() did after it), hand over, then press this tick's buttons.
-void pt_input_poll()
+void gs_input_poll()
 {
   static bool first = true;
   if (first)
@@ -483,13 +483,13 @@ void pt_input_poll()
 }
 
 // Renderer::flip() as run_tick() calls it (via game/loop_hook.cpp): the finished frame is still unpresented.
-void pt_on_flip(Renderer *r)
+void gs_on_flip(Renderer *r)
 {
   capture();
   r->flip();
 }
 
-extern "C" int pt_ShowMessageBox(Uint32, const char *, const char *message, SDL_Window *)
+extern "C" int gs_ShowMessageBox(Uint32, const char *, const char *message, SDL_Window *)
 {
   G.fatal = message;
   fprintf(stderr, "gruesight: game fatal error: %s\n", message);
@@ -536,15 +536,15 @@ static std::string fingerprint_data()
 {
   static const char *files[] = {"data/stage.dat", "data/npc.tbl", "data/head.tsc", "data/Stage/Start.tsc",
                                 "data/Stage/Cave.tsc", "data/Stage/Start.pxm", "data/Stage/Cave.pxm"};
-  uint64_t h = PT_FNV_INIT;
+  uint64_t h = GS_FNV_INIT;
   for (const char *f : files)
   {
     std::string path = A.data_root + f;
     FILE *fp = fopen(path.c_str(), "rb");
-    if (!fp) { h = pt_fnv64_update(h, "missing:", 8); h = pt_fnv64_update(h, f, strlen(f)); continue; }
+    if (!fp) { h = gs_fnv64_update(h, "missing:", 8); h = gs_fnv64_update(h, f, strlen(f)); continue; }
     char buf[8192];
     size_t n;
-    while ((n = fread(buf, 1, sizeof buf, fp)) > 0) h = pt_fnv64_update(h, buf, n);
+    while ((n = fread(buf, 1, sizeof buf, fp)) > 0) h = gs_fnv64_update(h, buf, n);
     fclose(fp);
   }
   char out[17];
@@ -578,17 +578,17 @@ static const char *boot(const std::string &data_dir, uint32_t seed)
 }
 
 // ---- protocol ------------------------------------------------------------------------------------------
-static void kind(pt_w *w, const char *k, const char *desc, const char *standard, std::vector<std::pair<const char *, const char *>> fields)
+static void kind(gs_w *w, const char *k, const char *desc, const char *standard, std::vector<std::pair<const char *, const char *>> fields)
 {
-  pt_w_begin_object(w);
-  pt_w_kstr(w, "kind", k);
-  pt_w_kstr(w, "description", desc);
-  pt_w_key(w, "fields");
-  pt_w_begin_object(w);
-  for (auto &f : fields) pt_w_kstr(w, f.first, f.second);
-  pt_w_end_object(w);
-  if (standard) pt_w_kstr(w, "standard", standard);
-  pt_w_end_object(w);
+  gs_w_begin_object(w);
+  gs_w_kstr(w, "kind", k);
+  gs_w_kstr(w, "description", desc);
+  gs_w_key(w, "fields");
+  gs_w_begin_object(w);
+  for (auto &f : fields) gs_w_kstr(w, f.first, f.second);
+  gs_w_end_object(w);
+  if (standard) gs_w_kstr(w, "standard", standard);
+  gs_w_end_object(w);
 }
 
 // Quote's movement model: the per-tick order of player.cpp (PDoWalking, PDoJumping, PDoFalling, PDoPhysics),
@@ -649,22 +649,22 @@ static void walk_top(const Phys &p, int *speed, int *ticks)
   *speed = v, *ticks = t;
 }
 
-static int on_hello(void *, pt_w *w)
+static int on_hello(void *, gs_w *w)
 {
-  pt_w_begin_object(w);
-  pt_w_kstr(w, "protocol", "gruesight/1");
-  pt_w_kstr(w, "game", "Cave Story (NXEngine-evo)");
-  pt_w_kstr(w, "game_version", NXVERSION);
-  pt_w_kint(w, "tick_rate", TICK_RATE);
-  pt_w_key(w, "screen");
-  pt_w_begin_object(w);
-  pt_w_kint(w, "w", SCREEN_W);
-  pt_w_kint(w, "h", SCREEN_H);
-  pt_w_end_object(w);
-  pt_w_key(w, "buttons");
-  pt_w_str_array(w, BUTTONS, NBUTTONS);
-  pt_w_key(w, "event_kinds");
-  pt_w_begin_array(w);
+  gs_w_begin_object(w);
+  gs_w_kstr(w, "protocol", "gruesight/1");
+  gs_w_kstr(w, "game", "Cave Story (NXEngine-evo)");
+  gs_w_kstr(w, "game_version", NXVERSION);
+  gs_w_kint(w, "tick_rate", TICK_RATE);
+  gs_w_key(w, "screen");
+  gs_w_begin_object(w);
+  gs_w_kint(w, "w", SCREEN_W);
+  gs_w_kint(w, "h", SCREEN_H);
+  gs_w_end_object(w);
+  gs_w_key(w, "buttons");
+  gs_w_str_array(w, BUTTONS, NBUTTONS);
+  gs_w_key(w, "event_kinds");
+  gs_w_begin_array(w);
   kind(w, "stage_enter", "a stage (map) was entered", "scene", {{"place", "stage name"}, {"file", "stage file"}, {"map", "stage number"}});
   kind(w, "message", "a page of TSC dialogue finished typing (shown in full)", "dialogue_line",
        {{"line", "the page text"}, {"page", "page number since the text box opened"}, {"face", "portrait id (0 = none)"}, {"script", "TSC event number"}});
@@ -681,19 +681,19 @@ static int on_hello(void *, pt_w *w)
        {{"flight", "flight id"}, {"x", "tenths of a tile"}, {"y", "tenths of a tile"}, {"at_tick", "tick of the apex"}});
   kind(w, "land", "Quote is supported again (ground or riding)", NULL,
        {{"flight", "flight id"}, {"x", "tenths of a tile"}, {"y", "tenths of a tile"}, {"hp_lost", "HP lost during the flight, if any"}});
-  pt_w_end_array(w);
+  gs_w_end_array(w);
   const char *caps[] = {"blind", "assisted", "state_dump", "layout"};
-  pt_w_key(w, "capabilities");
-  pt_w_str_array(w, caps, 4);
+  gs_w_key(w, "capabilities");
+  gs_w_str_array(w, caps, 4);
   const char *starts[] = {"new_game"};
-  pt_w_key(w, "starts");
-  pt_w_str_array(w, starts, 1);
-  pt_w_key(w, "continuous_starts");
-  pt_w_str_array(w, starts, 1);
-  pt_w_key(w, "settings");
-  pt_w_begin_object(w);
-  pt_w_kstr(w, "data_dir", default_data_dir().c_str());
-  pt_w_end_object(w);
+  gs_w_key(w, "starts");
+  gs_w_str_array(w, starts, 1);
+  gs_w_key(w, "continuous_starts");
+  gs_w_str_array(w, starts, 1);
+  gs_w_key(w, "settings");
+  gs_w_begin_object(w);
+  gs_w_kstr(w, "data_dir", default_data_dir().c_str());
+  gs_w_end_object(w);
   // movement hints computed from the engine's constants (see Phys above), not measured by hand
   int ws, wt;
   walk_top(NORMAL_PHYS, &ws, &wt);
@@ -715,52 +715,52 @@ static int on_hello(void *, pt_w *w)
       jumping,
       "A jump starts only on a fresh press: if jump was held at the end of your last command, release it for a frame first.",
   };
-  pt_w_key(w, "hints");
-  pt_w_str_array(w, hints, sizeof hints / sizeof *hints);
-  pt_w_end_object(w);
-  return pt_ok(w);
+  gs_w_key(w, "hints");
+  gs_w_str_array(w, hints, sizeof hints / sizeof *hints);
+  gs_w_end_object(w);
+  return gs_ok(w);
 }
 
-static int on_reset(void *, const pt_val *req, pt_w *w)
+static int on_reset(void *, const gs_val *req, gs_w *w)
 {
-  if (A.booted || G.quit) return pt_error(w, PT_INTERNAL, "only one reset per process");
+  if (A.booted || G.quit) return gs_error(w, GS_INTERNAL, "only one reset per process");
   int64_t seed;
-  if (!pt_get_int(req, "seed", &seed)) return pt_error(w, PT_BAD_REQUEST, "seed must be an integer");
-  const char *start = pt_as_str(pt_get(req, "start"));
-  if (start && strcmp(start, "new_game") != 0) return pt_error(w, PT_BAD_REQUEST, "unknown start %s", start);
-  const char *data_dir = pt_as_str(pt_get(pt_get(req, "settings"), "data_dir"));
+  if (!gs_get_int(req, "seed", &seed)) return gs_error(w, GS_BAD_REQUEST, "seed must be an integer");
+  const char *start = gs_as_str(gs_get(req, "start"));
+  if (start && strcmp(start, "new_game") != 0) return gs_error(w, GS_BAD_REQUEST, "unknown start %s", start);
+  const char *data_dir = gs_as_str(gs_get(gs_get(req, "settings"), "data_dir"));
   const char *err = boot(data_dir ? data_dir : default_data_dir(), (uint32_t)seed);
-  if (err) return pt_error(w, PT_INTERNAL, "%s", err);
+  if (err) return gs_error(w, GS_INTERNAL, "%s", err);
 
-  pt_w_end_array(&A.ev);
+  gs_w_end_array(&A.ev);
 
-  pt_w_begin_object(w);
-  pt_w_kint(w, "tick", 0);
-  pt_w_key(w, "events");
-  pt_w_raw(w, A.ev.b.buf);
-  pt_w_end_object(w);
-  return pt_ok(w);
+  gs_w_begin_object(w);
+  gs_w_kint(w, "tick", 0);
+  gs_w_key(w, "events");
+  gs_w_raw(w, A.ev.b.buf);
+  gs_w_end_object(w);
+  return gs_ok(w);
 }
 
-static int on_step(void *, const pt_val *req, pt_w *w)
+static int on_step(void *, const gs_val *req, gs_w *w)
 {
   int64_t frames;
   unsigned held;
-  if (!A.booted) return pt_error(w, PT_BAD_REQUEST, "reset first");
-  if (!pt_get_int(req, "frames", &frames) || frames < 1) return pt_error(w, PT_BAD_REQUEST, "frames must be an integer >= 1");
-  if (pt_buttons_mask(pt_get(req, "buttons"), BUTTONS, NBUTTONS, &held) < 0) return pt_error(w, PT_BAD_REQUEST, "unknown button");
-  pt_w_reset(&A.ev);
-  pt_w_begin_array(&A.ev);
+  if (!A.booted) return gs_error(w, GS_BAD_REQUEST, "reset first");
+  if (!gs_get_int(req, "frames", &frames) || frames < 1) return gs_error(w, GS_BAD_REQUEST, "frames must be an integer >= 1");
+  if (gs_buttons_mask(gs_get(req, "buttons"), BUTTONS, NBUTTONS, &held) < 0) return gs_error(w, GS_BAD_REQUEST, "unknown button");
+  gs_w_reset(&A.ev);
+  gs_w_begin_array(&A.ev);
   A.nev = 0;
   for (int64_t f = 0; f < frames; f++)
-    if (!advance(held)) return pt_error(w, PT_INTERNAL, "the game quit or failed to enter a stage at tick %lld", (long long)A.tick);
-  pt_w_end_array(&A.ev);
-  pt_w_begin_object(w);
-  pt_w_kint(w, "tick", A.tick);
-  pt_w_key(w, "events");
-  pt_w_raw(w, A.ev.b.buf);
-  pt_w_end_object(w);
-  return pt_ok(w);
+    if (!advance(held)) return gs_error(w, GS_INTERNAL, "the game quit or failed to enter a stage at tick %lld", (long long)A.tick);
+  gs_w_end_array(&A.ev);
+  gs_w_begin_object(w);
+  gs_w_kint(w, "tick", A.tick);
+  gs_w_key(w, "events");
+  gs_w_raw(w, A.ev.b.buf);
+  gs_w_end_object(w);
+  return gs_ok(w);
 }
 
 // ---- perception ----------------------------------------------------------------------------------------
@@ -819,31 +819,31 @@ static char tile_char(int tx, int ty)
   return '.';
 }
 
-static int on_perceive(void *, const pt_val *req, pt_w *w)
+static int on_perceive(void *, const gs_val *req, gs_w *w)
 {
-  if (!A.booted) return pt_error(w, PT_BAD_REQUEST, "reset first");
-  const char *mode = pt_as_str(pt_get(req, "mode"));
+  if (!A.booted) return gs_error(w, GS_BAD_REQUEST, "reset first");
+  const char *mode = gs_as_str(gs_get(req, "mode"));
   bool assisted = mode && !strcmp(mode, "assisted");
-  pt_lines L;
-  pt_lines_init(&L);
+  gs_lines L;
+  gs_lines_init(&L);
 
   int curmap = game.curmap;
   if (curmap >= 0 && curmap < num_stages)
-    pt_line(&L, PT_GAME, NULL, "Place: %s", stages[curmap].stagename);
+    gs_line(&L, GS_GAME, NULL, "Place: %s", stages[curmap].stagename);
   if (fade.getstate() == FS_FADED_OUT)
-    pt_line(&L, PT_GAME, NULL, "The screen has faded out (dark blue); only the text box shows.");
+    gs_line(&L, GS_GAME, NULL, "The screen has faded out (dark blue); only the text box shows.");
 
   // HUD (statusbar.cpp draws these when the player has control)
-  pt_line(&L, PT_GAME, NULL, "HP %d/%d", player->hp, player->maxHealth);
+  gs_line(&L, GS_GAME, NULL, "HP %d/%d", player->hp, player->maxHealth);
   if (player->touchattr & TA_WATER) // statusbar.cpp draws the air meter while underwater
-    pt_line(&L, PT_GAME, NULL, "Air %d", player->airleft / 10);
+    gs_line(&L, GS_GAME, NULL, "Air %d", player->airleft / 10);
   if (player->curWeapon != WPN_NONE)
   {
     Weapon &wp = player->weapons[player->curWeapon];
-    pt_line(&L, PT_GAME, NULL, "Weapon: #%d, level %d, ammo %d/%d", player->curWeapon, wp.level + 1, wp.ammo, wp.maxammo);
+    gs_line(&L, GS_GAME, NULL, "Weapon: #%d, level %d, ammo %d/%d", player->curWeapon, wp.level + 1, wp.ammo, wp.maxammo);
   }
   else
-    pt_line(&L, PT_GAME, NULL, "Weapon: none");
+    gs_line(&L, GS_GAME, NULL, "Weapon: none");
 
   // dialogue box: exactly the typed lines
   ScriptInstance *s = game.tsc->GetCurrentScriptInstance();
@@ -855,30 +855,30 @@ static int on_perceive(void *, const pt_val *req, pt_w *w)
       std::string c = collapse(l);
       if (!c.empty()) shown += (shown.empty() ? "" : " / ") + c;
     }
-    pt_line(&L, PT_GAME, NULL, "Text box%s: \"%s\"", textbox.fFace ? " (with a portrait)" : "", shown.c_str());
+    gs_line(&L, GS_GAME, NULL, "Text box%s: \"%s\"", textbox.fFace ? " (with a portrait)" : "", shown.c_str());
     // YesNoPrompt.cpp: states APPEAR(0), WAIT(1) ignore keys; YES_SELECTED(2)/NO_SELECTED(3) take a fresh
     // left/right press to flip, ACCEPT_BUTTON to confirm, DECLINE_BUTTON to jump to No
     const char *accept = ACCEPT_BUTTON == JUMPKEY ? "jump" : "shoot";
     if (textbox.YesNoPrompt.IsVisible() && textbox.YesNoPrompt.fState < 2)
-      pt_line(&L, PT_GAME, NULL, "A Yes/No prompt is appearing (keys are ignored until it settles).");
+      gs_line(&L, GS_GAME, NULL, "A Yes/No prompt is appearing (keys are ignored until it settles).");
     else if (textbox.YesNoPrompt.IsVisible())
-      pt_line(&L, PT_GAME, NULL, "Yes/No prompt; the cursor is on %s. Tap left or right to move it, tap %s to confirm.",
+      gs_line(&L, GS_GAME, NULL, "Yes/No prompt; the cursor is on %s. Tap left or right to move it, tap %s to confirm.",
               textbox.YesNoPrompt.fState == 3 ? "No" : "Yes", accept);
     else if (s && s->waitforkey && s->lastjump && s->lastfire)
-      pt_line(&L, PT_DERIVED, "<NOD waits for a fresh press; jump and shoot both count as still held",
+      gs_line(&L, GS_DERIVED, "<NOD waits for a fresh press; jump and shoot both count as still held",
               "The text has finished. Release all buttons for at least 1 frame, then press jump or shoot to continue.");
     else if (s && s->waitforkey)
-      pt_line(&L, PT_DERIVED, "<NOD waits for a fresh press of jump or shoot", "The text has finished; press jump or shoot to continue.");
+      gs_line(&L, GS_DERIVED, "<NOD waits for a fresh press of jump or shoot", "The text has finished; press jump or shoot to continue.");
     else if (textbox.IsBusy())
-      pt_line(&L, PT_DERIVED, "characters still waiting to be typed", "The text is still appearing.");
+      gs_line(&L, GS_DERIVED, "characters still waiting to be typed", "The text is still appearing.");
   }
   bool locked = player->inputs_locked || game.frozen;
   if (locked)
-    pt_line(&L, PT_DERIVED, "player inputs locked by the script (<KEY/<PRI)", "A scene is playing: you can't move Quote right now.");
+    gs_line(&L, GS_DERIVED, "player inputs locked by the script (<KEY/<PRI)", "A scene is playing: you can't move Quote right now.");
   else if (!player->dead && !textbox.IsVisible() && !game.paused && game.mode == GM_NORMAL)
-    pt_line(&L, PT_DERIVED, "inputs not locked, no text box, normal game mode", "You control Quote now (no scene is playing).");
+    gs_line(&L, GS_DERIVED, "inputs not locked, no text box, normal game mode", "You control Quote now (no scene is playing).");
   if (player->dead)
-    pt_line(&L, PT_GAME, NULL, "Quote is dead.");
+    gs_line(&L, GS_GAME, NULL, "Quote is dead.");
 
   // Quote
   int px = player->CenterX() / CSFI, py = player->CenterY() / CSFI;
@@ -889,7 +889,7 @@ static int on_perceive(void *, const pt_val *req, pt_w *w)
   bool quote_seen = !player->hide && !player->disabled && px >= 0 && py >= 0 && px - scroll_x() < SCREEN_W &&
                     py - scroll_y() < SCREEN_H && px >= scroll_x() && py >= scroll_y();
   if (quote_seen && !dark)
-    pt_line(&L, PT_DERIVED, "blockd = standing on solid ground; touchattr & TA_WATER = in water", "Quote: %s, facing %s%s.",
+    gs_line(&L, GS_DERIVED, "blockd = standing on solid ground; touchattr & TA_WATER = in water", "Quote: %s, facing %s%s.",
             player->blockd ? "standing on the ground" : "in the air", player->dir == RIGHT ? "right" : "left",
             (player->touchattr & TA_WATER) ? ", in water (swimming: jumps are much lower; air runs out if he stays under)" : "");
 
@@ -922,11 +922,11 @@ static int on_perceive(void *, const pt_val *req, pt_w *w)
   }
   int pc = px / TILE_W - tx0, pr = py / TILE_H - ty0;
   if (quote_seen && pr >= 0 && pr < rows && pc >= 0 && pc < cols) grid[pr][pc] = '@';
-  if (!dark) pt_line(&L, PT_DERIVED, "tileattr of each 16px tile on screen; objects at their centre tile",
+  if (!dark) gs_line(&L, GS_DERIVED, "tileattr of each 16px tile on screen; objects at their centre tile",
           "View (%d x %d tiles; @ Quote, # solid, / slope, ^ spikes, ~ water, . open, letters below):", cols, rows);
   if (!dark)
-    for (auto &g : grid) pt_line(&L, PT_DERIVED, "tile grid row", "  %s", g.c_str());
-  for (auto &l : legend) pt_line(&L, PT_DERIVED, "object centre tile minus Quote's tile", "  %s", l.c_str());
+    for (auto &g : grid) gs_line(&L, GS_DERIVED, "tile grid row", "  %s", g.c_str());
+  for (auto &l : legend) gs_line(&L, GS_DERIVED, "object centre tile minus Quote's tile", "  %s", l.c_str());
 
   // the columns beside Quote: a wall to jump over, or a drop
   if (quote_seen && !dark)
@@ -941,11 +941,11 @@ static int on_perceive(void *, const pt_val *req, pt_w *w)
     };
     int hl = open_above(cl), hr = open_above(cr), room = std::min(hl, hr);
     if (cl != cr && hl != hr)
-      pt_line(&L, PT_DERIVED, "open tiles above each tile column Quote's hitbox overlaps",
+      gs_line(&L, GS_DERIVED, "open tiles above each tile column Quote's hitbox overlaps",
               "Overhead: %d tile%s of headroom; part of you is under a lower ceiling on your %s (%d vs %d tiles), so a jump stops early. Move %s a few pixels to get under the open part.",
               room, room == 1 ? "" : "s", hl < hr ? "left" : "right", std::min(hl, hr), std::max(hl, hr), hl < hr ? "right" : "left");
     else
-      pt_line(&L, PT_DERIVED, "open tiles above Quote's hitbox", "Overhead: %s%d tile%s of headroom.", room >= 8 ? "at least " : "", room, room == 1 ? "" : "s");
+      gs_line(&L, GS_DERIVED, "open tiles above Quote's hitbox", "Overhead: %s%d tile%s of headroom.", room >= 8 ? "at least " : "", room, room == 1 ? "" : "s");
     int qx = px / TILE_W, qy = py / TILE_H;
     // ledges one jump can reach: an open tile up to the jump's height with ground under it and room for Quote's head,
     // within the columns a full jump from standing covers at that height (movement model above, live constants so
@@ -967,7 +967,7 @@ static int on_perceive(void *, const pt_val *req, pt_w *w)
               break;
             }
           }
-      pt_line(&L, PT_DERIVED, "told: open tile up to a full jump's height above Quote's row, ground below it, open above it, within a standing full jump's horizontal reach at that height (engine constants); nearest per side and height",
+      gs_line(&L, GS_DERIVED, "told: open tile up to a full jump's height above Quote's row, ground below it, open above it, within a standing full jump's horizontal reach at that height (engine constants); nearest per side and height",
               "Ledges within one jump from standing (hold jump about %d frames and the direction; doesn't check what is in between): %s.",
               fj.peak_tick, list.empty() ? "none" : list.c_str());
     }
@@ -1004,43 +1004,43 @@ static int on_perceive(void *, const pt_val *req, pt_w *w)
         }
       }
       if (what.empty()) what = "level ground for at least 6 tiles";
-      pt_line(&L, PT_DERIVED, "tiles along Quote's row and below it, up to 6 columns out", "On your %s: %s.", dir, what.c_str());
+      gs_line(&L, GS_DERIVED, "tiles along Quote's row and below it, up to 6 columns out", "On your %s: %s.", dir, what.c_str());
     }
   }
 
   if (assisted)
   {
-    pt_line(&L, PT_GAME, NULL, "[assisted] Quote at (%d, %d) px, tile (%d, %d), velocity (%d, %d) 1/512 px per tick", px, py,
+    gs_line(&L, GS_GAME, NULL, "[assisted] Quote at (%d, %d) px, tile (%d, %d), velocity (%d, %d) 1/512 px per tick", px, py,
             px / TILE_W, py / TILE_H, player->xinertia, player->yinertia);
     if (s)
-      pt_line(&L, PT_GAME, NULL, "[assisted] script #%04d running, ip %u, waitforkey %d, wai %d", s->scriptno, s->ip, s->waitforkey,
+      gs_line(&L, GS_GAME, NULL, "[assisted] script #%04d running, ip %u, waitforkey %d, wai %d", s->scriptno, s->ip, s->waitforkey,
               s->delaytimer);
     for (size_t i = 0; i < objs.size() && i < 26; i++)
-      pt_line(&L, PT_GAME, NULL, "[assisted] %c: type %d, hp %d, state %d, at (%d, %d) px", (char)('a' + i), objs[i]->type,
+      gs_line(&L, GS_GAME, NULL, "[assisted] %c: type %d, hp %d, state %d, at (%d, %d) px", (char)('a' + i), objs[i]->type,
               objs[i]->hp, objs[i]->state, objs[i]->CenterX() / CSFI, objs[i]->CenterY() / CSFI);
   }
 
-  pt_w_begin_object(w);
-  pt_w_kint(w, "tick", A.tick);
-  pt_w_knum(w, "t_ms", (double)A.tick * 1000.0 / TICK_RATE);
-  pt_w_kstr(w, "mode", assisted ? "assisted" : "blind");
-  pt_w_lines(w, &L);
-  pt_w_key(w, "ui");
-  pt_w_begin_object(w);
-  pt_w_key(w, "prompts");
-  pt_w_begin_array(w);
-  pt_w_end_array(w);
+  gs_w_begin_object(w);
+  gs_w_kint(w, "tick", A.tick);
+  gs_w_knum(w, "t_ms", (double)A.tick * 1000.0 / TICK_RATE);
+  gs_w_kstr(w, "mode", assisted ? "assisted" : "blind");
+  gs_w_lines(w, &L);
+  gs_w_key(w, "ui");
+  gs_w_begin_object(w);
+  gs_w_key(w, "prompts");
+  gs_w_begin_array(w);
+  gs_w_end_array(w);
   if (textbox.YesNoPrompt.IsVisible())
   {
-    pt_w_key(w, "choices");
-    pt_w_begin_array(w);
+    gs_w_key(w, "choices");
+    gs_w_begin_array(w);
     for (const char *c : {"Yes", "No"})
     {
-      pt_w_begin_object(w);
-      pt_w_kstr(w, "label", c);
-      pt_w_end_object(w);
+      gs_w_begin_object(w);
+      gs_w_kstr(w, "label", c);
+      gs_w_end_object(w);
     }
-    pt_w_end_array(w);
+    gs_w_end_array(w);
   }
   if (textbox.IsVisible())
   {
@@ -1050,60 +1050,60 @@ static int on_perceive(void *, const pt_val *req, pt_w *w)
       std::string c = collapse(l);
       if (!c.empty()) shown += (shown.empty() ? "" : " ") + c;
     }
-    pt_w_key(w, "dialogue");
-    pt_w_begin_object(w);
-    pt_w_kstr(w, "line", shown.c_str());
-    pt_w_kint(w, "page", 1);
-    pt_w_kint(w, "pages", 1);
-    pt_w_end_object(w);
+    gs_w_key(w, "dialogue");
+    gs_w_begin_object(w);
+    gs_w_kstr(w, "line", shown.c_str());
+    gs_w_kint(w, "page", 1);
+    gs_w_kint(w, "pages", 1);
+    gs_w_end_object(w);
   }
-  pt_w_end_object(w);
-  pt_w_key(w, "sounds");
-  pt_w_begin_array(w);
+  gs_w_end_object(w);
+  gs_w_key(w, "sounds");
+  gs_w_begin_array(w);
   if (A.obs.song > 0)
   {
     std::string name = song_name(A.obs.song);
-    pt_w_begin_object(w);
-    pt_w_kstr(w, "id", ("music:" + name).c_str());
-    pt_w_kstr(w, "kind", "music");
-    pt_w_kstr(w, "source", name.c_str());
-    pt_w_knum(w, "position_s", (double)(A.tick - A.song_tick) / TICK_RATE); // from ticks, not the audio thread's clock
-    pt_w_knum(w, "gain", 1);
-    pt_w_end_object(w);
+    gs_w_begin_object(w);
+    gs_w_kstr(w, "id", ("music:" + name).c_str());
+    gs_w_kstr(w, "kind", "music");
+    gs_w_kstr(w, "source", name.c_str());
+    gs_w_knum(w, "position_s", (double)(A.tick - A.song_tick) / TICK_RATE); // from ticks, not the audio thread's clock
+    gs_w_knum(w, "gain", 1);
+    gs_w_end_object(w);
   }
-  pt_w_end_array(w);
-  pt_w_key(w, "entities");
-  pt_w_begin_array(w);
+  gs_w_end_array(w);
+  gs_w_key(w, "entities");
+  gs_w_begin_array(w);
   auto entity = [&](Object *o, const char *id, const char *k, const std::string &name) {
     int x = o->x / CSFI, y = o->y / CSFI;
     Box b = screen_box(o, sx, sy);
     int dx = b.x, dy = b.y;
-    pt_w_begin_object(w);
-    pt_w_kstr(w, "id", id);
-    pt_w_kstr(w, "kind", k);
-    pt_w_kstr(w, "name", name.c_str());
-    pt_w_key(w, "world");
-    pt_w_begin_object(w);
-    pt_w_kint(w, "x", x); pt_w_kint(w, "y", y);
-    pt_w_kint(w, "w", SPR(o->sprite).w); pt_w_kint(w, "h", SPR(o->sprite).h);
-    pt_w_end_object(w);
-    pt_w_key(w, "screen");
-    pt_w_begin_object(w);
-    pt_w_kint(w, "x", dx); pt_w_kint(w, "y", dy);
-    pt_w_kint(w, "w", SPR(o->sprite).w); pt_w_kint(w, "h", SPR(o->sprite).h);
-    pt_w_end_object(w);
-    pt_w_kbool(w, "drawn", true);
-    pt_w_knum(w, "scale", 1);
-    pt_w_kstr(w, "facing", o->dir == RIGHT ? "right" : "left");
-    pt_w_kstr(w, "source", "game");
-    pt_w_end_object(w);
+    gs_w_begin_object(w);
+    gs_w_kstr(w, "id", id);
+    gs_w_kstr(w, "kind", k);
+    gs_w_kstr(w, "name", name.c_str());
+    gs_w_key(w, "world");
+    gs_w_begin_object(w);
+    gs_w_kint(w, "x", x); gs_w_kint(w, "y", y);
+    gs_w_kint(w, "w", SPR(o->sprite).w); gs_w_kint(w, "h", SPR(o->sprite).h);
+    gs_w_end_object(w);
+    gs_w_key(w, "screen");
+    gs_w_begin_object(w);
+    gs_w_kint(w, "x", dx); gs_w_kint(w, "y", dy);
+    gs_w_kint(w, "w", SPR(o->sprite).w); gs_w_kint(w, "h", SPR(o->sprite).h);
+    gs_w_end_object(w);
+    gs_w_kbool(w, "drawn", true);
+    gs_w_knum(w, "scale", 1);
+    gs_w_kstr(w, "facing", o->dir == RIGHT ? "right" : "left");
+    gs_w_kstr(w, "source", "game");
+    gs_w_end_object(w);
   };
   if (quote_seen && !dark) entity(player, "quote", "player", "Quote");
   for (Object *o : objs) entity(o, obj_id(o).c_str(), "npc", type_name(o->type));
-  pt_w_end_array(w);
-  pt_w_end_object(w);
-  pt_lines_free(&L);
-  return pt_ok(w);
+  gs_w_end_array(w);
+  gs_w_end_object(w);
+  gs_lines_free(&L);
+  return gs_ok(w);
 }
 
 // ---- canonical state -----------------------------------------------------------------------------------
@@ -1115,58 +1115,58 @@ static unsigned mask_of(const bool *arr)
   return m;
 }
 
-static int on_dump(void *, pt_dump *d, int64_t *tick)
+static int on_dump(void *, gs_dump *d, int64_t *tick)
 {
   char k[96];
   *tick = A.tick;
-  pt_dump_begin(d);
-  pt_dump_field_int(d, "tick", A.tick);
-  pt_dump_field_int(d, "held", A.held);
-  pt_dump_field_int(d, "prev", A.prev);
-  if (!A.booted) { pt_dump_end(d); return 0; }
-  pt_dump_field_str(d, "data.fingerprint", A.data_fp.c_str());
-  pt_dump_field_int(d, "rng", pt_rng_get());
-  pt_dump_field_int(d, "inputs", mask_of(inputs));
-  pt_dump_field_int(d, "lastinputs", mask_of(lastinputs));
-  pt_dump_field_int(d, "pinputs", mask_of(pinputs));
-  pt_dump_field_int(d, "lastpinputs", mask_of(lastpinputs));
-  pt_dump_field_int(d, "game.mode", game.mode);
-  pt_dump_field_int(d, "game.paused", game.paused);
-  pt_dump_field_int(d, "game.curmap", game.curmap);
-  pt_dump_field_bool(d, "game.frozen", game.frozen);
-  pt_dump_field_bool(d, "game.running", game.running);
-  pt_dump_field_int(d, "game.counter", game.counter);
-  pt_dump_field_int(d, "game.showmapnametime", game.showmapnametime);
-  pt_dump_field_int(d, "game.quaketime", game.quaketime);
-  pt_dump_field_int(d, "game.megaquaketime", game.megaquaketime);
-  pt_dump_field_int(d, "game.switchstage.mapno", game.switchstage.mapno);
+  gs_dump_begin(d);
+  gs_dump_field_int(d, "tick", A.tick);
+  gs_dump_field_int(d, "held", A.held);
+  gs_dump_field_int(d, "prev", A.prev);
+  if (!A.booted) { gs_dump_end(d); return 0; }
+  gs_dump_field_str(d, "data.fingerprint", A.data_fp.c_str());
+  gs_dump_field_int(d, "rng", gs_rng_get());
+  gs_dump_field_int(d, "inputs", mask_of(inputs));
+  gs_dump_field_int(d, "lastinputs", mask_of(lastinputs));
+  gs_dump_field_int(d, "pinputs", mask_of(pinputs));
+  gs_dump_field_int(d, "lastpinputs", mask_of(lastpinputs));
+  gs_dump_field_int(d, "game.mode", game.mode);
+  gs_dump_field_int(d, "game.paused", game.paused);
+  gs_dump_field_int(d, "game.curmap", game.curmap);
+  gs_dump_field_bool(d, "game.frozen", game.frozen);
+  gs_dump_field_bool(d, "game.running", game.running);
+  gs_dump_field_int(d, "game.counter", game.counter);
+  gs_dump_field_int(d, "game.showmapnametime", game.showmapnametime);
+  gs_dump_field_int(d, "game.quaketime", game.quaketime);
+  gs_dump_field_int(d, "game.megaquaketime", game.megaquaketime);
+  gs_dump_field_int(d, "game.switchstage.mapno", game.switchstage.mapno);
   std::string fl, sk;
   for (int i = 0; i < NUM_GAMEFLAGS; i++)
   {
     if (game.flags[i]) fl += std::to_string(i) + ",";
     if (game.skipflags[i]) sk += std::to_string(i) + ",";
   }
-  pt_dump_field_str(d, "game.flags", fl.c_str());
-  pt_dump_field_str(d, "game.skipflags", sk.c_str());
+  gs_dump_field_str(d, "game.flags", fl.c_str());
+  gs_dump_field_str(d, "game.skipflags", sk.c_str());
 
   Player *p = player;
-  pt_dump_field_int(d, "player.x", p->x);
-  pt_dump_field_int(d, "player.y", p->y);
-  pt_dump_field_int(d, "player.xinertia", p->xinertia);
-  pt_dump_field_int(d, "player.yinertia", p->yinertia);
-  pt_dump_field_int(d, "player.dir", p->dir);
-  pt_dump_field_int(d, "player.frame", p->frame);
-  pt_dump_field_int(d, "player.hp", p->hp);
-  pt_dump_field_int(d, "player.maxHealth", p->maxHealth);
-  pt_dump_field_bool(d, "player.dead", p->dead);
-  pt_dump_field_bool(d, "player.hide", p->hide);
-  pt_dump_field_bool(d, "player.inputs_locked", p->inputs_locked);
-  pt_dump_field_bool(d, "player.lookaway", p->lookaway);
-  pt_dump_field_int(d, "player.blocks", p->blockl | p->blockr << 1 | p->blocku << 2 | p->blockd << 3);
-  pt_dump_field_int(d, "player.hurt_time", p->hurt_time);
-  pt_dump_field_int(d, "player.airleft", p->airleft);
-  pt_dump_field_int(d, "player.equipmask", p->equipmask);
-  pt_dump_field_int(d, "player.curWeapon", p->curWeapon);
+  gs_dump_field_int(d, "player.x", p->x);
+  gs_dump_field_int(d, "player.y", p->y);
+  gs_dump_field_int(d, "player.xinertia", p->xinertia);
+  gs_dump_field_int(d, "player.yinertia", p->yinertia);
+  gs_dump_field_int(d, "player.dir", p->dir);
+  gs_dump_field_int(d, "player.frame", p->frame);
+  gs_dump_field_int(d, "player.hp", p->hp);
+  gs_dump_field_int(d, "player.maxHealth", p->maxHealth);
+  gs_dump_field_bool(d, "player.dead", p->dead);
+  gs_dump_field_bool(d, "player.hide", p->hide);
+  gs_dump_field_bool(d, "player.inputs_locked", p->inputs_locked);
+  gs_dump_field_bool(d, "player.lookaway", p->lookaway);
+  gs_dump_field_int(d, "player.blocks", p->blockl | p->blockr << 1 | p->blocku << 2 | p->blockd << 3);
+  gs_dump_field_int(d, "player.hurt_time", p->hurt_time);
+  gs_dump_field_int(d, "player.airleft", p->airleft);
+  gs_dump_field_int(d, "player.equipmask", p->equipmask);
+  gs_dump_field_int(d, "player.curWeapon", p->curWeapon);
   for (int i = 0; i < WPN_COUNT; i++)
   {
     Weapon &wp = p->weapons[i];
@@ -1174,17 +1174,17 @@ static int on_dump(void *, pt_dump *d, int64_t *tick)
     snprintf(k, sizeof k, "player.weapon%d", i);
     char v[96];
     snprintf(v, sizeof v, "lv=%d xp=%d ammo=%d/%d fire=%d", wp.level, wp.xp, wp.ammo, wp.maxammo, wp.firetimer);
-    pt_dump_field_str(d, k, v);
+    gs_dump_field_str(d, k, v);
   }
 
-  pt_dump_field_int(d, "map.xscroll", map.displayed_xscroll);
-  pt_dump_field_int(d, "map.yscroll", map.displayed_yscroll);
-  pt_dump_field_int(d, "map.real_xscroll", map.real_xscroll);
-  pt_dump_field_int(d, "map.real_yscroll", map.real_yscroll);
-  pt_dump_field_int(d, "map.motionpos", map.motionpos);
-  uint64_t th = PT_FNV_INIT;
-  for (int x = 0; x < map.xsize; x++) th = pt_fnv64_update(th, map.tiles[x], map.ysize);
-  pt_dump_field_int(d, "map.tiles.fnv", (int64_t)(th & 0x7fffffffffffffffULL));
+  gs_dump_field_int(d, "map.xscroll", map.displayed_xscroll);
+  gs_dump_field_int(d, "map.yscroll", map.displayed_yscroll);
+  gs_dump_field_int(d, "map.real_xscroll", map.real_xscroll);
+  gs_dump_field_int(d, "map.real_yscroll", map.real_yscroll);
+  gs_dump_field_int(d, "map.motionpos", map.motionpos);
+  uint64_t th = GS_FNV_INIT;
+  for (int x = 0; x < map.xsize; x++) th = gs_fnv64_update(th, map.tiles[x], map.ysize);
+  gs_dump_field_int(d, "map.tiles.fnv", (int64_t)(th & 0x7fffffffffffffffULL));
 
   int n = 0;
   for (Object *o = firstobject; o; o = o->next, n++)
@@ -1196,80 +1196,80 @@ static int on_dump(void *, pt_dump *d, int64_t *tick)
              "type=%d x=%d y=%d xi=%d yi=%d dir=%d frame=%d state=%d sub=%d t=%d,%d,%d anim=%d,%d hp=%d flags=%u nx=%u id=%d,%d inv=%d del=%d",
              o->type, o->x, o->y, o->xinertia, o->yinertia, o->dir, o->frame, o->state, o->substate, o->timer, o->timer2,
              o->timer3, o->animtimer, o->animframe, o->hp, o->flags, o->nxflags, o->id1, o->id2, o->invisible, o->deleted);
-    pt_dump_field_str(d, k, v);
+    gs_dump_field_str(d, k, v);
   }
-  pt_dump_field_int(d, "objects", n);
-  pt_dump_field_int(d, "adapter.next_id", g_next_id);
-  pt_dump_field_int(d, "adapter.song_tick", A.song_tick);
+  gs_dump_field_int(d, "objects", n);
+  gs_dump_field_int(d, "adapter.next_id", g_next_id);
+  gs_dump_field_int(d, "adapter.song_tick", A.song_tick);
 
   ScriptInstance &s = game.tsc->_curscript;
   char sv[200];
   snprintf(sv, sizeof sv, "running=%d no=%d page=%d ip=%u wai=%d nod=%d lj=%d lf=%d noddelay=%d ynj=%d was=%d", s.running,
            s.scriptno, s.pageno, s.ip, s.delaytimer, s.waitforkey, s.lastjump, s.lastfire, s.nod_delay, s.ynj_jump, s.wait_standing);
-  pt_dump_field_str(d, "tsc", sv);
-  pt_dump_field_bool(d, "textbox.visible", textbox.fVisible);
-  pt_dump_field_int(d, "textbox.flags", textbox.fFlags);
-  pt_dump_field_int(d, "textbox.face", textbox.fFace);
+  gs_dump_field_str(d, "tsc", sv);
+  gs_dump_field_bool(d, "textbox.visible", textbox.fVisible);
+  gs_dump_field_int(d, "textbox.flags", textbox.fFlags);
+  gs_dump_field_int(d, "textbox.face", textbox.fFace);
   for (int i = 0; i < MSG_NLINES; i++)
   {
     snprintf(k, sizeof k, "textbox.line%d", i);
-    pt_dump_field_str(d, k, textbox.fLines[i].c_str());
+    gs_dump_field_str(d, k, textbox.fLines[i].c_str());
   }
-  pt_dump_field_str(d, "textbox.waiting", textbox.fCharsWaiting.c_str());
+  gs_dump_field_str(d, "textbox.waiting", textbox.fCharsWaiting.c_str());
   snprintf(sv, sizeof sv, "line=%d len=%d timer=%d scroll=%d yoff=%d", textbox.fCurLine, textbox.fCurLineLen, textbox.fTextTimer,
            textbox.fScrolling, textbox.fTextYOffset);
-  pt_dump_field_str(d, "textbox.state", sv);
+  gs_dump_field_str(d, "textbox.state", sv);
   snprintf(sv, sizeof sv, "vis=%d state=%d timer=%d answer=%d", textbox.YesNoPrompt.fVisible, textbox.YesNoPrompt.fState,
            textbox.YesNoPrompt.fTimer, textbox.YesNoPrompt.fAnswer);
-  pt_dump_field_str(d, "yesno", sv);
-  pt_dump_field_int(d, "fade.state", fade.getstate());
-  pt_dump_field_int(d, "music.current", NXE::Sound::SoundManager::getInstance()->currentSong());
-  pt_dump_field_int(d, "music.last", NXE::Sound::SoundManager::getInstance()->lastSong());
+  gs_dump_field_str(d, "yesno", sv);
+  gs_dump_field_int(d, "fade.state", fade.getstate());
+  gs_dump_field_int(d, "music.current", NXE::Sound::SoundManager::getInstance()->currentSong());
+  gs_dump_field_int(d, "music.last", NXE::Sound::SoundManager::getInstance()->lastSong());
   // adapter state that shapes later events
-  pt_dump_field_str(d, "adapter.page", A.page.c_str());
+  gs_dump_field_str(d, "adapter.page", A.page.c_str());
   snprintf(sv, sizeof sv, "map=%d script=%d nod=%d ynj=%d song=%d locked=%d hp=%d dead=%d answer=%d", A.obs.curmap, A.obs.script, A.obs.nod,
            A.obs.ynj, A.obs.song, A.obs.locked, A.obs.hp, A.obs.dead, A.obs.answer);
-  pt_dump_field_str(d, "adapter.obs", sv);
-  pt_dump_field_int(d, "adapter.page_no", A.page_no);
+  gs_dump_field_str(d, "adapter.obs", sv);
+  gs_dump_field_int(d, "adapter.page_no", A.page_no);
   snprintf(sv, sizeof sv, "init=%d prev_sup=%d air=%d apex_open=%d map=%d flight=%d take_hp=%d prev=%d,%d take=%d,%d best=%d,%d@%lld",
            F.init, F.prev_supported, F.airborne, F.apex_open, F.map, F.flight, F.take_hp, F.prev_x, F.prev_y, F.take_x, F.take_y,
            F.best_x, F.best_y, (long long)F.best_tick);
-  pt_dump_field_str(d, "adapter.flight", sv);
-  pt_dump_end(d);
+  gs_dump_field_str(d, "adapter.flight", sv);
+  gs_dump_end(d);
   return 0;
 }
 
 // ---- layout (what is drawn where; pure) ------------------------------------------------------------------
-static void layout_item(pt_w *w, const std::string &id, const char *kind, const char *entity, Box b, int z, const char *text)
+static void layout_item(gs_w *w, const std::string &id, const char *kind, const char *entity, Box b, int z, const char *text)
 {
-  pt_w_begin_object(w);
-  pt_w_kstr(w, "id", id.c_str());
-  pt_w_kstr(w, "kind", kind);
-  if (entity) pt_w_kstr(w, "entity", entity);
-  pt_w_key(w, "box");
-  pt_w_begin_object(w);
-  pt_w_kint(w, "x", b.x); pt_w_kint(w, "y", b.y); pt_w_kint(w, "w", b.w); pt_w_kint(w, "h", b.h);
-  pt_w_end_object(w);
-  pt_w_knum(w, "scale", 1);
-  pt_w_kint(w, "z", z);
-  pt_w_knum(w, "alpha", 1);
-  if (text) pt_w_kstr(w, "text", text);
-  pt_w_end_object(w);
+  gs_w_begin_object(w);
+  gs_w_kstr(w, "id", id.c_str());
+  gs_w_kstr(w, "kind", kind);
+  if (entity) gs_w_kstr(w, "entity", entity);
+  gs_w_key(w, "box");
+  gs_w_begin_object(w);
+  gs_w_kint(w, "x", b.x); gs_w_kint(w, "y", b.y); gs_w_kint(w, "w", b.w); gs_w_kint(w, "h", b.h);
+  gs_w_end_object(w);
+  gs_w_knum(w, "scale", 1);
+  gs_w_kint(w, "z", z);
+  gs_w_knum(w, "alpha", 1);
+  if (text) gs_w_kstr(w, "text", text);
+  gs_w_end_object(w);
 }
 
-static int on_layout(void *, pt_w *w)
+static int on_layout(void *, gs_w *w)
 {
-  if (!A.booted) return pt_error(w, PT_BAD_REQUEST, "reset first");
+  if (!A.booted) return gs_error(w, GS_BAD_REQUEST, "reset first");
   int sx = scroll_x(), sy = scroll_y();
-  pt_w_begin_object(w);
-  pt_w_kint(w, "tick", A.tick);
-  pt_w_key(w, "camera");
-  pt_w_begin_object(w);
-  pt_w_kint(w, "x", sx); pt_w_kint(w, "y", sy); pt_w_kint(w, "zoom", 1);
-  pt_w_kint(w, "w", SCREEN_W); pt_w_kint(w, "h", SCREEN_H);
-  pt_w_end_object(w);
-  pt_w_key(w, "items");
-  pt_w_begin_array(w);
+  gs_w_begin_object(w);
+  gs_w_kint(w, "tick", A.tick);
+  gs_w_key(w, "camera");
+  gs_w_begin_object(w);
+  gs_w_kint(w, "x", sx); gs_w_kint(w, "y", sy); gs_w_kint(w, "zoom", 1);
+  gs_w_kint(w, "w", SCREEN_W); gs_w_kint(w, "h", SCREEN_H);
+  gs_w_end_object(w);
+  gs_w_key(w, "items");
+  gs_w_begin_array(w);
   if (fade.getstate() != FS_FADED_OUT)
   {
     Box qb = screen_box(player, sx, sy);
@@ -1303,9 +1303,9 @@ static int on_layout(void *, pt_w *w)
     SIFSprite &yn = Renderer::getInstance()->sprites.sprites[SPR_YESNO];
     layout_item(w, "dialogue.yesno", "prompt", NULL, {SCREEN_W / 2 + 56, textbox.YesNoPrompt.fCoords.y, yn.w, yn.h}, 12, "Yes / No");
   }
-  pt_w_end_array(w);
-  pt_w_end_object(w);
-  return pt_ok(w);
+  gs_w_end_array(w);
+  gs_w_end_object(w);
+  return gs_ok(w);
 }
 
 // ---- frames renderer (`nx-adapter --frames <run_dir> <ticks> [--sheet]`) ----------------------------------
@@ -1344,25 +1344,25 @@ static int render_frames(const std::string &run, const std::string &ticks_csv, b
   std::vector<std::string> head, inl, hl;
   if (!read_lines(run + "/trace.jsonl", head) || head.empty()) { fprintf(stderr, "FAILED: cannot read %s/trace.jsonl\n", run.c_str()); return 1; }
   const char *err = NULL;
-  pt_val *hdr = pt_parse(head[0].data(), head[0].size(), &err);
+  gs_val *hdr = gs_parse(head[0].data(), head[0].size(), &err);
   if (!hdr) { fprintf(stderr, "FAILED: bad trace header: %s\n", err ? err : "?"); return 1; }
   int64_t seed = 0;
-  pt_get_int(hdr, "seed", &seed);
-  const char *dd = pt_as_str(pt_get(pt_get(hdr, "settings"), "data_dir"));
+  gs_get_int(hdr, "seed", &seed);
+  const char *dd = gs_as_str(gs_get(gs_get(hdr, "settings"), "data_dir"));
   std::string data_dir = dd ? dd : default_data_dir();
-  pt_free(hdr);
+  gs_free(hdr);
 
   std::vector<unsigned> masks;
   std::vector<int64_t> counts;
   if (!read_lines(run + "/inputs.jsonl", inl)) { fprintf(stderr, "FAILED: cannot read %s/inputs.jsonl\n", run.c_str()); return 1; }
   for (auto &l : inl)
   {
-    pt_val *v = pt_parse(l.data(), l.size(), &err);
+    gs_val *v = gs_parse(l.data(), l.size(), &err);
     if (!v) { fprintf(stderr, "FAILED: bad inputs line: %s\n", err ? err : "?"); return 1; }
     unsigned m = 0;
     int64_t n = 0;
-    if (pt_buttons_mask(pt_get(v, "buttons"), BUTTONS, NBUTTONS, &m) < 0 || !pt_get_int(v, "frames", &n)) { fprintf(stderr, "FAILED: bad inputs line\n"); return 1; }
-    pt_free(v);
+    if (gs_buttons_mask(gs_get(v, "buttons"), BUTTONS, NBUTTONS, &m) < 0 || !gs_get_int(v, "frames", &n)) { fprintf(stderr, "FAILED: bad inputs line\n"); return 1; }
+    gs_free(v);
     masks.push_back(m);
     counts.push_back(n);
   }
@@ -1370,11 +1370,11 @@ static int render_frames(const std::string &run, const std::string &ticks_csv, b
   if (read_lines(run + "/hashes.jsonl", hl))
     for (auto &l : hl)
     {
-      pt_val *v = pt_parse(l.data(), l.size(), &err);
+      gs_val *v = gs_parse(l.data(), l.size(), &err);
       int64_t t;
-      const char *h = v ? pt_as_str(pt_get(v, "hash")) : NULL;
-      if (v && h && pt_get_int(v, "tick", &t)) hashes[t] = h;
-      pt_free(v);
+      const char *h = v ? gs_as_str(gs_get(v, "hash")) : NULL;
+      if (v && h && gs_get_int(v, "tick", &t)) hashes[t] = h;
+      gs_free(v);
     }
   std::set<int64_t> want;
   for (size_t i = 0; i < ticks_csv.size();)
@@ -1400,12 +1400,12 @@ static int render_frames(const std::string &run, const std::string &ticks_csv, b
       auto it = hashes.find(A.tick);
       if (it != hashes.end())
       {
-        pt_dump d = {};
+        gs_dump d = {};
         int64_t t;
         on_dump(NULL, &d, &t);
         char h[17];
-        pt_dump_hash(&d, h);
-        pt_buf_free(&d);
+        gs_dump_hash(&d, h);
+        gs_buf_free(&d);
         if (it->second != h)
         {
           fprintf(stderr, "FAILED: hash mismatch at tick %lld: recorded %s, this build %s (frames would not show the recorded run)\n",
@@ -1449,22 +1449,22 @@ static void session(int argc, char **argv)
     fflush(stderr);
     _exit(rc == 0 ? (remove_pref_dir(), 0) : 1);
   }
-  pt_ops ops = {};
+  gs_ops ops = {};
   ops.hello = on_hello;
   ops.reset = on_reset;
   ops.step = on_step;
   ops.perceive = on_perceive;
   ops.dump = on_dump;
   ops.layout = on_layout;
-  int rc = pt_run(&ops, NULL);
+  int rc = gs_run(&ops, NULL);
   // no game teardown: the process exits and the OS reclaims everything; the pref dir is removed by atexit
   _exit(rc == 0 ? (remove_pref_dir(), 0) : 1);
 }
 
 int main(int argc, char **argv)
 {
-  pt_protect_stdout();
-  pt_w_init(&A.ev); // before either thread uses it
+  gs_protect_stdout();
+  gs_w_init(&A.ev); // before either thread uses it
   std::thread(session, argc, argv).detach();
   {
     std::unique_lock<std::mutex> l(G.mu);

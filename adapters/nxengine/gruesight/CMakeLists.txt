@@ -28,15 +28,15 @@ add_library(nxgame STATIC ${SOURCES} game/misc_rng.cpp game/textbox_hook.cpp gam
 target_compile_options(nxgame PRIVATE -w)
 
 set_source_files_properties(${NX}/src/main.cpp PROPERTIES COMPILE_DEFINITIONS
-  "main=nx_game_main;SDL_GetTicks=pt_SDL_GetTicks;SDL_free=pt_SDL_free;SDL_ShowSimpleMessageBox=pt_ShowMessageBox;input_poll=pt_input_poll;settings_load=pt_settings_load;file_exists=pt_file_exists;flip=pt_flip;isWindowVisible=pt_isWindowVisible")
+  "main=nx_game_main;SDL_GetTicks=gs_SDL_GetTicks;SDL_free=gs_SDL_free;SDL_ShowSimpleMessageBox=gs_ShowMessageBox;input_poll=gs_input_poll;settings_load=gs_settings_load;file_exists=gs_file_exists;flip=gs_flip;isWindowVisible=gs_isWindowVisible")
 set_source_files_properties(game/loop_hook.cpp PROPERTIES COMPILE_DEFINITIONS
-  "flip=pt_flip;isWindowVisible=pt_isWindowVisible")
+  "flip=gs_flip;isWindowVisible=gs_isWindowVisible")
 set_source_files_properties(${NX}/src/ResourceManager.cpp PROPERTIES COMPILE_DEFINITIONS
-  "SDL_GetPrefPath=pt_GetPrefPath;SDL_GetBasePath=pt_GetBasePath")
+  "SDL_GetPrefPath=gs_GetPrefPath;SDL_GetBasePath=gs_GetBasePath")
 set_source_files_properties(${NX}/src/ObjManager.cpp PROPERTIES COMPILE_DEFINITIONS
-  "CreateObject=pt_CreateObject_impl;CreateBullet=pt_CreateBullet_impl")
+  "CreateObject=gs_CreateObject_impl;CreateBullet=gs_CreateBullet_impl")
 set_source_files_properties(${NX}/src/tsc.cpp game/textbox_hook.cpp PROPERTIES COMPILE_DEFINITIONS
-  "AddText=pt_tsc_AddText")
+  "AddText=gs_tsc_AddText")
 
 add_executable(nx-adapter adapter.cpp)
 target_compile_options(nx-adapter PRIVATE -Wall -Wno-unused-function)

@@ -15,7 +15,7 @@
  * deterministic: no sound playback, no waits, no cutscenes.
  *
  * Compiled with the game's own headers; seg000.c is compiled with
- *   -Dinit_game=pt_init_game -Dend_replay=pt_end_replay
+ *   -Dinit_game=gs_init_game -Dend_replay=gs_end_replay
  * (see run.sh) so that we can take over the main loop. No game source is edited.
  */
 #include "common.h"
@@ -122,8 +122,8 @@ static int setup_reason;       /* 0 start, 1 next level, 2 restart, 3 restart af
 static unsigned reset_seed;
 static long last_airborne = -100;
 
-void pt_init_game(int level) { (void)level; longjmp(boot_jb, 1); }
-void pt_end_replay(void) { longjmp(setjmp_buf, 2); }
+void gs_init_game(int level) { (void)level; longjmp(boot_jb, 1); }
+void gs_end_replay(void) { longjmp(setjmp_buf, 2); }
 
 /* ---- observation snapshot for event diffing ---- */
 typedef struct obs {
@@ -155,7 +155,7 @@ static void emit(long t, const char *kind, const char *fmt, ...) {
 }
 static void ev_clear(void) { for (int i = 0; i < nev; i++) { free(evs[i].kind); free(evs[i].data); } nev = 0; }
 
-static const char *pt_sound_names[57] = {
+static const char *gs_sound_names[57] = {
 	"fell_to_death", "falling", "tile_crashing", "button_pressed", "gate_closing", "gate_opening", "gate_closing_fast", "gate_stop",
 	"bumped", "grab", "sword_vs_sword", "sword_moving", "guard_hurt", "kid_hurt", "leveldoor_closing", "leveldoor_sliding",
 	"medium_land", "soft_land", "drink", "draw_sword", "loose_shake_1", "loose_shake_2", "loose_shake_3", "footstep",
@@ -262,7 +262,7 @@ static void one_frame(int *reason, int *prev_level) {
 	timers();
 	curr_tick = 1; /* never 0 (that would reseed / restore a savestate) and never grows */
 	play_frame();
-	if (next_sound >= 0 && next_sound < 57) emit(tick + 1, "sound", "{\"name\":\"%s\",\"id\":%d}", pt_sound_names[next_sound], next_sound);
+	if (next_sound >= 0 && next_sound < 57) emit(tick + 1, "sound", "{\"name\":\"%s\",\"id\":%d}", gs_sound_names[next_sound], next_sound);
 	if (keep_last_seed == 1) { preserved_seed = random_seed; keep_last_seed = -1; }
 	if (is_restart_level) {
 		is_restart_level = 0;
@@ -929,7 +929,7 @@ static int live_main(int argc, char **argv) {
 	if (window_ && !script) SDL_SetWindowSize(window_, 960, 600); /* 3x */
 	if (window_ && start_fullscreen) SDL_SetWindowFullscreen(window_, 0);
 	ob_reset(); pjs(tag);
-	const char *build = getenv("PT_BUILD");
+	const char *build = getenv("GS_BUILD");
 	fprintf(raw, "{\"seed\":%u,\"start\":\"%d\",\"settings\":{},\"tick_rate\":%d,\"player\":\"human\",\"tag\":%s,\"adapter_build\":\"%s\"}\n", reset_seed, start_n, TICK_RATE, ob, build ? build : "unknown");
 	paused = !script; /* a human starts paused: press Esc when the window is ready */
 	Uint64 freq = SDL_GetPerformanceFrequency(), step = (Uint64)((double)freq / (TICK_RATE * speed)), deadline = SDL_GetPerformanceCounter() + step;

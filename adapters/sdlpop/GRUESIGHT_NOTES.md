@@ -72,8 +72,8 @@ Reads: `SDLPoP.ini` and `data/` are found relative to the cwd first (`locate_fil
 |---|---|---|
 | Main loop | `play_level_2` blocks forever and sleeps on wall-clock timers | The adapter owns the loop: it copies the body of `play_level_2` and the loop head of `play_level` (about 50 lines) and calls the game's own `timers`, `play_frame`, `draw_game_frame`, `load_level`... |
 | Restart / title | `start_game()` longjmps to a stale `setjmp` | `first_start = 0`, then the adapter does its own `setjmp(setjmp_buf)` around every frame; a landing means "game over", handled below |
-| `end_replay()` | called from the text-timeout and the win check; would `exit(0)` or reload options | seg000.c is compiled with `-Dend_replay=pt_end_replay`; the adapter longjmps to the same landing |
-| Boot | `pop_main()` is one function and never returns | seg000.c is compiled with `-Dinit_game=pt_init_game`; the adapter's `pt_init_game` longjmps back to `main()` once everything is loaded, so `pop_main`/`init_game_main` run unmodified |
+| `end_replay()` | called from the text-timeout and the win check; would `exit(0)` or reload options | seg000.c is compiled with `-Dend_replay=gs_end_replay`; the adapter longjmps to the same landing |
+| Boot | `pop_main()` is one function and never returns | seg000.c is compiled with `-Dinit_game=gs_init_game`; the adapter's `gs_init_game` longjmps back to `main()` once everything is loaded, so `pop_main`/`init_game_main` run unmodified |
 | Input | `key_states` -> `control_*`, or `moves[]` in replay | Replay path: write `moves[1]` before every frame |
 | Sound | wall-clock `check_sound_playing` | Never plays (replay skip). Level exit is instant, death-to-"Press Button" is instant, the level-1 crouch lasts 2 frames, feather fall lasts 225 frames (the game's own cap, seg003.c:~518). The adapter synthesises `MOVE_EFFECT_END` for the last two |
 | Cutscenes | `load_intro` blocks | Skipped, as in any replay (`replaying`) |
@@ -271,7 +271,7 @@ Rows fallen, not height, decide: the thresholds read `fall_y` at the landing tic
 | file | what |
 |---|---|
 | `gruesight/adapter.c` | `--live` mode (`live_main`): window, keyboard, 12 Hz pacer, pause, raw log. Shares `start_run()` (boot + tick 0) and `do_tick()` with the protocol path |
-| `gruesight/run.sh` | passes `"$@"` to the adapter and sets `PT_BUILD=<source hash>` (recorded as `adapter_build`) |
+| `gruesight/run.sh` | passes `"$@"` to the adapter and sets `GS_BUILD=<source hash>` (recorded as `adapter_build`) |
 | `gruesight/record.py` | live session -> raw log -> `gruesight session` -> `replay` -> compare live hashes; writes `human.json`, `live.jsonl`, `feedback.jsonl` into the run |
 | `gruesight/test_record.py` | scripted fake human, no window |
 

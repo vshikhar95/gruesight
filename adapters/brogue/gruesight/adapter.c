@@ -84,7 +84,7 @@ static void con_loop(void) {
     over = 1; /* not reached: a finished game is never given another key */
     for (;;) hand_over(0);
 }
-struct brogueConsole pt_console = {con_loop, con_pause, con_event, con_plot, NULL, con_modifier, NULL, NULL, con_graphics};
+struct brogueConsole gs_console = {con_loop, con_pause, con_event, con_plot, NULL, con_modifier, NULL, NULL, con_graphics};
 
 static void *game_thread(void *unused) {
     char *argv[] = {"brogue", "--no-gpu", "--graphics", "--data-dir", getenv("BROGUE_DATA"), "--seed", seed_arg, "-n", NULL};
@@ -254,7 +254,7 @@ static int at_edge(int x, int y) { /* you could walk here, and something beside 
 /* ---- protocol ---- */
 typedef struct { int64_t tick; int depth, hp, dead; unsigned char seen[NUMBER_MONSTER_KINDS]; } Game; /* all but tick: as last reported in events; seen: how many of each kind of creature were in view */
 
-static int on_hello(void *gp, pt_w *w) {
+static int on_hello(void *gp, gs_w *w) {
     static const char *caps[] = {"blind", "assisted", "state_dump"}, *starts[] = {"new"};
     static const char *hints[] = {
         "turn-based: one tick is one key press, and nothing happens while no button is held",
@@ -275,65 +275,65 @@ static int on_hello(void *gp, pt_w *w) {
         {"creature_seen", "a creature came into view: more of its kind are in view than one key press ago, or than when you arrived", NULL, "creature", "its name, as the text gives it"}};
     int i;
     (void)gp;
-    pt_w_begin_object(w);
-    pt_w_kstr(w, "protocol", "gruesight/1"); pt_w_kstr(w, "game", "brogue"); pt_w_kstr(w, "game_version", brogueVersion);
-    pt_w_kint(w, "tick_rate", 1);
-    pt_w_key(w, "screen"); pt_w_begin_object(w); pt_w_kint(w, "w", WIDTH); pt_w_kint(w, "h", HEIGHT); pt_w_end_object(w);
-    pt_w_key(w, "buttons"); pt_w_str_array(w, BUTTONS, NBUTTONS);
-    pt_w_key(w, "capabilities"); pt_w_str_array(w, caps, 3);
-    pt_w_key(w, "starts"); pt_w_str_array(w, starts, 1);
-    pt_w_key(w, "continuous_starts"); pt_w_str_array(w, starts, 1);
-    pt_w_key(w, "hints"); pt_w_str_array(w, hints, sizeof hints / sizeof *hints);
-    pt_w_key(w, "event_kinds"); pt_w_begin_array(w);
+    gs_w_begin_object(w);
+    gs_w_kstr(w, "protocol", "gruesight/1"); gs_w_kstr(w, "game", "brogue"); gs_w_kstr(w, "game_version", brogueVersion);
+    gs_w_kint(w, "tick_rate", 1);
+    gs_w_key(w, "screen"); gs_w_begin_object(w); gs_w_kint(w, "w", WIDTH); gs_w_kint(w, "h", HEIGHT); gs_w_end_object(w);
+    gs_w_key(w, "buttons"); gs_w_str_array(w, BUTTONS, NBUTTONS);
+    gs_w_key(w, "capabilities"); gs_w_str_array(w, caps, 3);
+    gs_w_key(w, "starts"); gs_w_str_array(w, starts, 1);
+    gs_w_key(w, "continuous_starts"); gs_w_str_array(w, starts, 1);
+    gs_w_key(w, "hints"); gs_w_str_array(w, hints, sizeof hints / sizeof *hints);
+    gs_w_key(w, "event_kinds"); gs_w_begin_array(w);
     for (i = 0; i < 4; i++) {
-        pt_w_begin_object(w); pt_w_kstr(w, "kind", EV[i].kind); pt_w_kstr(w, "description", EV[i].desc);
-        if (EV[i].std) pt_w_kstr(w, "standard", EV[i].std);
-        pt_w_key(w, "fields"); pt_w_begin_object(w); if (EV[i].field) pt_w_kstr(w, EV[i].field, EV[i].fdesc); pt_w_end_object(w);
-        pt_w_end_object(w);
+        gs_w_begin_object(w); gs_w_kstr(w, "kind", EV[i].kind); gs_w_kstr(w, "description", EV[i].desc);
+        if (EV[i].std) gs_w_kstr(w, "standard", EV[i].std);
+        gs_w_key(w, "fields"); gs_w_begin_object(w); if (EV[i].field) gs_w_kstr(w, EV[i].field, EV[i].fdesc); gs_w_end_object(w);
+        gs_w_end_object(w);
     }
-    pt_w_end_array(w);
-    pt_w_end_object(w);
-    return pt_ok(w);
+    gs_w_end_array(w);
+    gs_w_end_object(w);
+    return gs_ok(w);
 }
 
 static int percent(int a, int b) { return b > 0 ? (a > 0 ? (100 * a + b - 1) / b : 0) : 0; }
-static void events(Game *g, pt_w *w) {
+static void events(Game *g, gs_w *w) {
     unsigned char seen[NUMBER_MONSTER_KINDS] = {0};
     int hp = percent(player.currentHP, player.info.maxHP), dead = (player.bookkeepingFlags & MB_IS_DYING) != 0;
-#define EVENT(k) pt_w_begin_object(w); pt_w_kint(w, "tick", g->tick); pt_w_kstr(w, "kind", k); pt_w_key(w, "data"); pt_w_begin_object(w)
-#define END_EVENT pt_w_end_object(w); pt_w_end_object(w)
-    if (rogue.depthLevel != g->depth) { char b[32]; sprintf(b, "Depth %d", rogue.depthLevel); EVENT("depth"); pt_w_kstr(w, "place", b); END_EVENT; }
-    if (hp != g->hp) { EVENT("health"); pt_w_kint(w, "percent", hp); END_EVENT; }
+#define EVENT(k) gs_w_begin_object(w); gs_w_kint(w, "tick", g->tick); gs_w_kstr(w, "kind", k); gs_w_key(w, "data"); gs_w_begin_object(w)
+#define END_EVENT gs_w_end_object(w); gs_w_end_object(w)
+    if (rogue.depthLevel != g->depth) { char b[32]; sprintf(b, "Depth %d", rogue.depthLevel); EVENT("depth"); gs_w_kstr(w, "place", b); END_EVENT; }
+    if (hp != g->hp) { EVENT("health"); gs_w_kint(w, "percent", hp); END_EVENT; }
     if (dead && !g->dead) { EVENT("death"); END_EVENT; }
     /* counted by kind, not by creature: the game gives a creature no lasting name, and its address differs between processes */
     if (rogue.depthLevel != g->depth) memset(g->seen, 0, sizeof g->seen);
     for (creatureIterator c = iterateCreatures(monsters); hasNextCreature(c);) {
         creature *m = nextCreature(&c); int k = m->info.monsterID;
         if (m->info.flags & MONST_INANIMATE || !canSeeMonster(m) || seen[k] == 255) continue;
-        if (++seen[k] > g->seen[k]) { EVENT("creature_seen"); pt_w_kstr(w, "creature", monster_name(m)); END_EVENT; }
+        if (++seen[k] > g->seen[k]) { EVENT("creature_seen"); gs_w_kstr(w, "creature", monster_name(m)); END_EVENT; }
     }
     memcpy(g->seen, seen, sizeof seen);
     g->depth = rogue.depthLevel; g->hp = hp; g->dead = dead; over = over || dead;
 }
 
-static int on_reset(void *gp, const pt_val *req, pt_w *w) {
+static int on_reset(void *gp, const gs_val *req, gs_w *w) {
     Game *g = (Game *)gp; pthread_t th; pthread_attr_t at;
-    if (started) return pt_error(w, PT_INTERNAL, "one reset per process");
-    if (!getenv("BROGUE_DATA")) return pt_error(w, PT_INTERNAL, "BROGUE_DATA is not set; start the adapter with gruesight/run.sh");
-    if (!mkdtemp(tmpdir) || chdir(tmpdir)) return pt_error(w, PT_INTERNAL, "no private folder");
+    if (started) return gs_error(w, GS_INTERNAL, "one reset per process");
+    if (!getenv("BROGUE_DATA")) return gs_error(w, GS_INTERNAL, "BROGUE_DATA is not set; start the adapter with gruesight/run.sh");
+    if (!mkdtemp(tmpdir) || chdir(tmpdir)) return gs_error(w, GS_INTERNAL, "no private folder");
     atexit(cleanup); /* before the game's own atexit, so it runs after it */
     started = 1;
     /* the game reads seed 0 as "pick one from the clock" */
-    sprintf(seed_arg, "%lld", (long long)pt_as_int(pt_get(req, "seed"), 0) + 1);
+    sprintf(seed_arg, "%lld", (long long)gs_as_int(gs_get(req, "seed"), 0) + 1);
     setenv("SDL_VIDEODRIVER", "dummy", 1);
     pthread_attr_init(&at); pthread_attr_setstacksize(&at, 64 << 20);
-    if (pthread_create(&th, &at, game_thread, NULL)) return pt_error(w, PT_INTERNAL, "no game thread");
+    if (pthread_create(&th, &at, game_thread, NULL)) return gs_error(w, GS_INTERNAL, "no game thread");
     hand_over(1);
     memcpy(sidebar, screen, sizeof sidebar);
     memset(g, 0, sizeof *g); g->hp = 100;
-    pt_w_begin_object(w); pt_w_key(w, "events"); pt_w_begin_array(w); events(g, w); pt_w_end_array(w);
-    pt_w_kint(w, "tick", 0); pt_w_end_object(w);
-    return pt_ok(w);
+    gs_w_begin_object(w); gs_w_key(w, "events"); gs_w_begin_array(w); events(g, w); gs_w_end_array(w);
+    gs_w_kint(w, "tick", 0); gs_w_end_object(w);
+    return gs_ok(w);
 }
 
 /* The key for a button, or 0 when it means nothing now and the tick passes unused. */
@@ -356,12 +356,12 @@ static signed long press(int b) {
     return key;
 }
 /* The held button (the first in the list wins), -1 for none, -2 for an unknown name. */
-static int held_button(const pt_val *arr) {
+static int held_button(const gs_val *arr) {
     int best = -1; size_t i;
-    if (pt_typeof(arr) == PT_NULL) return -1;
-    if (arr->type != PT_ARR) return -2;
+    if (gs_typeof(arr) == GS_NULL) return -1;
+    if (arr->type != GS_ARR) return -2;
     for (i = 0; i < arr->len; i++) {
-        const char *n = pt_as_str(arr->kids[i]); int b = 0;
+        const char *n = gs_as_str(arr->kids[i]); int b = 0;
         while (n && b < NBUTTONS && strcmp(n, BUTTONS[b])) b++;
         if (!n || b == NBUTTONS) return -2;
         if (best < 0 || b < best) best = b;
@@ -369,12 +369,12 @@ static int held_button(const pt_val *arr) {
     return best;
 }
 
-static int on_step(void *gp, const pt_val *req, pt_w *w) {
+static int on_step(void *gp, const gs_val *req, gs_w *w) {
     Game *g = (Game *)gp; int64_t frames, i; int held;
-    if (!started) return pt_error(w, PT_BAD_REQUEST, "reset first");
-    if (!pt_get_int(req, "frames", &frames) || frames < 1) return pt_error(w, PT_BAD_REQUEST, "frames must be an integer >= 1");
-    if ((held = held_button(pt_get(req, "buttons"))) == -2) return pt_error(w, PT_BAD_REQUEST, "unknown button");
-    pt_w_begin_object(w); pt_w_key(w, "events"); pt_w_begin_array(w);
+    if (!started) return gs_error(w, GS_BAD_REQUEST, "reset first");
+    if (!gs_get_int(req, "frames", &frames) || frames < 1) return gs_error(w, GS_BAD_REQUEST, "frames must be an integer >= 1");
+    if ((held = held_button(gs_get(req, "buttons"))) == -2) return gs_error(w, GS_BAD_REQUEST, "unknown button");
+    gs_w_begin_object(w); gs_w_key(w, "events"); gs_w_begin_array(w);
     for (i = 0; i < frames; i++) {
         g->tick++;
         if (!(next_key = press(held))) continue;
@@ -382,8 +382,8 @@ static int on_step(void *gp, const pt_val *req, pt_w *w) {
         if (!has_box()) memcpy(sidebar, screen, sizeof sidebar);
         events(g, w);
     }
-    pt_w_end_array(w); pt_w_kint(w, "tick", g->tick); pt_w_end_object(w);
-    return pt_ok(w);
+    gs_w_end_array(w); gs_w_kint(w, "tick", g->tick); gs_w_end_object(w);
+    return gs_ok(w);
 }
 
 /* The row of buttons at the very bottom is always drawn, so an empty lower right quarter means the game drew at another size. */
@@ -402,7 +402,7 @@ static int render(const char *path) {
     return bad;
 }
 
-static void perceive_sidebar(pt_lines *L, int covered) {
+static void perceive_sidebar(gs_lines *L, int covered) {
     char b[COLS + 1], line[400] = ""; int y;
     for (y = 0; y < ROWS - 1; y++) {
         char *t = text_of(covered ? sidebar : screen, y, y ? 0 : 3, STAT_BAR_WIDTH, b); /* row 0 starts with your picture and a colon */
@@ -413,11 +413,11 @@ static void perceive_sidebar(pt_lines *L, int covered) {
         else if (!strcmp(t, "Nutrition")) sprintf(line + strlen(line), "nutrition bar %d%% full", percent(player.status[STATUS_NUTRITION], STOMACH_SIZE));
         else strcat(line, t);
     }
-    pt_line(L, PT_GAME, NULL, "%s.", line);
+    gs_line(L, GS_GAME, NULL, "%s.", line);
 }
 
 /* The ways on: each stretch of edge squares that touch counts once, by its nearest square; the nearest first. */
-static void perceive_ways(pt_lines *L) {
+static void perceive_ways(gs_lines *L) {
     enum { MOST = 8 };
     static char seen[DCOLS][DROWS]; static short qx[DCOLS * DROWS], qy[DCOLS * DROWS]; int x, y, d, n = 0, i, j; struct { int x, y; } best[DCOLS * DROWS / 4]; char at[64], foot[40];
     memset(seen, 0, sizeof seen);
@@ -438,92 +438,92 @@ static void perceive_ways(pt_lines *L) {
     }
     for (j = 0; j < n && j < MOST; j++) {
         x = best[j].x; y = best[j].y;
-        if (walk[x][y]) pt_line(L, PT_DERIVED, "a square you can walk to, next to one you have not seen", "Unexplored beyond: %s, %s of you, at column %d row %d, %s.", tile_at(x, y)->description, offset(x, y, at), x, y, on_foot(x, y, foot));
-        else pt_line(L, PT_DERIVED, "a square you can walk to, next to one you have not seen", "Unexplored right next to you.");
+        if (walk[x][y]) gs_line(L, GS_DERIVED, "a square you can walk to, next to one you have not seen", "Unexplored beyond: %s, %s of you, at column %d row %d, %s.", tile_at(x, y)->description, offset(x, y, at), x, y, on_foot(x, y, foot));
+        else gs_line(L, GS_DERIVED, "a square you can walk to, next to one you have not seen", "Unexplored right next to you.");
     }
-    if (n > MOST) pt_line(L, PT_DERIVED, "the same, further away", "Unexplored beyond %d more places, further away.", n - MOST);
-    if (!n) pt_line(L, PT_DERIVED, "no such square", "Unexplored: nothing in reach borders on it. There may be a hidden door.");
+    if (n > MOST) gs_line(L, GS_DERIVED, "the same, further away", "Unexplored beyond %d more places, further away.", n - MOST);
+    if (!n) gs_line(L, GS_DERIVED, "no such square", "Unexplored: nothing in reach borders on it. There may be a hidden door.");
 }
 
-static void perceive_map(pt_lines *L) {
+static void perceive_map(gs_lines *L) {
     int x, y, x0 = DCOLS, x1 = -1, y0 = DROWS, y1 = -1; char row[DCOLS + 1], tens[DCOLS + 1], ones[DCOLS + 1];
     for (x = 0; x < DCOLS; x++) for (y = 0; y < DROWS; y++) if (map_char(x, y) != ' ') { x0 = min(x0, x); x1 = max(x1, x); y0 = min(y0, y); y1 = max(y1, y); }
-    pt_line(L, PT_AUTHORED, NULL, "Map of what you have seen of this level. Column numbers run across the top (tens, then ones), row numbers down the left. "
+    gs_line(L, GS_AUTHORED, NULL, "Map of what you have seen of this level. Column numbers run across the top (tens, then ones), row numbers down the left. "
             "@ you; # wall; & other solid thing; * solid, but walking into it does something; . floor you can walk on; + closed door (walk into it to open); ' open door; > stairs down; < stairs up or the dungeon exit; "
             "~ deep water; _ chasm or hole; ^ other danger; ! potion; ? scroll; ) weapon; [ armor; / staff or wand; = ring, charm, key or gem; $ gold; : food; "
             "a capital letter is a creature; blank is unexplored.");
     for (x = x0; x <= x1; x++) { tens[x - x0] = x % 10 ? ' ' : (char)('0' + x / 10); ones[x - x0] = (char)('0' + x % 10); }
     tens[x1 - x0 + 1] = ones[x1 - x0 + 1] = 0;
-    pt_line(L, PT_DERIVED, "map columns", "   %s", tens);
-    pt_line(L, PT_DERIVED, "map columns", "   %s", ones);
+    gs_line(L, GS_DERIVED, "map columns", "   %s", tens);
+    gs_line(L, GS_DERIVED, "map columns", "   %s", ones);
     for (y = y0; y <= y1; y++) {
         for (x = x0; x <= x1; x++) row[x - x0] = map_char(x, y);
         row[x1 - x0 + 1] = 0;
-        pt_line(L, PT_DERIVED, "one character per square the player knows", "%2d %s", y, row);
+        gs_line(L, GS_DERIVED, "one character per square the player knows", "%2d %s", y, row);
     }
 }
 
 /* For checks and scoring, never for a blind player: the player's own knowledge as data. */
-static void card(pt_w *w) {
+static void card(gs_w *w) {
     int x, y, d; char row[DCOLS + 1];
-    pt_w_begin_object(w);
-    pt_w_kint(w, "x", player.loc.x); pt_w_kint(w, "y", player.loc.y); pt_w_kint(w, "hp", player.currentHP); pt_w_kint(w, "max_hp", player.info.maxHP);
-    pt_w_kint(w, "depth", rogue.depthLevel); pt_w_kbool(w, "asking", asks());
-    pt_w_key(w, "open"); pt_w_begin_object(w); for (d = 0; d < 8; d++) pt_w_kbool(w, BUTTONS[d], can_step(d)); pt_w_end_object(w);
+    gs_w_begin_object(w);
+    gs_w_kint(w, "x", player.loc.x); gs_w_kint(w, "y", player.loc.y); gs_w_kint(w, "hp", player.currentHP); gs_w_kint(w, "max_hp", player.info.maxHP);
+    gs_w_kint(w, "depth", rogue.depthLevel); gs_w_kbool(w, "asking", asks());
+    gs_w_key(w, "open"); gs_w_begin_object(w); for (d = 0; d < 8; d++) gs_w_kbool(w, BUTTONS[d], can_step(d)); gs_w_end_object(w);
     /* ' ' unknown, '#' solid and blocks diagonals, 'o' solid, 'x' dangerous, '.' walkable */
-    pt_w_key(w, "known"); pt_w_begin_array(w);
+    gs_w_key(w, "known"); gs_w_begin_array(w);
     for (y = 0; y < DROWS; y++) {
         for (x = 0; x < DCOLS; x++) row[x] = !known(x, y) ? ' ' : solid(x, y) ? (flags_at(x, y) & T_OBSTRUCTS_DIAGONAL_MOVEMENT ? '#' : 'o') : hazard(x, y) ? 'x' : '.';
-        row[DCOLS] = 0; pt_w_str(w, row);
+        row[DCOLS] = 0; gs_w_str(w, row);
     }
-    pt_w_end_array(w);
-    pt_w_key(w, "things"); pt_w_begin_array(w);
+    gs_w_end_array(w);
+    gs_w_key(w, "things"); gs_w_begin_array(w);
     for (y = 0; y < DROWS; y++) for (x = 0; x < DCOLS; x++) {
         creature *m = seen_monster(x, y); int k = known(x, y) ? item_kind(item_at(x, y)) : -1; enum displayGlyph g = known(x, y) ? tile_at(x, y)->displayChar : 0;
         const char *kind = m ? (m->creatureState == MONSTER_ALLY || m->bookkeepingFlags & MB_CAPTIVE || m->info.flags & MONST_INANIMATE ? "other" : "enemy") : k >= 0 ? "item"
                              : g == G_DOWN_STAIRS ? "down" : g == G_UP_STAIRS || (known(x, y) && tile_at(x, y) == &tileCatalog[DUNGEON_EXIT]) ? "up" : g == G_CLOSED_DOOR || g == G_OPEN_DOOR || g == G_DOORWAY ? "door" : NULL;
         if (!kind || (!m && x == player.loc.x && y == player.loc.y)) continue;
-        pt_w_begin_object(w); pt_w_kstr(w, "kind", kind); pt_w_kstr(w, "name", m ? monster_name(m) : k >= 0 ? ITEMS[k].name : tile_at(x, y)->description);
-        pt_w_kint(w, "x", x); pt_w_kint(w, "y", y); pt_w_kbool(w, "visible", playerCanSee(x, y) != 0); pt_w_end_object(w);
+        gs_w_begin_object(w); gs_w_kstr(w, "kind", kind); gs_w_kstr(w, "name", m ? monster_name(m) : k >= 0 ? ITEMS[k].name : tile_at(x, y)->description);
+        gs_w_kint(w, "x", x); gs_w_kint(w, "y", y); gs_w_kbool(w, "visible", playerCanSee(x, y) != 0); gs_w_end_object(w);
     }
-    pt_w_end_array(w);
-    pt_w_end_object(w);
+    gs_w_end_array(w);
+    gs_w_end_object(w);
 }
 
-static void cursor_line(pt_lines *L, const char *before, const char *after) {
+static void cursor_line(gs_lines *L, const char *before, const char *after) {
     int x = rogue.cursorLoc.x, y = rogue.cursorLoc.y; char at[64]; creature *m = seen_monster(x, y); int k = known(x, y) ? item_kind(item_at(x, y)) : -1;
-    if (x == player.loc.x && y == player.loc.y) pt_line(L, PT_DERIVED, "the game's cursor", "%s yourself. %s", before, after);
-    else pt_line(L, PT_DERIVED, "the game's cursor", "%s %s, %s of you, at column %d row %d. %s", before,
+    if (x == player.loc.x && y == player.loc.y) gs_line(L, GS_DERIVED, "the game's cursor", "%s yourself. %s", before, after);
+    else gs_line(L, GS_DERIVED, "the game's cursor", "%s %s, %s of you, at column %d row %d. %s", before,
                  m ? monster_name(m) : k >= 0 ? ITEMS[k].name : known(x, y) ? tile_at(x, y)->description : "a square you have not seen", offset(x, y, at), x, y, after);
 }
 
-static int on_perceive(void *gp, const pt_val *req, pt_w *w) {
-    Game *g = (Game *)gp; pt_lines L; const char *mode = pt_as_str(pt_get(req, "mode")), *png = pt_as_str(pt_get(req, "render"));
+static int on_perceive(void *gp, const gs_val *req, gs_w *w) {
+    Game *g = (Game *)gp; gs_lines L; const char *mode = gs_as_str(gs_get(req, "mode")), *png = gs_as_str(gs_get(req, "render"));
     int assisted = mode && !strcmp(mode, "assisted"), y, x, d, n, left; char b[COLS + 1], row[3 * COLS + 1], at[64];
-    if (!started) return pt_error(w, PT_BAD_REQUEST, "reset first");
-    if (png && render(png)) return pt_error(w, PT_INTERNAL, "cannot write %s", png); /* asked for by render.py only */
-    pt_lines_init(&L);
-    pt_line(&L, PT_GAME, NULL, "Depth %d.", rogue.depthLevel);
+    if (!started) return gs_error(w, GS_BAD_REQUEST, "reset first");
+    if (png && render(png)) return gs_error(w, GS_INTERNAL, "cannot write %s", png); /* asked for by render.py only */
+    gs_lines_init(&L);
+    gs_line(&L, GS_GAME, NULL, "Depth %d.", rogue.depthLevel);
     left = asks() ? box_left() : MAPX; /* a box beside the cursor never covers the sidebar */
     perceive_sidebar(&L, left < MAPX);
-    for (y = 0; y < MESSAGE_LINES; y++) { char *t = row_text(y, MAPX, COLS, b); if (*t) pt_line(&L, PT_GAME, NULL, "Message: %s", t); }
-    for (y = MESSAGE_LINES; y < MESSAGE_LINES + DROWS; y++) if (box_text(y)) pt_line(&L, PT_GAME, NULL, "On screen, over the map: %s", box_row(y, left, row));
-    { char *t = row_text(ROWS - 2, MAPX, COLS, b); if (*t) pt_line(&L, PT_GAME, NULL, "Below the map: %s", t); }
-    if (over) pt_line(&L, PT_DERIVED, "the game is waiting on its death screen", "The game is over.");
-    else if (has_more()) pt_line(&L, PT_DERIVED, "--MORE-- is on the screen", "The game waits for you: press yes to go on.");
-    else if (typing && !has_box()) pt_line(&L, PT_DERIVED, "the game takes typed text", "The game waits for typing: letter buttons, then yes, or no to stop.");
+    for (y = 0; y < MESSAGE_LINES; y++) { char *t = row_text(y, MAPX, COLS, b); if (*t) gs_line(&L, GS_GAME, NULL, "Message: %s", t); }
+    for (y = MESSAGE_LINES; y < MESSAGE_LINES + DROWS; y++) if (box_text(y)) gs_line(&L, GS_GAME, NULL, "On screen, over the map: %s", box_row(y, left, row));
+    { char *t = row_text(ROWS - 2, MAPX, COLS, b); if (*t) gs_line(&L, GS_GAME, NULL, "Below the map: %s", t); }
+    if (over) gs_line(&L, GS_DERIVED, "the game is waiting on its death screen", "The game is over.");
+    else if (has_more()) gs_line(&L, GS_DERIVED, "--MORE-- is on the screen", "The game waits for you: press yes to go on.");
+    else if (typing && !has_box()) gs_line(&L, GS_DERIVED, "the game takes typed text", "The game waits for typing: letter buttons, then yes, or no to stop.");
     else if (aiming()) cursor_line(&L, "Aiming: the cursor is on", "The direction buttons and next_target move it, yes confirms, no cancels.");
     else if (has_cursor() && rogue.cursorMode) cursor_line(&L, "Looking around: the cursor is on", "The direction buttons and next_target move it, yes walks there, no puts it away.");
-    else if (asks()) pt_line(&L, PT_DERIVED, "a text box is on the screen", "The game waits for an answer: yes, no, or the letter button of a choice it shows.");
+    else if (asks()) gs_line(&L, GS_DERIVED, "a text box is on the screen", "The game waits for an answer: yes, no, or the letter button of a choice it shows.");
     else if (has_cursor()) cursor_line(&L, "A route is marked to", "The same key again goes there (explore: explores on the way), no clears it. No time has passed yet.");
     for (n = 0, y = 0; y < DROWS; y++) for (x = 0; x < DCOLS; x++) {
         creature *m = seen_monster(x, y);
         if (!m) continue;
         n++;
-        pt_line(&L, PT_DERIVED, "creature position minus yours, in squares", "Creature: %s (%s, health bar %d%% full), %s of you, at column %d row %d.",
+        gs_line(&L, GS_DERIVED, "creature position minus yours, in squares", "Creature: %s (%s, health bar %d%% full), %s of you, at column %d row %d.",
                 monster_name(m), mood(m), percent(m->currentHP, m->info.maxHP), offset(x, y, at), x, y);
     }
-    if (!n) pt_line(&L, PT_DERIVED, "no creature is drawn", "No creatures in view.");
+    if (!n) gs_line(&L, GS_DERIVED, "no creature is drawn", "No creatures in view.");
     walk_from_player();
     for (y = 0; y < DROWS; y++) for (x = 0; x < DCOLS; x++) {
         int k; const char *what; enum displayGlyph gl; char full[COLS * 3], foot[40];
@@ -531,7 +531,7 @@ static int on_perceive(void *gp, const pt_val *req, pt_w *w) {
         k = item_kind(item_at(x, y)); gl = tile_at(x, y)->displayChar;
         if (visible_item(x, y)) { itemName(visible_item(x, y), full, true, true, NULL); what = full; }
         else what = k >= 0 ? ITEMS[k].name : gl == G_DOWN_STAIRS || gl == G_UP_STAIRS || tile_at(x, y)->mechFlags & TM_LIST_IN_SIDEBAR || reacts(x, y) ? tile_at(x, y)->description : NULL;
-        if (what) pt_line(&L, PT_DERIVED, "its position minus yours, in squares", "Seen: %s, %s of you, at column %d row %d, %s.", what, offset(x, y, at), x, y, on_foot(x, y, foot));
+        if (what) gs_line(&L, GS_DERIVED, "its position minus yours, in squares", "Seen: %s, %s of you, at column %d row %d, %s.", what, offset(x, y, at), x, y, on_foot(x, y, foot));
     }
     {
         char s[1200] = "";
@@ -540,53 +540,53 @@ static int on_perceive(void *gp, const pt_val *req, pt_w *w) {
             sprintf(s + strlen(s), "%s%s: %s%s", d ? "; " : "", BUTTONS[d], m ? monster_name(m) : known(nx, ny) ? tile_at(nx, ny)->description : "unknown",
                     !known(nx, ny) || can_step(d) || (m && solid(nx, ny)) ? "" : !m && reacts(nx, ny) ? " (solid, but walking into it does something)" : m ? " (out of reach round a corner)" : solid(nx, ny) ? " (blocked)" : " (blocked by a corner)");
         }
-        pt_line(&L, PT_DERIVED, "the eight squares next to you", "Next to you: %s. You stand on %s, at column %d row %d.", s, tile_at(player.loc.x, player.loc.y)->description, player.loc.x, player.loc.y);
+        gs_line(&L, GS_DERIVED, "the eight squares next to you", "Next to you: %s. You stand on %s, at column %d row %d.", s, tile_at(player.loc.x, player.loc.y)->description, player.loc.x, player.loc.y);
     }
     perceive_ways(&L);
     perceive_map(&L);
-    if (assisted) pt_line(&L, PT_GAME, NULL, "Health %d of %d. Turn %lu.", player.currentHP, player.info.maxHP, rogue.playerTurnNumber);
-    pt_w_begin_object(w);
-    pt_w_kint(w, "tick", g->tick); pt_w_knum(w, "t_ms", (double)g->tick * 1000.0); pt_w_kstr(w, "mode", mode ? mode : "blind");
-    pt_w_lines(w, &L);
-    if (assisted) { pt_w_key(w, "ui"); pt_w_begin_object(w); pt_w_key(w, "card"); card(w); pt_w_end_object(w); }
-    pt_w_end_object(w);
-    pt_lines_free(&L);
-    return pt_ok(w);
+    if (assisted) gs_line(&L, GS_GAME, NULL, "Health %d of %d. Turn %lu.", player.currentHP, player.info.maxHP, rogue.playerTurnNumber);
+    gs_w_begin_object(w);
+    gs_w_kint(w, "tick", g->tick); gs_w_knum(w, "t_ms", (double)g->tick * 1000.0); gs_w_kstr(w, "mode", mode ? mode : "blind");
+    gs_w_lines(w, &L);
+    if (assisted) { gs_w_key(w, "ui"); gs_w_begin_object(w); gs_w_key(w, "card"); card(w); gs_w_end_object(w); }
+    gs_w_end_object(w);
+    gs_lines_free(&L);
+    return gs_ok(w);
 }
 
-static int on_dump(void *gp, pt_dump *d, int64_t *tick) {
-    Game *g = (Game *)gp; int i = 0, x, y, l; uint64_t h = PT_FNV_INIT; char k[40]; item *it;
-    pt_dump_begin(d);
-    pt_dump_field_int(d, "tick", g->tick);
+static int on_dump(void *gp, gs_dump *d, int64_t *tick) {
+    Game *g = (Game *)gp; int i = 0, x, y, l; uint64_t h = GS_FNV_INIT; char k[40]; item *it;
+    gs_dump_begin(d);
+    gs_dump_field_int(d, "tick", g->tick);
     if (started) {
         /* the generator's state is private to Math.c; the seed and the number of draws fix it */
-        pt_dump_field_int(d, "seed", (int64_t)rogue.seed); pt_dump_field_int(d, "draws", (int64_t)randomNumbersGenerated);
-        pt_dump_field_int(d, "over", over); pt_dump_field_int(d, "asking", has_more() + 2 * has_box());
-        pt_dump_field_int(d, "depth", rogue.depthLevel); pt_dump_field_int(d, "turn", (int64_t)rogue.absoluteTurnNumber);
-        pt_dump_field_int(d, "gold", (int64_t)rogue.gold);
-        pt_dump_field_int(d, "player.x", player.loc.x); pt_dump_field_int(d, "player.y", player.loc.y); pt_dump_field_int(d, "player.hp", player.currentHP);
-        for (i = 0; i < NUMBER_OF_STATUS_EFFECTS; i++) if (player.status[i]) { sprintf(k, "player.status%d", i); pt_dump_field_int(d, k, player.status[i]); }
+        gs_dump_field_int(d, "seed", (int64_t)rogue.seed); gs_dump_field_int(d, "draws", (int64_t)randomNumbersGenerated);
+        gs_dump_field_int(d, "over", over); gs_dump_field_int(d, "asking", has_more() + 2 * has_box());
+        gs_dump_field_int(d, "depth", rogue.depthLevel); gs_dump_field_int(d, "turn", (int64_t)rogue.absoluteTurnNumber);
+        gs_dump_field_int(d, "gold", (int64_t)rogue.gold);
+        gs_dump_field_int(d, "player.x", player.loc.x); gs_dump_field_int(d, "player.y", player.loc.y); gs_dump_field_int(d, "player.hp", player.currentHP);
+        for (i = 0; i < NUMBER_OF_STATUS_EFFECTS; i++) if (player.status[i]) { sprintf(k, "player.status%d", i); gs_dump_field_int(d, k, player.status[i]); }
         i = 0;
         for (creatureIterator c = iterateCreatures(monsters); hasNextCreature(c); i++) {
             creature *m = nextCreature(&c); char v[80];
             sprintf(k, "monster%d", i); sprintf(v, "%s %d,%d hp%d state%d wait%d", m->info.monsterName, m->loc.x, m->loc.y, m->currentHP, m->creatureState, m->ticksUntilTurn);
-            pt_dump_field_str(d, k, v);
+            gs_dump_field_str(d, k, v);
         }
         for (i = 0, it = floorItems->nextItem; it; it = it->nextItem, i++) {
-            char v[80]; sprintf(k, "item%d", i); sprintf(v, "%d/%d x%d %d,%d", (int)it->category, it->kind, it->quantity, it->loc.x, it->loc.y); pt_dump_field_str(d, k, v);
+            char v[80]; sprintf(k, "item%d", i); sprintf(v, "%d/%d x%d %d,%d", (int)it->category, it->kind, it->quantity, it->loc.x, it->loc.y); gs_dump_field_str(d, k, v);
         }
         for (i = 0, it = packItems->nextItem; it; it = it->nextItem, i++) {
-            char v[80]; sprintf(k, "pack%d", i); sprintf(v, "%d/%d x%d", (int)it->category, it->kind, it->quantity); pt_dump_field_str(d, k, v);
+            char v[80]; sprintf(k, "pack%d", i); sprintf(v, "%d/%d x%d", (int)it->category, it->kind, it->quantity); gs_dump_field_str(d, k, v);
         }
         for (x = 0; x < DCOLS; x++) for (y = 0; y < DROWS; y++) {
             int32_t c[NUMBER_TERRAIN_LAYERS + 2];
             for (l = 0; l < NUMBER_TERRAIN_LAYERS; l++) c[l] = pmap[x][y].layers[l];
             c[l] = (int32_t)(pmap[x][y].flags & (DISCOVERED | VISIBLE | MAGIC_MAPPED | HAS_ITEM | HAS_MONSTER | HAS_PLAYER)); c[l + 1] = pmap[x][y].volume;
-            h = pt_fnv64_update(h, c, sizeof c);
+            h = gs_fnv64_update(h, c, sizeof c);
         }
-        sprintf(k, "%016" PRIx64, h); pt_dump_field_str(d, "map", k);
+        sprintf(k, "%016" PRIx64, h); gs_dump_field_str(d, "map", k);
     }
-    pt_dump_end(d);
+    gs_dump_end(d);
     *tick = g->tick;
     return 0;
 }
@@ -614,9 +614,9 @@ static int live_button(signed long c) {
     return -1;
 }
 static signed long live_key(void) {
-    pt_dump d = {0}; char hash[17]; int64_t t; int b; signed long key;
+    gs_dump d = {0}; char hash[17]; int64_t t; int b; signed long key;
     over = over || (player.bookkeepingFlags & MB_IS_DYING) != 0;
-    on_dump(&live_game, &d, &t); pt_dump_hash(&d, hash); pt_buf_free(&d);
+    on_dump(&live_game, &d, &t); gs_dump_hash(&d, hash); gs_buf_free(&d);
     fprintf(live, "{\"tick\":%lld,\"hash\":\"%s\"}\n", (long long)t, hash); fflush(live);
     for (;;) {
         rogueEvent e = {0};
@@ -644,9 +644,9 @@ static int live_main(int argc, char **argv) {
 
 int main(int argc, char **argv) {
     static Game game;
-    pt_ops ops = {0};
+    gs_ops ops = {0};
     if (argc > 1 && !strcmp(argv[1], "--live")) return live_main(argc, argv);
-    pt_protect_stdout();
+    gs_protect_stdout();
     ops.hello = on_hello; ops.reset = on_reset; ops.step = on_step; ops.perceive = on_perceive; ops.dump = on_dump;
-    return pt_run(&ops, &game);
+    return gs_run(&ops, &game);
 }

@@ -12,7 +12,7 @@ Drives Brogue CE through the gruesight protocol without editing or copying any o
 | Randomness | seeded generator, state private to `Math.c` | seed = run seed + 1 (0 would mean "from the clock"); the dump holds the seed and the number of draws |
 | Rendering | `plotChar` and `tiles.c`, software renderer on SDL's dummy display | records each plotted glyph; a 1600x1000 picture is made only when `render.py` asks |
 | Files | saves and recordings go to the working folder | a private temp folder, removed at exit; `bin/` is read from the snapshot |
-| Entry point | `main()` picks the console | compiled with `-Dmain=brogue_main -DsdlConsole=pt_console` (`main.c` only) |
+| Entry point | `main()` picks the console | compiled with `-Dmain=brogue_main -DsdlConsole=gs_console` (`main.c` only) |
 
 - The text comes from what the player knows: seen squares from the live map, the rest from the game's own memory of them (`rememberedTerrain` and so on). Messages, the sidebar and question boxes are read off the plotted screen.
 - `yes` and `no` do something only while the game asks or its cursor is on the map. While it asks, moves and commands do nothing, so a stray key can't answer a question.

@@ -1,7 +1,7 @@
 # `gruesight adapter fetch nxengine`: NXEngine-evo at this commit, plus the files beside this one.
 upstream = "https://github.com/nxengine/nxengine-evo"
 commit = "decfe2406e5b640153d0b77d34fc2d5c486ea433"
-tree = "78b3410fac49453a7f4ffc04ab392e7c34994b1f"
+tree = "3af1716508a0a171f2e8ca8ef37c554790f1d08a"
 
 [sdk]
 "c/gruesight.h" = "gruesight/gruesight.h"

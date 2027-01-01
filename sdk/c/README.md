@@ -11,36 +11,36 @@ The parser is hand-written (about 200 lines, strict, covered by 100+ unit checks
 
 ## A minimal adapter
 
-`examples/counter.c` is the whole walkthrough (about 100 lines): fill a `pt_ops`, call `pt_protect_stdout()` first, then `pt_run`.
+`examples/counter.c` is the whole walkthrough (about 100 lines): fill a `gs_ops`, call `gs_protect_stdout()` first, then `gs_run`.
 
 ```c
 #define GRUESIGHT_IMPLEMENTATION
 #include "gruesight.h"
 
-static int on_step(void *g, const pt_val *req, pt_w *w) {
+static int on_step(void *g, const gs_val *req, gs_w *w) {
     int64_t frames; unsigned held;
-    if (!pt_get_int(req, "frames", &frames) || frames < 1) return pt_error(w, PT_BAD_REQUEST, "frames must be an integer >= 1");
-    if (pt_buttons_mask(pt_get(req, "buttons"), BUTTONS, NBUTTONS, &held) < 0) return pt_error(w, PT_BAD_REQUEST, "unknown button");
+    if (!gs_get_int(req, "frames", &frames) || frames < 1) return gs_error(w, GS_BAD_REQUEST, "frames must be an integer >= 1");
+    if (gs_buttons_mask(gs_get(req, "buttons"), BUTTONS, NBUTTONS, &held) < 0) return gs_error(w, GS_BAD_REQUEST, "unknown button");
     ... simulate, then write the payload ...
-    pt_w_begin_object(w); pt_w_kint(w, "tick", tick); pt_w_key(w, "events"); pt_w_begin_array(w); pt_w_end_array(w); pt_w_end_object(w);
-    return pt_ok(w);
+    gs_w_begin_object(w); gs_w_kint(w, "tick", tick); gs_w_key(w, "events"); gs_w_begin_array(w); gs_w_end_array(w); gs_w_end_object(w);
+    return gs_ok(w);
 }
 int main(void) {
-    pt_ops ops = {0}; ops.hello = ...; ops.reset = ...; ops.step = on_step; ops.perceive = ...; ops.dump = on_dump;
-    pt_protect_stdout();           /* before the game or SDL initialize */
-    return pt_run(&ops, &game);
+    gs_ops ops = {0}; ops.hello = ...; ops.reset = ...; ops.step = on_step; ops.perceive = ...; ops.dump = on_dump;
+    gs_protect_stdout();           /* before the game or SDL initialize */
+    return gs_run(&ops, &game);
 }
 ```
 
-Each callback writes **one JSON value** (the `ok` payload) into `w` and returns `pt_ok(w)`, or returns `pt_error(w, code, "printf-style %s", ...)`. The loop adds `{"id":N,"ok":...}`, so you never touch ids. A callback that returns 0 without writing a payload, or leaves an object open, becomes an `internal` error instead of corrupting the stream. Callbacks:
+Each callback writes **one JSON value** (the `ok` payload) into `w` and returns `gs_ok(w)`, or returns `gs_error(w, code, "printf-style %s", ...)`. The loop adds `{"id":N,"ok":...}`, so you never touch ids. A callback that returns 0 without writing a payload, or leaves an object open, becomes an `internal` error instead of corrupting the stream. Callbacks:
 
-| `pt_ops` field | op | notes |
+| `gs_ops` field | op | notes |
 |---|---|---|
 | `hello(game, w)` | `hello` | write the Hello object |
 | `reset(game, req, w)` | `reset` | `{tick: 0, events?}`; read `seed`, `start`, `settings` from `req` |
 | `step(game, req, w)` | `step` | `{tick, events}` |
 | `perceive(game, req, w)` | `perceive` | Perception; `req.mode` is `blind` or `assisted` |
-| `dump(game, d, &tick)` | `state_hash`, `state_dump` | fill `d` with `pt_dump_field_*`; the same text is hashed and returned. List `"state_dump"` in `hello.capabilities` |
+| `dump(game, d, &tick)` | `state_hash`, `state_dump` | fill `d` with `gs_dump_field_*`; the same text is hashed and returned. List `"state_dump"` in `hello.capabilities` |
 | `state_hash(game, w)` | `state_hash` | optional override when you hash raw struct bytes and want to keep your existing hashes |
 | `layout(game, w)` | `layout` | optional; NULL answers `unsupported` |
 
@@ -50,34 +50,34 @@ The loop answers an unknown op with `unknown_op`, a NULL callback with `unsuppor
 
 | rule (PROTOCOL.md) | in the header |
 |---|---|
-| integers are JSON integers (`30`, never `30.0`) | `pt_w_int(int64)` only ever prints integers; `pt_w_num(double)` prints `%.17g` (so a double `2.0` prints `2`: use `pt_w_int` for every integer field) |
-| non-finite numbers have no JSON form | `pt_w_num` writes `null` for NaN and infinity |
-| the core rejects a float where it wants an integer | on input, `pt_is_int` / `pt_get_int` are true only for an integer literal (`30`, not `30.0` or `3e1`); `pt_as_int(v, dflt)` returns `dflt` for anything else, so check with `pt_get_int` to answer `bad_request` |
+| integers are JSON integers (`30`, never `30.0`) | `gs_w_int(int64)` only ever prints integers; `gs_w_num(double)` prints `%.17g` (so a double `2.0` prints `2`: use `gs_w_int` for every integer field) |
+| non-finite numbers have no JSON form | `gs_w_num` writes `null` for NaN and infinity |
+| the core rejects a float where it wants an integer | on input, `gs_is_int` / `gs_get_int` are true only for an integer literal (`30`, not `30.0` or `3e1`); `gs_as_int(v, dflt)` returns `dflt` for anything else, so check with `gs_get_int` to answer `bad_request` |
 | empty list or object may be `[]` or `{}` | `begin_array`+`end_array` writes `[]`, `begin_object`+`end_object` writes `{}`, nothing else to remember |
-| optional fields: absent equals `null` | skip the key; `pt_w_null` also works. Reader accessors take NULL and return the default |
-| strings are valid UTF-8 | `pt_w_str` escapes `"` `\` and control characters; valid UTF-8 passes through; any invalid byte (a Latin-1 or CP437 game string) becomes U+FFFD, so one bad byte cannot make the core reject a line |
-| opaque payloads (`Event.data`, `Entity.state`, `ui.card`, `admissible`) | write them with the normal calls, or `pt_w_raw(w, "{...}")` for a pre-built JSON value (you vouch that it is valid) |
-| `id` is null only for an unparseable line | done by `pt_run` |
-| flush stdout after every line; logs to stderr only | done by `pt_run` (`write(2)` per line) and `pt_protect_stdout` |
-| `text` must equal the `lines` joined by `"\n"` | build perception with `pt_lines`: `pt_line(&L, PT_GAME, NULL, "HP %d", hp)`, `pt_line(&L, PT_DERIVED, "rule text", ...)`, `pt_line(&L, PT_AUTHORED, ...)` (or source `NULL`), then `pt_w_lines(w, &L)` inside the Perception object writes both `text` and `lines` |
+| optional fields: absent equals `null` | skip the key; `gs_w_null` also works. Reader accessors take NULL and return the default |
+| strings are valid UTF-8 | `gs_w_str` escapes `"` `\` and control characters; valid UTF-8 passes through; any invalid byte (a Latin-1 or CP437 game string) becomes U+FFFD, so one bad byte cannot make the core reject a line |
+| opaque payloads (`Event.data`, `Entity.state`, `ui.card`, `admissible`) | write them with the normal calls, or `gs_w_raw(w, "{...}")` for a pre-built JSON value (you vouch that it is valid) |
+| `id` is null only for an unparseable line | done by `gs_run` |
+| flush stdout after every line; logs to stderr only | done by `gs_run` (`write(2)` per line) and `gs_protect_stdout` |
+| `text` must equal the `lines` joined by `"\n"` | build perception with `gs_lines`: `gs_line(&L, GS_GAME, NULL, "HP %d", hp)`, `gs_line(&L, GS_DERIVED, "rule text", ...)`, `gs_line(&L, GS_AUTHORED, ...)` (or source `NULL`), then `gs_w_lines(w, &L)` inside the Perception object writes both `text` and `lines` |
 
 ## Stdout protection
 
-`pt_protect_stdout()` runs `fd = dup(1); dup2(2, 1);`. The protocol uses the saved `fd` (marked close-on-exec); fd 1, and with it C `stdout`, now points at stderr. A stray `printf`, `puts`, SDL log line or a library that writes to stdout therefore shows up in the core's stderr passthrough instead of interleaving with a JSON line on the protocol pipe, which the core would read as a crash. It only helps if it runs before the game's first output, so call it first in `main`.
+`gs_protect_stdout()` runs `fd = dup(1); dup2(2, 1);`. The protocol uses the saved `fd` (marked close-on-exec); fd 1, and with it C `stdout`, now points at stderr. A stray `printf`, `puts`, SDL log line or a library that writes to stdout therefore shows up in the core's stderr passthrough instead of interleaving with a JSON line on the protocol pipe, which the core would read as a crash. It only helps if it runs before the game's first output, so call it first in `main`.
 
 ## Hashing and `state_dump`
 
-`on_dump` fills a `pt_dump` and sets the tick:
+`on_dump` fills a `gs_dump` and sets the tick:
 
 ```c
-pt_dump_begin(d);
-pt_dump_field_int(d, "tick", g->tick);
-pt_dump_field_num(d, "player.x", g->x);      /* %.17g */
-pt_dump_field_str(d, "scene", g->scene);     /* \ and newlines escaped */
-pt_dump_end(d);
+gs_dump_begin(d);
+gs_dump_field_int(d, "tick", g->tick);
+gs_dump_field_num(d, "player.x", g->x);      /* %.17g */
+gs_dump_field_str(d, "scene", g->scene);     /* \ and newlines escaped */
+gs_dump_end(d);
 ```
 
-The text is `key=value\n` lines; the loop returns it for `state_dump` and its FNV-1a 64 as 16 lowercase hex digits for `state_hash`. The core diffs dump lines to show which field diverged, so give every field its own line and a stable name. **Dump fields in a fixed order, written in the code, never by iterating a hash table by bucket or by address, and never print a pointer.** `pt_fnv64_update(h, buf, len)` (start from `PT_FNV_INIT`) and `pt_fnv1a64(buf, len, out17)` are exposed for hashing raw bytes. Known FNV-1a 64 vectors: `""` is `cbf29ce484222325`, `"a"` is `af63dc4c8601ec8c`, `"foobar"` is `85944171f73967e8`. Raw struct bytes are only safe when there is no padding, no pointers and no uninitialized members.
+The text is `key=value\n` lines; the loop returns it for `state_dump` and its FNV-1a 64 as 16 lowercase hex digits for `state_hash`. The core diffs dump lines to show which field diverged, so give every field its own line and a stable name. **Dump fields in a fixed order, written in the code, never by iterating a hash table by bucket or by address, and never print a pointer.** `gs_fnv64_update(h, buf, len)` (start from `GS_FNV_INIT`) and `gs_fnv1a64(buf, len, out17)` are exposed for hashing raw bytes. Known FNV-1a 64 vectors: `""` is `cbf29ce484222325`, `"a"` is `af63dc4c8601ec8c`, `"foobar"` is `85944171f73967e8`. Raw struct bytes are only safe when there is no padding, no pointers and no uninitialized members.
 
 ## Determinism hazards for C games
 
@@ -100,18 +100,18 @@ Replay runs every step in a fresh process, so anything the process picks up from
 
 | hand-rolled in `adapter.c` | with `gruesight.h` |
 |---|---|
-| `ob`, `ob_reset`, `ob_need`, `ps`, `pf` (output buffer and printf; lines 30-39) | `pt_w`, `pt_buf_printf` |
-| `pjs` (string escaping; passes bytes >= 0x80 through unchecked; 40-49) | `pt_w_str` (escapes control chars, validates UTF-8) |
-| `jv`, `jnew`, `jadd`, `jstr`, `jval`, `jget`, `jfree`, global `jp` (reader; 51-97; decodes `\u` above ASCII to `?`, accepts garbage like `{a 1}`) | `pt_parse`, `pt_get`, `pt_as_*`, `pt_free` (strict, full `\u` and surrogates) |
-| `send_ok`, `send_err`, `fprintf(pout...)`+`fflush` (637-644) | done by `pt_run`; `pt_error` |
-| `main`'s `getline` loop, blank-line skip, "request must be a JSON object" (731-744) | `pt_run(&ops, game)` |
-| `int fd = dup(1); pout = fdopen(fd, "w"); dup2(2, 1);` (732) | `pt_protect_stdout()` |
-| `handle()`'s op dispatch, `missing op`, `unknown_op`, `layout` unsupported, `quit` (677-729) | the `pt_ops` table; the loop owns dispatch and quit (the adapter's `exit(0)` in `quit` goes away) |
-| `hello_build` with `pf`/`ps` and the `K(...)` macro printing JSON by hand (646-672) | `pt_w_begin_object`/`pt_w_kstr`/`pt_w_str_array`; the macro can keep its shape and call the writer |
-| `step`: `frames` and `buttons` checks (698-705) | `pt_get_int` + `pt_buttons_mask(names = btn_names)` |
-| `fnv`, `fnv_bytes` (317-318) | `pt_fnv64_update(PT_FNV_INIT, ...)`; same algorithm, so existing hashes keep working if you wire `ops.state_hash` to the raw-bytes version |
-| `state_hash` and `state_dump_op` as two functions over `quick_process` (324-361) | one `ops.dump` filling `pt_dump_field_*` per `quick_process` entry; the loop makes both ops (the hash then changes, since it hashes text; keep `ops.state_hash` for the raw-bytes hash) |
-| perception built as one string, `lines` absent | `pt_lines` would give provenance (`PT_GAME` for HUD and state reads, `PT_DERIVED` for distances and "ledge ahead", `PT_AUTHORED` for the map legend) and removes the text/lines join rule |
-| second `reset` refused with `internal` | `pt_error(w, PT_INTERNAL, ...)` |
+| `ob`, `ob_reset`, `ob_need`, `ps`, `pf` (output buffer and printf; lines 30-39) | `gs_w`, `gs_buf_printf` |
+| `pjs` (string escaping; passes bytes >= 0x80 through unchecked; 40-49) | `gs_w_str` (escapes control chars, validates UTF-8) |
+| `jv`, `jnew`, `jadd`, `jstr`, `jval`, `jget`, `jfree`, global `jp` (reader; 51-97; decodes `\u` above ASCII to `?`, accepts garbage like `{a 1}`) | `gs_parse`, `gs_get`, `gs_as_*`, `gs_free` (strict, full `\u` and surrogates) |
+| `send_ok`, `send_err`, `fprintf(pout...)`+`fflush` (637-644) | done by `gs_run`; `gs_error` |
+| `main`'s `getline` loop, blank-line skip, "request must be a JSON object" (731-744) | `gs_run(&ops, game)` |
+| `int fd = dup(1); pout = fdopen(fd, "w"); dup2(2, 1);` (732) | `gs_protect_stdout()` |
+| `handle()`'s op dispatch, `missing op`, `unknown_op`, `layout` unsupported, `quit` (677-729) | the `gs_ops` table; the loop owns dispatch and quit (the adapter's `exit(0)` in `quit` goes away) |
+| `hello_build` with `pf`/`ps` and the `K(...)` macro printing JSON by hand (646-672) | `gs_w_begin_object`/`gs_w_kstr`/`gs_w_str_array`; the macro can keep its shape and call the writer |
+| `step`: `frames` and `buttons` checks (698-705) | `gs_get_int` + `gs_buttons_mask(names = btn_names)` |
+| `fnv`, `fnv_bytes` (317-318) | `gs_fnv64_update(GS_FNV_INIT, ...)`; same algorithm, so existing hashes keep working if you wire `ops.state_hash` to the raw-bytes version |
+| `state_hash` and `state_dump_op` as two functions over `quick_process` (324-361) | one `ops.dump` filling `gs_dump_field_*` per `quick_process` entry; the loop makes both ops (the hash then changes, since it hashes text; keep `ops.state_hash` for the raw-bytes hash) |
+| perception built as one string, `lines` absent | `gs_lines` would give provenance (`GS_GAME` for HUD and state reads, `GS_DERIVED` for distances and "ledge ahead", `GS_AUTHORED` for the map legend) and removes the text/lines join rule |
+| second `reset` refused with `internal` | `gs_error(w, GS_INTERNAL, ...)` |
 
 What it would not touch: the control inversion of the game loop, `setjmp`/`longjmp` landings, event diffing, perception, `quick_process` itself. Net: about 130 of 744 lines go, the reader gets stricter, and the sloppy edges (`\u` handling, unvalidated UTF-8 from game text, `layout`/`quit` special cases) disappear.

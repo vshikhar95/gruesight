@@ -16,7 +16,7 @@ if [ ! -x "$out/brogue-adapter" ]; then
            "$root"/src/platform/tiles.c "$root"/gruesight/adapter.c; do
     extra=""
     # main.c only: its main() becomes a function we call, and the console it picks is ours
-    case $s in */platform/main.c) extra="-Dmain=brogue_main -DsdlConsole=pt_console" ;; esac
+    case $s in */platform/main.c) extra="-Dmain=brogue_main -DsdlConsole=gs_console" ;; esac
     cc $cflags $extra -c "$s" -o "$tmp/$(basename "$s" .c).o" >&2 &
     pids="$pids $!"
   done
