@@ -59,8 +59,14 @@ jobs:
             echo "::error::game data is tracked (listed above); games' data is supplied by the user, never committed"; exit 1
           fi
       # luajit: the tests of sdk/lua, the kit for games written in Lua. ffmpeg: the tests of `gruesight bundle`.
+      # godot: the tests of sdk/godot, the kit for Godot 4 games.
       - if: steps.scope.outputs.rust == 'all' && runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y luajit ffmpeg
+        run: |
+          sudo apt-get update && sudo apt-get install -y luajit ffmpeg unzip
+          curl -fsSL https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          sudo install -m 0755 /tmp/godot/Godot_v4.8-stable_linux.x86_64 /usr/local/bin/godot
+          rm -rf /tmp/godot /tmp/godot.zip
       - if: steps.scope.outputs.rust == 'all' && runner.os == 'macOS'
         run: brew install luajit ffmpeg
       - if: steps.scope.outputs.rust != 'none'
@@ -80,6 +86,7 @@ jobs:
           ffmpeg -version
           python3 --version
           shasum --version
+          if [ "$RUNNER_OS" = "Linux" ]; then godot --version; fi
       - if: steps.scope.outputs.rust == 'all'
         run: make test-rust
       - if: steps.scope.outputs.rust == 'all'

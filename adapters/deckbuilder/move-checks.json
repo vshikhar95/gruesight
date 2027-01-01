@@ -6,7 +6,7 @@
       "seed": 0,
       "steps": ["hold path1 1"],
       "tick": 1,
-      "hash": "d3659ade972666bb99b3a59182544481b23575766ed4c5d33fdafa2d3198a9c4"
+      "hash": "c5e30c9f9f1212e89e0de17686bc007c0d1233a5a62a96c388a8b5c9de66223a"
     },
     {
       "name": "select_and_attack_enemy",
@@ -14,7 +14,7 @@
       "seed": 0,
       "steps": ["hold path1 1", "hold card1 1", "hold enemy1 1"],
       "tick": 3,
-      "hash": "c3714fdd6147c6692de9dca1fb0b044178a7089cd69e55591561789e626a306b"
+      "hash": "a3c235aa6cd04e1f8078b1ebfee82e28480b9f0d02d596ee314151bb3cfb4087"
     },
     {
       "name": "end_turn_and_redraw",
@@ -22,7 +22,7 @@
       "seed": 0,
       "steps": ["hold path1 1", "hold end_turn 1"],
       "tick": 2,
-      "hash": "5dd7ea6766955e131ea21dc2bc5804724d31c078efeacc5dcf643a184b370b4f"
+      "hash": "adc838642715df53b7ee37141542d9a3a2fb6256d9e1efb987c0d598d355a34f"
     }
   ]
 }

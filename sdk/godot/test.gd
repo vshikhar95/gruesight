@@ -12,6 +12,8 @@ var _cam: Camera2D = null
 var _n_in: Node2D = null
 var _n_out: Node2D = null
 var _n_plain: Node = null
+var _hud_layer: CanvasLayer = null
+var _hud_node: Node2D = null
 
 
 func _check(cond: bool, msg: String) -> void:
@@ -43,6 +45,19 @@ func _initialize() -> void:
 	_check(d1.contains("d=[]"), "empty array leaf")
 	_check(d1.sha256_text() == d2.sha256_text(), "SHA-256 hashes match")
 
+	# Full-precision float formatting distinguishes nearby doubles
+	var f1: String = _sdk.canonical_dump({"v": 1.00000000000001})
+	var f2: String = _sdk.canonical_dump({"v": 1.00000000000002})
+	_check(f1 != f2, "nearby floats produce distinct dumps: %s vs %s" % [f1, f2])
+
+	# Unambiguous dictionary keys prevent path collisions
+	var k_flat: String = _sdk.canonical_dump({"a.b": 1})
+	var k_nested: String = _sdk.canonical_dump({"a": {"b": 1}})
+	_check(k_flat != k_nested, "dotted key does not collide with nested dict: %s vs %s" % [k_flat, k_nested])
+	var k_bracket: String = _sdk.canonical_dump({"a[0]": 1})
+	var k_array: String = _sdk.canonical_dump({"a": [1]})
+	_check(k_bracket != k_array, "bracket key does not collide with array index: %s vs %s" % [k_bracket, k_array])
+
 	# Provenance line helpers
 	var lg: Dictionary = _sdk.line_game("HP: 35/35")
 	_check(lg["source"] == "game" and lg["text"] == "HP: 35/35", "line_game shape")
@@ -62,11 +77,11 @@ func _process(_delta: float) -> bool:
 	if _step == 1:
 		# SceneTree nodes and Input singleton are live during _process.
 		_cam = Camera2D.new()
-		_cam.position = Vector2(100, 100)
+		_cam.position = Vector2(5000, 5000)
 		root.add_child(_cam)
 		_cam.make_current()
 		_n_in = Node2D.new()
-		_n_in.position = Vector2(100, 100)
+		_n_in.position = Vector2(5000, 5000)
 		root.add_child(_n_in)
 		_n_out = Node2D.new()
 		_n_out.position = Vector2(99999, 99999)
@@ -74,39 +89,49 @@ func _process(_delta: float) -> bool:
 		_n_plain = Node.new()
 		root.add_child(_n_plain)
 
+		# HUD node on a separate CanvasLayer stays onscreen even when world camera moves far away.
+		_hud_layer = CanvasLayer.new()
+		root.add_child(_hud_layer)
+		_hud_node = Node2D.new()
+		_hud_node.position = Vector2(16, 16)
+		_hud_layer.add_child(_hud_node)
+
 		InputMap.add_action("gs_test_jump")
-		var ev := InputEventAction.new()
-		ev.action = "gs_test_jump"
-		ev.pressed = true
-		ev.strength = 1.0
-		Input.parse_input_event(ev)
-		Input.flush_buffered_events()
 		return false
 
 	if _step == 2:
 		_check(_onscreen.compute(_n_in) == true, "onscreen detects node inside camera view")
 		_check(_onscreen.compute(_n_out) == false, "onscreen detects node outside camera view")
 		_check(_onscreen.compute(_n_plain) == null, "onscreen returns null for non-spatial Node")
-		_check(Input.is_action_pressed("gs_test_jump"), "InputEventAction sets polled is_action_pressed headlessly")
+		_check(_onscreen.compute(_hud_node) == true, "onscreen keeps CanvasLayer HUD node visible despite moved world camera")
 
-		var rel := InputEventAction.new()
-		rel.action = "gs_test_jump"
-		rel.pressed = false
-		rel.strength = 0.0
-		Input.parse_input_event(rel)
-		Input.flush_buffered_events()
+		# Shared Godot action mapped to two logical buttons: releasing only one keeps the action pressed.
+		var inst = _sdk.new()
+		var bmap := {"jump_a": "gs_test_jump", "jump_b": "gs_test_jump"}
+		var held_both: Array[String] = ["jump_a", "jump_b"]
+		var held_one: Array[String] = ["jump_b"]
+		var empty: Array[String] = []
+		inst.dispatch_actions(bmap, held_both, empty)
+		_check(Input.is_action_pressed("gs_test_jump"), "dispatch_actions presses action headlessly")
+		inst.dispatch_actions(bmap, held_one, held_both)
+		_check(Input.is_action_pressed("gs_test_jump"), "releasing one of two buttons mapped to same action keeps action pressed")
+		inst.release_all_inputs()
+		_check(not Input.is_action_pressed("gs_test_jump"), "release_all_inputs flushes and clears held action immediately")
+		inst.free()
 
 		var wpos: Vector2 = _sdk.canvas_to_window(root, Vector2(10, 20))
 		_check(wpos == root.get_final_transform() * Vector2(10, 20), "canvas_to_window uses get_final_transform")
-		return false
 
-	_check(not Input.is_action_pressed("gs_test_jump"), "paired release clears is_action_pressed")
-	InputMap.erase_action("gs_test_jump")
-	_n_in.free()
-	_n_out.free()
-	_n_plain.free()
-	_cam.free()
+		InputMap.erase_action("gs_test_jump")
+		_hud_node.free()
+		_hud_layer.free()
+		_n_in.free()
+		_n_out.free()
+		_n_plain.free()
+		_cam.free()
 
-	print("%d checks passed, %d failed" % [passed, failed])
-	quit(0 if failed == 0 else 1)
-	return true
+		print("%d checks passed, %d failed" % [passed, failed])
+		quit(0 if failed == 0 else 1)
+		return true
+
+	return false

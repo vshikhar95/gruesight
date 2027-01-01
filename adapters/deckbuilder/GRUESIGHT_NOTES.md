@@ -38,8 +38,8 @@ Upstream commit: `91b408bc660e9b7389892dd4242a4d76e5bc9e77` (MIT). Assets ship i
 - **`reset`:** Seeds global RNG (`seed(seed_val)`) and `RNG.instance.seed = seed_val`, instantiates `Run` with `Warrior`, connects `Events.map_exited` and `Events.battle_over_screen_requested`, settles 2 quiet frames, emits opening tick-0 `floor` event.
 - **`step`:** Fires once per tick on `held[0]` (canonical sorted order) so consecutive `hold pick1 1` / `hold card1 1` commands work without a release tick between them. Pumps `1/60 s` Godot frames until `is_settled()` observes 2 consecutive quiet frames (`get_processed_tweens().is_empty()`, no active `MapRoom` `"select"` / `Campfire` `"fade_out"` / `Treasure` `"open"` animations, and during active battle `not end_turn_button.disabled` and `acting_enemies.is_empty()`).
 - **`perceive`:** Blind mode reports floor, HP, gold, relics, active room view (available paths + upcoming 5 map floors with deduplicated edges; battle block/mana/piles/enemies with species name from AI scene path, HP, block, statuses, intent icon + value, hand with cost/target/cleaned tooltip; victory/game-over banners; reward buttons and card choices; campfire heal; treasure chest; shop items with prices and affordability; event buttons; sorted deck). All lines carry `game` or `derived` provenance (`0%` authored share). Assisted mode appends `phase`, `floor`, and `RNG.instance.state`.
-- **`state_hash` / `state_dump`:** Canonical sorted `path=value` lines + SHA-256 over `tick`, `held`, `phase`, `floor`, `hp`, `max_hp`, `block`, `mana`, `gold`, `deck`, `relics`, `selected_card`, `rng_seed`, `rng_state`, full map graph, and active room state (hand, piles, enemies, intents, statuses, rewards, shop, treasure, event).
-- **Frame renderer (`gruesight/render.sh` + `gruesight/render.gd`):** Runs Godot 4 with `--audio-driver Dummy --fixed-fps 60 --rendering-driver opengl3` (wrapped in `xvfb-run -a` on headless Linux when available), replays `inputs.jsonl` through the exact same `adapter.gd`, verifies every hash in `hashes.jsonl` (printing `GRUESIGHT RENDER FAILED` and exiting 1 on any mismatch), and saves `<run>/frames/<tick>.png` plus optional `sheet.png`.
+- **`state_hash` / `state_dump`:** Canonical sorted `path=value` lines (full-precision floats, unambiguous bracketed non-identifier keys) + SHA-256 over `tick`, `held`, `phase`, `floor`, `hp`, `max_hp`, `block`, `mana`, `gold`, `deck`, `relics`, `selected_card`, `rng_seed`, `rng_state`, full map graph (including each room's assigned `battle_stats` and `event_scene` resource paths), and active room state (hand, piles, enemies, intents, statuses, rewards, shop, treasure, event).
+- **Frame renderer (`gruesight/render.sh` + `gruesight/render.gd`):** Runs Godot 4 with `--audio-driver Dummy --fixed-fps 60 --rendering-driver opengl3` (wrapped in `xvfb-run -a` on headless Linux when available), strictly parses `inputs.jsonl` and `hashes.jsonl` (requiring tick-0 and failing if any recorded hash tick is unreached or mismatches), replays through `adapter.gd`, and captures `<run>/frames/<tick>.png` (and optional `sheet.png`) synchronously via `RenderingServer.force_draw(false)` without advancing extra gameplay frames.
 
 ## 3. Line counts
 
@@ -66,13 +66,13 @@ Recorded on macOS (Apple silicon) with Godot `4.8.stable.official.6b1d9928d`:
 - **`gruesight lint`:** `move checks: 3 of 3 match`, `12 checks, 0 failed`.
 - **`gruesight lint --stress`:** `stress: 3000 ticks (657 steps), 3 processes agree at every step boundary [3.6s]`, `1 check, 0 failed`.
 - **`gruesight lint --probes`:** `5 checks, 0 failed` (zero-length step, 600 s largest step, all buttons held/released split-invariant, second reset refused, quit mid-step).
-- **Replay (3 separate processes each):**
-  - Scripted multi-floor run (`seed=1`, 160 ticks across `map`, `battle`, `battle_won`, `reward`, `card_rewards`, `shop`, `event`, `campfire`, `treasure`): 3/3 `ok: replayed 160 ticks, verified 161 hashes and every tick's events`.
-  - Blind agent run (`seed=101`, 6 ticks, `combat_won`): 3/3 `ok: replayed 6 ticks, verified 7 hashes and every tick's events`.
+- **Replay (3 separate processes each, plus `--against-head`):**
+  - Scripted multi-floor run (`seed=1`, 160 ticks across `map`, `battle`, `battle_won`, `reward`, `card_rewards`, `shop`, `event`, `campfire`, `treasure`): 3/3 `ok` + `replay --against-head` `ok`.
+  - Blind agent run (`seed=101`, 6 ticks, `combat_won`): 3/3 `ok`.
   - Single-step 600-tick run (`seed=1`, `hold path1 1` + `wait 600`): 3/3 `ok`.
-- **Purity:** Identical final hash (`387ad7f1...` at tick 7) with and without `look` after every step.
+- **Purity:** Identical final hash with and without `look` after every step.
 - **`gruesight check`:** `teleport`, `objective_target`, `dead_walk`, `stuck`, `claims`, `hud_words` all `pass`; layout-dependent checks (`story_active`, `entrances`, `overlap`, `contrast`, `proportions`, `banner`, `coverage`, `hud_panels`, `provenance`, `provenance_share`) `skipped (adapter lacks the layout capability)`; `authored share 0%`.
-- **Frame rendering (`gruesight bundle ... --frames-every 3` + `gruesight view`):** Verified all hashes in non-headless OpenGL3 mode and produced native 256×144 PNGs of Map, Battle, Victory, and Rewards screens plus static HTML view.
+- **Frame rendering (`gruesight bundle` + `gruesight view`):** Verified all hashes in non-headless OpenGL3 mode, verified sparse (`0,4`) vs. dense (`0,1,2,3,4`) capture lists produce bit-for-bit identical PNGs via `RenderingServer.force_draw(false)`, verified fail-closed error on missing/malformed `hashes.jsonl`, and inspected native 256×144 PNGs of Map, Battle, Victory, and Rewards screens plus static HTML view.
 
 Sample blind perception (Floor 1 battle, `seed=1`):
 

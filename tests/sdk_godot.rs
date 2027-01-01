@@ -15,6 +15,17 @@ fn godot() -> bool {
         .unwrap_or(false)
 }
 
+fn require_godot() -> bool {
+    if godot() {
+        return true;
+    }
+    if cfg!(target_os = "linux") && std::env::var_os("CI").is_some() {
+        panic!("godot must be installed on Linux CI so sdk/godot tests gate regressions");
+    }
+    eprintln!("skipping: godot is not on PATH");
+    false
+}
+
 fn sdk(file: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("sdk/godot")
@@ -45,8 +56,7 @@ fn pt(args: &[&str], stdin: &str) -> (bool, String, String) {
 
 #[test]
 fn godot_self_tests_pass() {
-    if !godot() {
-        eprintln!("skipping: godot is not on PATH");
+    if !require_godot() {
         return;
     }
     let tmp = Path::new(env!("CARGO_TARGET_TMPDIR")).join("sdk_godot_home");
@@ -77,8 +87,7 @@ fn godot_self_tests_pass() {
 
 #[test]
 fn godot_counter_example_runs_replays_and_lints() {
-    if !godot() {
-        eprintln!("skipping: godot is not on PATH");
+    if !require_godot() {
         return;
     }
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("sdk_godot_counter");

@@ -278,6 +278,14 @@ func step_tick(held: Array[String], _previous_held: Array[String]) -> void:
 	_perform_button(held[0])
 
 
+func _left_mouse_press() -> InputEventAction:
+	var ev := InputEventAction.new()
+	ev.action = "left_mouse"
+	ev.pressed = true
+	ev.strength = 1.0
+	return ev
+
+
 func _perform_button(btn: String) -> void:
 	var ph := _phase_name()
 	var view := _current_view_node()
@@ -287,10 +295,7 @@ func _perform_button(btn: String) -> void:
 				var idx := int(btn.substr(4)) - 1
 				var avail := _available_map_rooms()
 				if idx >= 0 and idx < avail.size():
-					var mr := avail[idx]
-					mr.room.selected = true
-					mr.clicked.emit(mr.room)
-					mr.animation_player.play("select")
+					avail[idx]._on_input_event(root, _left_mouse_press(), 0)
 		"battle":
 			var battle := view as Battle
 			if btn == "cancel":
@@ -359,8 +364,7 @@ func _perform_button(btn: String) -> void:
 		"treasure":
 			var tr := view as Treasure
 			if btn == "pick1" or btn == "continue":
-				if tr.animation_player.current_animation != "open":
-					tr.animation_player.play("open")
+				tr._on_treasure_chest_gui_input(_left_mouse_press())
 		"shop":
 			var shop := view as Shop
 			if btn == "leave" or btn == "continue":
@@ -727,6 +731,8 @@ func snapshot() -> Dictionary:
 				"type": _room_type_name(rm.type),
 				"sel": rm.selected,
 				"next": nexts,
+				"battle": rm.battle_stats.resource_path if rm.battle_stats != null else "",
+				"event": rm.event_scene.resource_path if rm.event_scene != null else "",
 			})
 		map_rows.append(r_out)
 

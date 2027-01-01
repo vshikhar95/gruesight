@@ -128,24 +128,38 @@ func released(held: Array[String], previous_held: Array[String], button: String)
 
 # Dispatch logical Gruesight buttons to Godot InputMap actions via Input.parse_input_event(),
 # driving both _input/_unhandled_input and polled Input.is_action_* headlessly.
-# Releases fire before presses in sorted order; held actions are tracked and released
+# Computes active action sets first so two logical buttons mapped to the same action
+# keep the action pressed until both are released. Held actions are tracked and released
 # automatically on reset and quit so nothing latches.
 func dispatch_actions(button_map: Dictionary, held: Array[String], previous_held: Array[String]) -> void:
-	var to_release: Array[String] = []
+	var prev_actions: Dictionary = {}
 	for b in previous_held:
-		if not held.has(b) and button_map.has(b):
-			to_release.append(String(button_map[b]))
+		if button_map.has(b):
+			prev_actions[String(button_map[b])] = true
+
+	var curr_actions: Dictionary = {}
+	for b in held:
+		if button_map.has(b):
+			curr_actions[String(button_map[b])] = true
+
+	var to_release: Array[String] = []
+	for action in prev_actions.keys():
+		if not curr_actions.has(action):
+			to_release.append(String(action))
 	to_release.sort()
 	for action in to_release:
 		_send_action_event(action, false)
 
 	var to_press: Array[String] = []
-	for b in held:
-		if not previous_held.has(b) and button_map.has(b):
-			to_press.append(String(button_map[b]))
+	for action in curr_actions.keys():
+		if not prev_actions.has(action):
+			to_press.append(String(action))
 	to_press.sort()
 	for action in to_press:
 		_send_action_event(action, true)
+
+	if not to_release.is_empty() or not to_press.is_empty():
+		Input.flush_buffered_events()
 
 
 func _send_action_event(action: String, is_pressed: bool) -> void:
@@ -161,12 +175,15 @@ func _send_action_event(action: String, is_pressed: bool) -> void:
 
 
 func release_all_inputs() -> void:
+	if _held_input_actions.is_empty():
+		return
 	var actions: Array[String] = []
 	for a in _held_input_actions.keys():
 		actions.append(String(a))
 	actions.sort()
 	for action in actions:
 		_send_action_event(action, false)
+	Input.flush_buffered_events()
 
 
 # Convert a canvas/viewport pixel coordinate into window-client coordinates for
@@ -228,7 +245,7 @@ static func _collect_canonical(value: Variant, prefix: String, out: Array[String
 				return
 			if f == 0.0:
 				f = 0.0
-			out.append("%s=%s" % [prefix, JSON.stringify(f)])
+			out.append("%s=%s" % [prefix, JSON.stringify(f, "", true, true)])
 		TYPE_STRING, TYPE_STRING_NAME:
 			out.append("%s=%s" % [prefix, JSON.stringify(String(value))])
 		TYPE_ARRAY, TYPE_PACKED_STRING_ARRAY, TYPE_PACKED_INT32_ARRAY, TYPE_PACKED_INT64_ARRAY, TYPE_PACKED_FLOAT32_ARRAY, TYPE_PACKED_FLOAT64_ARRAY:
@@ -252,11 +269,32 @@ static func _collect_canonical(value: Variant, prefix: String, out: Array[String
 				key_map[ks] = k
 			keys.sort()
 			for ks in keys:
-				var next_prefix := "%s.%s" % [prefix, ks] if prefix != "" else ks
+				var next_prefix := _join_dict_key(prefix, ks)
 				_collect_canonical(d[key_map[ks]], next_prefix, out)
 		_:
 			push_error("gruesight.gd: unsupported value type %d at %s" % [t, prefix])
 			out.append("%s=ERROR_TYPE_%d" % [prefix, t])
+
+
+static func _is_simple_ident(s: String) -> bool:
+	if s.is_empty():
+		return false
+	for i in range(s.length()):
+		var c := s.unicode_at(i)
+		var is_alpha := (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or c == 95
+		var is_digit := c >= 48 and c <= 57
+		if i == 0:
+			if not is_alpha:
+				return false
+		elif not (is_alpha or is_digit):
+			return false
+	return true
+
+
+static func _join_dict_key(prefix: String, key: String) -> String:
+	if _is_simple_ident(key):
+		return "%s.%s" % [prefix, key] if prefix != "" else key
+	return "%s[%s]" % [prefix, JSON.stringify(key)]
 
 
 # --- SceneTree lifecycle ---
@@ -319,8 +357,14 @@ func _build_spec() -> void:
 func _process(_delta: float) -> bool:
 	if _phase == "reset_settle":
 		_settle_frames += 1
-		if not is_settled() and _settle_frames < max_settle_frames():
-			return false
+		if not is_settled():
+			if _settle_frames < max_settle_frames():
+				return false
+			_send_error(_pending_id, "internal", "reset did not settle within %d frames" % max_settle_frames())
+			release_all_inputs()
+			_close_wire()
+			quit(1)
+			return true
 		_emit_tick = 0
 		after_reset_settled()
 		var out_events := _events.duplicate()
@@ -329,8 +373,14 @@ func _process(_delta: float) -> bool:
 		_send_ok(_pending_id, {"tick": 0, "events": out_events})
 	elif _phase == "stepping":
 		_settle_frames += 1
-		if not is_settled() and _settle_frames < max_settle_frames():
-			return false
+		if not is_settled():
+			if _settle_frames < max_settle_frames():
+				return false
+			_send_error(_pending_id, "internal", "tick %d did not settle within %d frames" % [tick, max_settle_frames()])
+			release_all_inputs()
+			_close_wire()
+			quit(1)
+			return true
 		_emit_tick = tick
 		after_tick_settled()
 		_step_remaining -= 1

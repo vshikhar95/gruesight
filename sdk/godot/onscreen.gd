@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: 2025 satelliteoflove/godot-mcp contributors
-# Imported from https://github.com/satelliteoflove/godot-mcp (commit 590017fb75e4bdc70e9508252bb90610c97ea9af,
+# Adapted from https://github.com/satelliteoflove/godot-mcp (commit 590017fb75e4bdc70e9508252bb90610c97ea9af,
 # godot/addons/godot_mcp/game_bridge/onscreen.gd) under the MIT License.
 extends RefCounted
 
@@ -39,12 +39,15 @@ static func compute(node: Node) -> Variant:
 	if node is VisibleOnScreenNotifier2D:
 		return (node as VisibleOnScreenNotifier2D).is_on_screen()
 
-	# 2D fallback: test the world position against the camera's visible world
-	# rect. Requires an active Camera2D; without one "on screen" is ambiguous so
-	# we omit the field.
+	# 2D fallback: map the node's own canvas position into viewport coordinates so
+	# both world Camera2D nodes and separate CanvasLayer HUD nodes test accurately
+	# against the viewport's visible rect. Requires an active Camera2D when on the
+	# default world canvas; CanvasLayer nodes always have a well-defined viewport rect.
 	if node is Node2D:
-		if viewport.get_camera_2d() == null:
+		var n2d := node as Node2D
+		if viewport.get_camera_2d() == null and n2d.get_canvas_transform() == viewport.get_canvas_transform():
 			return null
-		return visible_world_rect_2d(viewport).has_point((node as Node2D).global_position)
+		var vp_pos := n2d.get_global_transform_with_canvas().origin
+		return viewport.get_visible_rect().has_point(vp_pos)
 
 	return null

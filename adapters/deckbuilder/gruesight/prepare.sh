@@ -15,13 +15,17 @@ trap cleanup EXIT INT TERM
 mkdir -p "$tmp_root/proj" "$tmp_root/home"
 tar cf - --exclude='.git' --exclude='.godot' --exclude='runs' . | (cd "$tmp_root/proj" && tar xf -)
 
+set +e
 HOME="$tmp_root/home" \
 XDG_DATA_HOME="$tmp_root/home/data" \
 XDG_CONFIG_HOME="$tmp_root/home/cfg" \
-  "${GRUESIGHT_GODOT:-godot}" --headless --no-header --path "$tmp_root/proj" --import >/dev/null 2>&1 || true
+  "${GRUESIGHT_GODOT:-godot}" --headless --no-header --path "$tmp_root/proj" --import >"$tmp_root/import.log" 2>&1
+status=$?
+set -e
 
-if [ ! -f "$tmp_root/proj/.godot/global_script_class_cache.cfg" ]; then
-  echo "gruesight prepare: godot --import did not produce .godot/global_script_class_cache.cfg" >&2
+if [ "$status" -ne 0 ] || [ ! -f "$tmp_root/proj/.godot/global_script_class_cache.cfg" ]; then
+  echo "gruesight prepare: godot --import failed (exit $status)" >&2
+  cat "$tmp_root/import.log" >&2
   exit 1
 fi
 

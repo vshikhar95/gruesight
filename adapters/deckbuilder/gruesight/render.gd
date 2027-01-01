@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Native Godot 4 frame renderer for Deck Builder Tutorial.
 # Loads res://gruesight/adapter.gd dynamically after project autoloads are registered,
-# replays inputs.jsonl, verifies hashes.jsonl, and writes <run-dir>/frames/<tick>.png.
+# replays inputs.jsonl, verifies every hash in hashes.jsonl, and writes <run-dir>/frames/<tick>.png.
 extends "res://gruesight/gruesight.gd"
 
 var _run_dir: String = ""
@@ -9,15 +9,15 @@ var _want_ticks: Dictionary = {}
 var _want_sheet: bool = false
 var _inputs: Array[Dictionary] = []
 var _hashes: Dictionary = {}
+var _verified_ticks: Dictionary = {}
 var _captured: Array[Dictionary] = []
 
 var _r_header: Dictionary = {}
-var _r_stage: String = "init" # init, need_reset, settling_reset, stepping, capture_wait, done
+var _r_stage: String = "init" # init, need_reset, settling_reset, stepping, done
 var _r_input_idx: int = 0
 var _r_frames_left: int = 0
 var _r_held: Array[String] = []
 var _r_settle: int = 0
-var _r_post_draw_ready: bool = false
 var _r_failed: bool = false
 
 
@@ -53,9 +53,21 @@ func _initialize() -> void:
 		_r_stage = "done"
 		return
 
+	var inputs_res := _read_jsonl_strict(inputs_path)
+	if not inputs_res["ok"]:
+		printerr("GRUESIGHT RENDER FAILED: %s" % inputs_res["error"])
+		_r_failed = true
+		_r_stage = "done"
+		return
+
 	var total_ticks := 0
-	for row in _read_jsonl(inputs_path):
-		var frames := int(row.get("frames", 0))
+	for row: Dictionary in inputs_res["rows"]:
+		if not row.has("frames") or not _is_nonneg_int(row["frames"]) or not (row.get("buttons", []) is Array):
+			printerr("GRUESIGHT RENDER FAILED: malformed row in %s" % inputs_path)
+			_r_failed = true
+			_r_stage = "done"
+			return
+		var frames := int(row["frames"])
 		var btns: Array[String] = []
 		for b in row.get("buttons", []):
 			btns.append(String(b))
@@ -63,8 +75,26 @@ func _initialize() -> void:
 		_inputs.append({"frames": frames, "buttons": btns})
 		total_ticks += frames
 
-	for row in _read_jsonl(hashes_path):
-		_hashes[int(row.get("tick", -1))] = String(row.get("hash", ""))
+	var hashes_res := _read_jsonl_strict(hashes_path)
+	if not hashes_res["ok"]:
+		printerr("GRUESIGHT RENDER FAILED: %s" % hashes_res["error"])
+		_r_failed = true
+		_r_stage = "done"
+		return
+
+	for row: Dictionary in hashes_res["rows"]:
+		if not row.has("tick") or not _is_nonneg_int(row["tick"]) or not (row.get("hash") is String):
+			printerr("GRUESIGHT RENDER FAILED: malformed row in %s" % hashes_path)
+			_r_failed = true
+			_r_stage = "done"
+			return
+		_hashes[int(row["tick"])] = String(row["hash"])
+
+	if not _hashes.has(0):
+		printerr("GRUESIGHT RENDER FAILED: %s is missing tick-0 hash" % hashes_path)
+		_r_failed = true
+		_r_stage = "done"
+		return
 
 	_want_ticks = _parse_ticks(spec_str, total_ticks)
 	DirAccess.make_dir_recursive_absolute(_run_dir.path_join("frames"))
@@ -90,47 +120,42 @@ func _process(_delta: float) -> bool:
 
 	if _r_stage == "settling_reset":
 		_r_settle += 1
-		if not is_settled() and _r_settle < max_settle_frames():
-			return false
+		if not is_settled():
+			if _r_settle < max_settle_frames():
+				return false
+			printerr("GRUESIGHT RENDER FAILED: reset (tick 0) did not settle within %d frames" % max_settle_frames())
+			return _fail_render()
 		if not _verify_hash(0):
 			return _fail_render()
 		if _want_ticks.has(0):
-			_prepare_visual_frame()
-			_arm_post_draw_capture()
-			return false
-		return _advance_or_finish()
-
-	if _r_stage == "capture_wait":
-		if not _r_post_draw_ready:
-			return false
-		if not _save_frame(tick):
-			return _fail_render()
+			if not _capture_sync(0):
+				return _fail_render()
 		return _advance_or_finish()
 
 	if _r_stage == "stepping":
 		_r_settle += 1
-		if not is_settled() and _r_settle < max_settle_frames():
-			return false
+		if not is_settled():
+			if _r_settle < max_settle_frames():
+				return false
+			printerr("GRUESIGHT RENDER FAILED: tick %d did not settle within %d frames" % [tick, max_settle_frames()])
+			return _fail_render()
 		after_tick_settled()
 		if not _verify_hash(tick):
 			return _fail_render()
 		if _want_ticks.has(tick):
-			_prepare_visual_frame()
-			_arm_post_draw_capture()
-			return false
+			if not _capture_sync(tick):
+				return _fail_render()
 		return _advance_or_finish()
 
 	return false
 
 
-func _arm_post_draw_capture() -> void:
-	_r_post_draw_ready = false
-	_r_stage = "capture_wait"
-	RenderingServer.frame_post_draw.connect(_on_frame_post_draw, CONNECT_ONE_SHOT)
-
-
-func _on_frame_post_draw() -> void:
-	_r_post_draw_ready = true
+func _capture_sync(t: int) -> bool:
+	_prepare_visual_frame()
+	# Draw synchronously without advancing SceneTree/_process/timers so capture
+	# selection can never perturb replay timing or RNG state.
+	RenderingServer.force_draw(false)
+	return _save_frame(t)
 
 
 func _advance_or_finish() -> bool:
@@ -138,6 +163,10 @@ func _advance_or_finish() -> bool:
 		while _r_input_idx < _inputs.size() and int(_inputs[_r_input_idx]["frames"]) <= 0:
 			_r_input_idx += 1
 		if _r_input_idx >= _inputs.size():
+			for recorded_tick in _hashes.keys():
+				if not _verified_ticks.has(recorded_tick):
+					printerr("GRUESIGHT RENDER FAILED: recorded hash at tick %d was never reached (final tick %d)" % [int(recorded_tick), tick])
+					return _fail_render()
 			if _want_sheet and not _captured.is_empty():
 				_write_sheet()
 			_r_stage = "done"
@@ -172,6 +201,7 @@ func _verify_hash(t: int) -> bool:
 	if got != want:
 		printerr("GRUESIGHT RENDER FAILED: hash mismatch at tick %d (want %s, got %s)" % [t, want, got])
 		return false
+	_verified_ticks[t] = true
 	return true
 
 
@@ -198,7 +228,8 @@ func _save_frame(t: int) -> bool:
 		printerr("GRUESIGHT RENDER FAILED: save_png(%s) returned %d" % [out_path, err])
 		return false
 	print(out_path)
-	_captured.append({"tick": t, "image": img})
+	if _want_sheet:
+		_captured.append({"tick": t, "image": img})
 	return true
 
 
@@ -236,19 +267,23 @@ static func _read_first_json(path: String) -> Dictionary:
 	return parsed if parsed is Dictionary else {}
 
 
-static func _read_jsonl(path: String) -> Array[Dictionary]:
-	var out: Array[Dictionary] = []
+static func _read_jsonl_strict(path: String) -> Dictionary:
 	var f := FileAccess.open(path, FileAccess.READ)
 	if f == null:
-		return out
+		return {"ok": false, "error": "could not open %s" % path}
+	var out: Array[Dictionary] = []
+	var line_no := 0
 	while not f.eof_reached():
-		var line := f.get_line().strip_edges()
+		var raw := f.get_line()
+		line_no += 1
+		var line := raw.strip_edges()
 		if line == "":
 			continue
-		var parsed = JSON.parse_string(line)
-		if parsed is Dictionary:
-			out.append(parsed)
-	return out
+		var json := JSON.new()
+		if json.parse(line) != OK or not (json.data is Dictionary):
+			return {"ok": false, "error": "malformed JSON in %s:%d" % [path, line_no]}
+		out.append(json.data as Dictionary)
+	return {"ok": true, "rows": out}
 
 
 static func _parse_ticks(spec: String, total: int) -> Dictionary:
