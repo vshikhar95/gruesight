@@ -1,0 +1,28 @@
+{
+  "checks": [
+    {
+      "name": "enter_floor1_battle",
+      "start": "warrior",
+      "seed": 0,
+      "steps": ["hold path1 1"],
+      "tick": 1,
+      "hash": "c5e30c9f9f1212e89e0de17686bc007c0d1233a5a62a96c388a8b5c9de66223a"
+    },
+    {
+      "name": "select_and_attack_enemy",
+      "start": "warrior",
+      "seed": 0,
+      "steps": ["hold path1 1", "hold card1 1", "hold enemy1 1"],
+      "tick": 3,
+      "hash": "a3c235aa6cd04e1f8078b1ebfee82e28480b9f0d02d596ee314151bb3cfb4087"
+    },
+    {
+      "name": "end_turn_and_redraw",
+      "start": "warrior",
+      "seed": 0,
+      "steps": ["hold path1 1", "hold end_turn 1"],
+      "tick": 2,
+      "hash": "adc838642715df53b7ee37141542d9a3a2fb6256d9e1efb987c0d598d355a34f"
+    }
+  ]
+}

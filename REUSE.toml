@@ -35,3 +35,9 @@ path = "adapters/hawkthorne/gruesight/json.lua"
 precedence = "override"
 SPDX-FileCopyrightText = "2020 rxi"
 SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "sdk/godot/onscreen.gd"
+precedence = "override"
+SPDX-FileCopyrightText = "2025 satelliteoflove/godot-mcp contributors"
+SPDX-License-Identifier = "MIT"
