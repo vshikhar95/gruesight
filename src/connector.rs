@@ -105,7 +105,7 @@ pub struct Connector {
     wait: Duration,
     /// The most a daemon start may take (the run's `rebuild_secs`).
     rebuild: Duration,
-    /// `PLAYTRACE_RESUMED=1` (players/codex/run-child.sh, `codex exec resume`): the model's thread has already seen the run's last result.
+    /// `GRUESIGHT_RESUMED=1` (players/codex/run-child.sh, `codex exec resume`): the model's thread has already seen the run's last result.
     resumed: bool,
     io: Mutex<()>,
     st: Mutex<State>,
@@ -127,7 +127,7 @@ impl Connector {
         let sock = crate::daemon::socket_for(&run, game.as_deref())?;
         let (deadline, rebuild) = crate::settings::daemon_timing(&run);
         let wait = Duration::from_secs(timeouts(deadline, rebuild).connector_wait_secs);
-        let resumed = std::env::var_os("PLAYTRACE_RESUMED").is_some_and(|v| v == "1");
+        let resumed = std::env::var_os("GRUESIGHT_RESUMED").is_some_and(|v| v == "1");
         Ok(Connector {
             bin,
             run,
@@ -149,7 +149,7 @@ impl Connector {
     #[cfg(test)]
     pub fn dummy() -> Connector {
         Connector {
-            bin: "/nonexistent/playtrace".into(),
+            bin: "/nonexistent/gruesight".into(),
             run: "/nonexistent/run".into(),
             game: None,
             role: "player".into(),
@@ -394,7 +394,7 @@ impl Connector {
             }
             Ok(h) => {
                 if let Some(m) = h["message"].as_str() {
-                    eprintln!("playtrace mcp: the head request was refused: {m}"); // the operator's detail; the player never reads a message from outside the table
+                    eprintln!("gruesight mcp: the head request was refused: {m}"); // the operator's detail; the player never reads a message from outside the table
                 }
                 Err(self.error(tool, "failed", text::HEAD_REFUSED.text(), None))
             }
@@ -484,7 +484,7 @@ impl Connector {
                 let st: crate::outcome::Stats =
                     serde_json::from_value(v["stats"].clone()).unwrap_or_default();
                 if let Some(m) = v["message"].as_str() {
-                    eprintln!("playtrace mcp: the call failed: {m}"); // the operator's detail (it may name a path); the player reads the table's sentence only
+                    eprintln!("gruesight mcp: the call failed: {m}"); // the operator's detail (it may name a path); the player reads the table's sentence only
                 }
                 let msg = text::CALL_FAILED.text();
                 let t = crate::outcome::three_lines("failed", &msg, &st).scrubbed();
@@ -627,7 +627,7 @@ impl Connector {
         self.exchange(req, left())
     }
 
-    /// `playtrace daemon start RUN`: a no-op when one answers, else it replays the run and waits (up to `budget`) for a holder.
+    /// `gruesight daemon start RUN`: a no-op when one answers, else it replays the run and waits (up to `budget`) for a holder.
     fn ensure_daemon(&self, budget: Duration) {
         if self
             .exchange(&json!({"op": "ping"}), budget.min(Duration::from_secs(5)))
@@ -643,11 +643,11 @@ impl Connector {
         if let Some(g) = &self.game {
             c.arg("--game").arg(g);
         }
-        c.env("PLAYTRACE_ROLE", &self.role)
-            .env("PLAYTRACE_TRANSPORT", self.transport);
-        if std::env::var_os("PLAYTRACE_ADAPTER_STDERR").is_none_or(|v| v.is_empty()) {
+        c.env("GRUESIGHT_ROLE", &self.role)
+            .env("GRUESIGHT_TRANSPORT", self.transport);
+        if std::env::var_os("GRUESIGHT_ADAPTER_STDERR").is_none_or(|v| v.is_empty()) {
             c.env(
-                "PLAYTRACE_ADAPTER_STDERR",
+                "GRUESIGHT_ADAPTER_STDERR",
                 self.run.join("adapter-stderr.log"),
             );
         }

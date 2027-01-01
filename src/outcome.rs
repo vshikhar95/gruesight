@@ -1,5 +1,5 @@
 //! What one agent-facing `act`/`save-note` reports: typed error codes, the three-line error text used under
-//! `PLAYTRACE_ROLE`, and the machine-only envelope file (`act --envelope <file>`). Connectors read the
+//! `GRUESIGHT_ROLE`, and the machine-only envelope file (`act --envelope <file>`). Connectors read the
 //! envelope and never parse text for codes (docs: PROTOCOL.md "MCP").
 
 use crate::player_text::PlayerText;
@@ -33,7 +33,7 @@ pub fn code_of(e: &anyhow::Error) -> Option<&'static str> {
     e.downcast_ref::<Coded>().map(|c| c.code)
 }
 
-/// `PLAYTRACE_ROLE` is set and non-empty: an agent is driving, so output is path-free and errors have three lines.
+/// `GRUESIGHT_ROLE` is set and non-empty: an agent is driving, so output is path-free and errors have three lines.
 pub fn role() -> bool {
     crate::settings::role().is_some()
 }
@@ -41,7 +41,7 @@ pub fn role() -> bool {
 /// The agent calls tools (`mcp`, `api`) instead of a shell.
 pub fn tool_transport() -> bool {
     matches!(
-        std::env::var("PLAYTRACE_TRANSPORT").as_deref(),
+        std::env::var("GRUESIGHT_TRANSPORT").as_deref(),
         Ok("mcp" | "api")
     )
 }

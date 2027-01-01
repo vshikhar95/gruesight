@@ -1,0 +1,6 @@
+# gruesight adapter for Slay the Web (turn-based deck builder). See GRUESIGHT_NOTES.md.
+adapter = ["sh", "gruesight/run.sh"]
+hash_interval = 10
+
+[renderer]
+frames = ["sh", "gruesight/render.sh"]

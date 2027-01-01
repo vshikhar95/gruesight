@@ -66,8 +66,8 @@ fn entrances_spawn_and_from() {
 fn untrusted_from_is_a_finding() {
     let g = game("ent_untrusted", &["--pop-in", "--from-hatch"]);
     fs::write(
-        g.join("playtrace.toml"),
-        fs::read_to_string(g.join("playtrace.toml")).unwrap()
+        g.join("gruesight.toml"),
+        fs::read_to_string(g.join("gruesight.toml")).unwrap()
             + "\n[checks]\nentrances_trust_from = false\n",
     )
     .unwrap();

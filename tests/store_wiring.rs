@@ -31,7 +31,7 @@ fn err(args: &[&str]) -> String {
     String::from_utf8_lossy(&o.stderr).into_owned()
 }
 
-/// `playtrace new` on the game: the run dir from the first line.
+/// `gruesight new` on the game: the run dir from the first line.
 fn new_run(g: &Path, extra: &[&str]) -> String {
     let mut a = vec!["new", g.to_str().unwrap()];
     a.extend(extra);
@@ -51,13 +51,13 @@ fn run_id(dir: &str) -> String {
         .to_string()
 }
 
-/// The game's runs folder, which is its workspace when `PLAYTRACE_WORKSPACE` is unset.
+/// The game's runs folder, which is its workspace when `GRUESIGHT_WORKSPACE` is unset.
 fn ws(g: &Path) -> PathBuf {
     g.join("runs")
 }
 
 fn db(g: &Path) -> Connection {
-    Connection::open(ws(g).join("playtrace.db")).unwrap()
+    Connection::open(ws(g).join("gruesight.db")).unwrap()
 }
 
 fn head(g: &Path, dir: &str) -> (u64, u64, bool) {
@@ -80,7 +80,7 @@ fn count(g: &Path, dir: &str, table: &str) -> i64 {
         .unwrap()
 }
 
-/// `playtrace export` of the run into a fresh folder outside the work tree.
+/// `gruesight export` of the run into a fresh folder outside the work tree.
 fn export(g: &Path, dir: &str) -> tempfile::TempDir {
     let out = tempfile::tempdir().unwrap();
     let o = pt_env(
@@ -89,7 +89,7 @@ fn export(g: &Path, dir: &str) -> tempfile::TempDir {
             &run_id(dir),
             out.path().join("e").to_str().unwrap(),
         ],
-        &[("PLAYTRACE_WORKSPACE", ws(g).to_str().unwrap())],
+        &[("GRUESIGHT_WORKSPACE", ws(g).to_str().unwrap())],
         "",
     );
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
@@ -115,7 +115,7 @@ fn assert_live_equals_export(g: &Path, dir: &str) {
 fn counts(g: &Path, dir: &str) -> serde_json::Value {
     let o = pt_env(
         &["run-counts", &run_id(dir), "--json"],
-        &[("PLAYTRACE_WORKSPACE", ws(g).to_str().unwrap())],
+        &[("GRUESIGHT_WORKSPACE", ws(g).to_str().unwrap())],
         "",
     );
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
@@ -423,7 +423,7 @@ fn kill_between_append_and_commit_leaves_head() {
     ok(&["act", &dir, "hold right 6"]);
     let o = pt_env(
         &["act", &dir, "hold right 9"],
-        &[("PLAYTRACE_FAILPOINT", "after_append_before_commit")],
+        &[("GRUESIGHT_FAILPOINT", "after_append_before_commit")],
         "",
     );
     assert!(!o.status.success(), "the failpoint aborts the process");
@@ -459,7 +459,7 @@ fn commit_error_rebuilds_projection() {
     ok(&["act", &dir, "hold right 6"]);
     let o = pt_env(
         &["act", &dir, "hold right 9"],
-        &[("PLAYTRACE_FAILPOINT", "commit_error")],
+        &[("GRUESIGHT_FAILPOINT", "commit_error")],
         "",
     );
     assert!(!o.status.success());
@@ -496,7 +496,7 @@ fn a_commit_that_landed_is_answered_from_the_store() {
     let dir = new_run(&g, &[]);
     let o = pt_env(
         &["act", &dir, "hold right 6"],
-        &[("PLAYTRACE_FAILPOINT", "commit_error_after_commit")],
+        &[("GRUESIGHT_FAILPOINT", "commit_error_after_commit")],
         "",
     );
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
@@ -546,7 +546,7 @@ fn legacy_dir_is_refused() {
         vec!["daemon", "serve", &dir],
     ] {
         let e = err(&args);
-        assert!(e.contains("playtrace import"), "{args:?}: {e}");
+        assert!(e.contains("gruesight import"), "{args:?}: {e}");
     }
     // Reading still works on a legacy directory.
     ok(&["replay", &dir, "--game", g.to_str().unwrap()]);
@@ -567,7 +567,7 @@ fn run_from_other_workspace_is_refused() {
     let a = a.path().to_str().unwrap().to_string();
     let o = pt_env(
         &["new", g.to_str().unwrap()],
-        &[("PLAYTRACE_WORKSPACE", &a)],
+        &[("GRUESIGHT_WORKSPACE", &a)],
         "",
     );
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
@@ -581,22 +581,22 @@ fn run_from_other_workspace_is_refused() {
     // No variable: the game's runs folder is searched, and no database is made there for the refusal.
     let e = err(&["act", &dir, "look"]);
     assert!(
-        e.contains("PLAYTRACE_WORKSPACE") && e.contains("is not in the database"),
+        e.contains("GRUESIGHT_WORKSPACE") && e.contains("is not in the database"),
         "{e}"
     );
     assert!(
-        !ws(&g).join("playtrace.db").exists(),
+        !ws(&g).join("gruesight.db").exists(),
         "a refusal creates no database"
     );
     // Another workspace with a database of its own.
     let b = tempfile::tempdir().unwrap();
     let bs = b.path().to_str().unwrap();
     assert!(
-        pt_env(&["workspace", "init"], &[("PLAYTRACE_WORKSPACE", bs)], "")
+        pt_env(&["workspace", "init"], &[("GRUESIGHT_WORKSPACE", bs)], "")
             .status
             .success()
     );
-    let o = pt_env(&["act", &dir, "look"], &[("PLAYTRACE_WORKSPACE", bs)], "");
+    let o = pt_env(&["act", &dir, "look"], &[("GRUESIGHT_WORKSPACE", bs)], "");
     assert!(
         !o.status.success()
             && String::from_utf8_lossy(&o.stderr).contains("is not in the database"),
@@ -606,7 +606,7 @@ fn run_from_other_workspace_is_refused() {
     // The right one works.
     let o = pt_env(
         &["act", &dir, "hold right 3"],
-        &[("PLAYTRACE_WORKSPACE", &a)],
+        &[("GRUESIGHT_WORKSPACE", &a)],
         "",
     );
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
@@ -744,7 +744,7 @@ fn recap_and_notes_work_without_the_runs_database() {
     let other = tempfile::tempdir().unwrap();
     let o = pt_env(
         &["recap", &dir, "--json"],
-        &[("PLAYTRACE_WORKSPACE", other.path().to_str().unwrap())],
+        &[("GRUESIGHT_WORKSPACE", other.path().to_str().unwrap())],
         "",
     );
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
@@ -756,7 +756,7 @@ fn recap_and_notes_work_without_the_runs_database() {
     assert_eq!(text(&o), with_store, "the same deaths");
     let o = pt_env(
         &["save-note", "--run", &dir, "x"],
-        &[("PLAYTRACE_WORKSPACE", other.path().to_str().unwrap())],
+        &[("GRUESIGHT_WORKSPACE", other.path().to_str().unwrap())],
         "",
     );
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
@@ -883,7 +883,7 @@ fn daemon_commit_failure_shows_nothing_and_closes_the_run() {
     let dir = new_run(&g, &[]);
     let o = pt_env(
         &["daemon", "start", &dir],
-        &[("PLAYTRACE_FAILPOINT", "commit_error")],
+        &[("GRUESIGHT_FAILPOINT", "commit_error")],
         "",
     );
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));

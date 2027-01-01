@@ -30,7 +30,7 @@ pub fn trace(run: &RunRef) -> Result<Trace, ApiError> {
             return Err(ApiError::new(
                 super::envelope::Code::Internal,
                 format!("run {}: trace.jsonl has no readable header", run.id()),
-                "check the run with `playtrace check`",
+                "check the run with `gruesight check`",
             ));
         }
     };

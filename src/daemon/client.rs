@@ -290,7 +290,7 @@ pub fn saved_in(
     }
 }
 
-/// `playtrace close RUN` through the run's daemon, when one serves it: `None` when none answers.
+/// `gruesight close RUN` through the run's daemon, when one serves it: `None` when none answers.
 pub fn close(dir: &Path, game: Option<&Path>, reason: EndReason) -> Option<Result<()>> {
     let v = call(
         dir,

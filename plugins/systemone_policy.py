@@ -6,7 +6,7 @@ Combos input (has "actions"): POST {model, state, questions:{action:{type:"choic
 answers.action.choice (+ confidence: probabilities[choice], else answer_confidence, else confidence).
 Buttons input (has "buttons"): ONE request with one {type:"noul", instructions} question per allowed button, keyed by
 the button name (any non-empty string is accepted); each answer's `noul` is p(yes) = p_hold; writes
-{"hold": {button: p >= 0.5}, "probabilities": {button: p}} and leaves `confidence` to the core. Env: PLAYTRACE_MODEL, SYSTEMONE_URL (default Ollama's /v1/systemone), SYSTEMONE_API_KEY
+{"hold": {button: p >= 0.5}, "probabilities": {button: p}} and leaves `confidence` to the core. Env: GRUESIGHT_MODEL, SYSTEMONE_URL (default Ollama's /v1/systemone), SYSTEMONE_API_KEY
 (optional bearer). --openrouter: URL is OpenRouter's decisions endpoint, bearer is OPENROUTER_API_KEY, and only
 `:free` models are allowed. --nvidia: URL is NVIDIA's hosted decisions endpoint (free), bearer is NVIDIA_API_KEY;
 its request and reply have their own shape, translated in to_nvidia / from_nvidia (choice questions only, so use
@@ -227,7 +227,7 @@ def decide(inp, model, url, key, timeout, openrouter=False, nvidia=False, act=Fa
     if openrouter and not (model or "").endswith(":free"):
         raise RuntimeError(f"--openrouter only allows models ending in ':free', got {model!r}")
     if not model:
-        raise RuntimeError("PLAYTRACE_MODEL is not set")
+        raise RuntimeError("GRUESIGHT_MODEL is not set")
     if nvidia and "buttons" in inp:
         raise RuntimeError("--nvidia answers one choice at a time: run autoplay with --action-space combos")
     if "buttons" in inp:
@@ -281,7 +281,7 @@ def run(argv, env=os.environ):
     try:
         inp = common.load(rest[0])
         past = remember(os.path.join(os.path.dirname(os.path.abspath(rest[0])), "history.jsonl"), inp) if history else None
-        res = decide(inp, env.get("PLAYTRACE_MODEL"), url, key, timeout, openrouter, nvidia, act, past)
+        res = decide(inp, env.get("GRUESIGHT_MODEL"), url, key, timeout, openrouter, nvidia, act, past)
     except Exception as e:  # message only: never the request headers
         common.die(f"{type(e).__name__}: {e}"[:300].replace("\n", " "))
     common.write(rest[1], res)
@@ -369,7 +369,7 @@ def _self_test():
             decide(inp, m, url, "k", 5, openrouter=True)
             raise AssertionError(m)
         except RuntimeError as e:
-            assert "':free'" in str(e) or "PLAYTRACE_MODEL" in str(e)
+            assert "':free'" in str(e) or "GRUESIGHT_MODEL" in str(e)
         assert len(seen) == n
     assert decide(inp, "x:free", url, "k", 5, openrouter=True) == {"action": "keep"}
     with tempfile.TemporaryDirectory() as td:  # --history: every action with its changes, once each
@@ -384,10 +384,10 @@ def _self_test():
     with tempfile.TemporaryDirectory() as td:
         i, o = os.path.join(td, "i.json"), os.path.join(td, "o.json")
         common.write(i, inp)
-        env = {"PLAYTRACE_MODEL": "ok", "PATH": os.environ.get("PATH", "")}
+        env = {"GRUESIGHT_MODEL": "ok", "PATH": os.environ.get("PATH", "")}
         subprocess.run([sys.executable, __file__, "--url", url, i, o], env=env, check=True)
         assert common.load(o) == {"action": "right+jump", "confidence": 0.8}
-        env["PLAYTRACE_MODEL"] = "nope"
+        env["GRUESIGHT_MODEL"] = "nope"
         p = subprocess.run([sys.executable, __file__, "--openrouter", i, o], env=dict(env, OPENROUTER_API_KEY="k"), capture_output=True, text=True)
         assert p.returncode == 1 and "':free'" in p.stderr and "k" != p.stderr.strip()
     # buttons mode: one request, one noul question per button

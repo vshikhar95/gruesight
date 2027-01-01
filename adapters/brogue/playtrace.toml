@@ -1,6 +1,0 @@
-# playtrace adapter for Brogue CE (turn-based). See PLAYTRACE_NOTES.md.
-adapter = ["sh", "playtrace/run.sh"]
-hash_interval = 10
-
-[renderer]
-frames = ["python3", "playtrace/render.py"]

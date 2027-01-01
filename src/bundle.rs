@@ -196,11 +196,11 @@ pub fn run(run_dir: &Path, game: Option<&Path>, o: &Opts) -> Result<PathBuf> {
                 None,
                 None,
                 format!(
-                    "{n} check finding(s) in ticks {from}..{to} from `playtrace check` (name, status, severity, findings with tick/reason/evidence); checks with none here are omitted."
+                    "{n} check finding(s) in ticks {from}..{to} from `gruesight check` (name, status, severity, findings with tick/reason/evidence); checks with none here are omitted."
                 ),
             )?;
         }
-        Err(_) => notes.push("no checks.json: run `playtrace check` first".into()),
+        Err(_) => notes.push("no checks.json: run `gruesight check` first".into()),
     }
 
     // frames

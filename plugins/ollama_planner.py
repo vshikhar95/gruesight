@@ -14,7 +14,7 @@ def main(argv):
     if len(argv) != 2:
         common.die("usage: ollama_planner.py <input.json> <output.json>")
     try:
-        res, used = common.ollama_chat(os.environ.get("PLAYTRACE_MODEL") or "qwen3-coder:30b", SYSTEM,
+        res, used = common.ollama_chat(os.environ.get("GRUESIGHT_MODEL") or "qwen3-coder:30b", SYSTEM,
                                        common.planner_prompt(common.load(argv[0])), SCHEMA,
                                        {"temperature": 0.2, "num_predict": 300}, 180)
         goal, summary = res.get("goal"), res.get("summary")

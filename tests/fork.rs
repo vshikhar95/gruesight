@@ -1,4 +1,4 @@
-//! `playtrace fork` against the mock adapter.
+//! `gruesight fork` against the mock adapter.
 
 mod common;
 use common::{BIN, game_with_toml, ok, pt, run_of};
@@ -180,7 +180,7 @@ fn fork_of_a_dirty_snapshot_run_carries_the_snapshot() {
     )
     .unwrap();
     fs::write(
-        dir.join("playtrace.toml"),
+        dir.join("gruesight.toml"),
         "adapter = [\"python3\", \"adapter.py\"]\nhash_interval = 30\n",
     )
     .unwrap();
@@ -208,7 +208,7 @@ fn fork_of_a_dirty_snapshot_run_carries_the_snapshot() {
     let run = |args: &[&str]| {
         let o = Command::new(BIN)
             .args(args)
-            .env("PLAYTRACE_CACHE", &cache)
+            .env("GRUESIGHT_CACHE", &cache)
             .output()
             .unwrap();
         assert!(

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { serve } from "./playtrace-sdk.mjs";
+import { serve } from "./gruesight-sdk.mjs";
 import { newGame, update, screen } from "./game.mjs";
 
 // Bind these hooks to the same simulation, controls and screen as the human game.

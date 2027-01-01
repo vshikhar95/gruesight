@@ -31,7 +31,7 @@ def main(argv):
         user = (f"Goal: {inp.get('goal')}\nSummary: {inp.get('summary') or '(none)'}\n\n"
                 f"Recent changes:\n{common.render_deltas(inp.get('deltas'), 4)}\n\n"
                 f"Observation:\n{common.render_observation(inp.get('observation'))}\n\n")
-        model = os.environ.get("PLAYTRACE_MODEL") or "llama3.2"
+        model = os.environ.get("GRUESIGHT_MODEL") or "llama3.2"
         if buttons_mode:
             buttons = inp["buttons"]
             user += f"Currently held: {', '.join(inp['held']) or 'none'}\nButtons: {', '.join(buttons)}"

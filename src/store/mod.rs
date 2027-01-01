@@ -17,10 +17,10 @@ use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-pub const DB_FILE: &str = "playtrace.db";
+pub const DB_FILE: &str = "gruesight.db";
 pub const SCHEMA_SQL: &str = include_str!("../../schema/workspace.sql");
 pub(crate) const SCHEMA_VERSION: i64 = 3;
-const APPLICATION_ID: i64 = i32::from_be_bytes(*b"PTRW") as i64;
+const APPLICATION_ID: i64 = i32::from_be_bytes(*b"GRST") as i64;
 /// Below this SQLite has a rare WAL corruption bug (sqlite.org/wal.html section 11).
 const MIN_SQLITE: i32 = 3_051_003;
 const BUSY_TIMEOUT_MS: u64 = 10_000;
@@ -38,13 +38,13 @@ pub fn table_exists(c: &Connection, name: &str) -> rusqlite::Result<bool> {
 }
 
 pub fn workspace() -> Result<PathBuf> {
-    workspace_from(std::env::var_os("PLAYTRACE_WORKSPACE"))
+    workspace_from(std::env::var_os("GRUESIGHT_WORKSPACE"))
 }
 
 pub fn workspace_for(runs_dir: &Path) -> Result<PathBuf> {
     let home = std::env::var_os("HOME").context("HOME is not set")?;
     workspace_for_with(
-        std::env::var_os("PLAYTRACE_WORKSPACE"),
+        std::env::var_os("GRUESIGHT_WORKSPACE"),
         runs_dir,
         Path::new(&home),
     )
@@ -67,7 +67,7 @@ fn workspace_for_with(
 fn workspace_from(var: Option<std::ffi::OsString>) -> Result<PathBuf> {
     let v = var
         .filter(|v| !v.is_empty())
-        .context("PLAYTRACE_WORKSPACE is not set")?;
+        .context("GRUESIGHT_WORKSPACE is not set")?;
     let real = realpath(&std::env::current_dir()?.join(v))?;
     check_not_vacuous(
         &real,
@@ -199,7 +199,7 @@ pub fn open_existing() -> Result<Connection> {
     let ws = workspace()?;
     ensure!(
         ws.join(DB_FILE).exists(),
-        "no workspace database at {}; run `playtrace workspace init` first",
+        "no workspace database at {}; run `gruesight workspace init` first",
         ws.join(DB_FILE).display()
     );
     open(&ws)
@@ -241,7 +241,7 @@ fn open_with(workspace: &Path, home: &Path, sqlite_version: i32) -> Result<Conne
                 tx.query_row("SELECT count(*) FROM sqlite_schema", [], |r| r.get(0))?;
             ensure!(
                 objects == 0,
-                "{} already holds tables that are not a Playtrace workspace",
+                "{} already holds tables that are not a Gruesight workspace",
                 path.display()
             );
         } else {
@@ -280,7 +280,7 @@ fn open_with(workspace: &Path, home: &Path, sqlite_version: i32) -> Result<Conne
                 tx.query_row("SELECT count(*) FROM sqlite_schema", [], |r| r.get(0))?;
             ensure!(
                 objects == 0,
-                "{} already holds tables that are not a Playtrace workspace",
+                "{} already holds tables that are not a Gruesight workspace",
                 path.display()
             );
             tx.execute_batch(SCHEMA_SQL)?;
@@ -320,7 +320,7 @@ pub enum Migrated {
     Already,
 }
 
-/// Bring an older workspace database to this build's version: a copy of it is written beside it first (`playtrace.v<its version>.db`), then the parts of
+/// Bring an older workspace database to this build's version: a copy of it is written beside it first (`gruesight.v<its version>.db`), then the parts of
 /// the schema it lacks run in one transaction. Nothing that is already there changes. There is no way back but the copy. Whether it is safe to migrate now (no
 /// experiment running or unsealed) is the caller's question.
 pub fn migrate(workspace: &Path) -> Result<Migrated> {
@@ -333,10 +333,10 @@ pub fn migrate(workspace: &Path) -> Result<Migrated> {
     c.busy_timeout(Duration::from_millis(BUSY_TIMEOUT_MS))?;
     let version = |c: &Connection| -> Result<i64> {
         let (app, ver) = ids(c)?;
-        ensure!(app == APPLICATION_ID, "not a Playtrace workspace database");
+        ensure!(app == APPLICATION_ID, "not a Gruesight workspace database");
         ensure!(
             (1..=SCHEMA_VERSION).contains(&ver),
-            "unsupported Playtrace workspace schema version {ver} (this build knows {SCHEMA_VERSION})"
+            "unsupported Gruesight workspace schema version {ver} (this build knows {SCHEMA_VERSION})"
         );
         Ok(ver)
     };
@@ -344,7 +344,7 @@ pub fn migrate(workspace: &Path) -> Result<Migrated> {
     if from == SCHEMA_VERSION {
         return Ok(Migrated::Already);
     }
-    let backup = path.with_file_name(format!("playtrace.v{from}.db"));
+    let backup = path.with_file_name(format!("gruesight.v{from}.db"));
     ensure!(
         !backup.exists(),
         "{} already exists (an earlier migration's copy): move it away first",
@@ -388,14 +388,14 @@ fn ids(c: &Connection) -> Result<(i64, i64)> {
 
 /// Validate the database application_id and schema user_version.
 fn check_ids(app: i64, ver: i64) -> Result<()> {
-    ensure!(app == APPLICATION_ID, "not a Playtrace workspace database");
+    ensure!(app == APPLICATION_ID, "not a Gruesight workspace database");
     ensure!(
         !(1..SCHEMA_VERSION).contains(&ver),
-        "this workspace database is schema version {ver} and this build needs {SCHEMA_VERSION}: run `playtrace workspace migrate` (when no experiment is running)"
+        "this workspace database is schema version {ver} and this build needs {SCHEMA_VERSION}: run `gruesight workspace migrate` (when no experiment is running)"
     );
     ensure!(
         ver == SCHEMA_VERSION,
-        "unsupported Playtrace workspace schema version {ver} (this build knows {SCHEMA_VERSION})"
+        "unsupported Gruesight workspace schema version {ver} (this build knows {SCHEMA_VERSION})"
     );
     Ok(())
 }
@@ -416,7 +416,7 @@ pub(crate) mod testkit {
     use super::*;
 
     /// A header that parses as a run header (the export reads `runs.header_json` as one).
-    pub const HEADER: &str = r#"{"protocol":"playtrace/1","game":"g","game_version":"1","git":null,"seed":7,"start":"s","settings":{},"tick_rate":60,"screen":{"w":1,"h":1},"mode":"assisted","hash_interval":30,"created":"2026-11-30T10:00:00Z"}"#;
+    pub const HEADER: &str = r#"{"protocol":"gruesight/1","game":"g","game_version":"1","git":null,"seed":7,"start":"s","settings":{},"tick_rate":60,"screen":{"w":1,"h":1},"mode":"assisted","hash_interval":30,"created":"2026-11-30T10:00:00Z"}"#;
 
     pub fn open_tmp() -> (tempfile::TempDir, Connection) {
         let d = tempfile::tempdir().unwrap();
@@ -698,7 +698,7 @@ mod tests {
         let old = Connection::open(&backup).unwrap();
         assert_eq!(
             backup.file_name().unwrap().to_str().unwrap(),
-            format!("playtrace.v{from}.db")
+            format!("gruesight.v{from}.db")
         );
         assert_eq!(
             (
@@ -734,7 +734,7 @@ mod tests {
             open_in(d.path())
                 .unwrap_err()
                 .to_string()
-                .contains("not a Playtrace")
+                .contains("not a Gruesight")
         );
         let mode: String = Connection::open(d.path().join(DB_FILE))
             .unwrap()

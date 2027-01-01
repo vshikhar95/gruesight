@@ -1,4 +1,4 @@
-//! `playtrace view`: a static, self-contained HTML page for a run or a game, written into a cache folder
+//! `gruesight view`: a static, self-contained HTML page for a run or a game, written into a cache folder
 //! outside every repo. The data is the backend's own JSON (`api::*`), embedded in the page; `ui/view.js`
 //! draws it with `textContent` only.
 //!
@@ -18,12 +18,12 @@ const CSS: &str = include_str!("../ui/view.css");
 
 #[derive(clap::Args)]
 pub struct Args {
-    /// A run dir (has trace.jsonl) or a game dir (playtrace.toml).
+    /// A run dir (has trace.jsonl) or a game dir (gruesight.toml).
     target: PathBuf,
     /// The game dir, when it is not one or two levels above the target.
     #[arg(long)]
     game: Option<PathBuf>,
-    /// Output folder (default: $XDG_CACHE_HOME/playtrace/view/<target name>, else ~/.cache/...). Never a git tree.
+    /// Output folder (default: $XDG_CACHE_HOME/gruesight/view/<target name>, else ~/.cache/...). Never a git tree.
     #[arg(long)]
     out: Option<PathBuf>,
     /// Print the path without opening the page.
@@ -41,22 +41,22 @@ fn detect(dir: &Path) -> Result<Kind> {
     let has = |p: &str| dir.join(p).is_file();
     if has(crate::run::TRACE) {
         Ok(Kind::Run)
-    } else if has("playtrace.toml") {
+    } else if crate::config::has_config(dir) {
         Ok(Kind::Game)
     } else {
         bail!(
-            "{} is not a run (trace.jsonl) or a game (playtrace.toml)",
+            "{} is not a run (trace.jsonl) or a game (gruesight.toml)",
             dir.display()
         )
     }
 }
 
-/// `playtrace.toml` in the target or up to four levels above it.
+/// `gruesight.toml` in the target or up to four levels above it.
 fn find_game(target: &Path) -> Option<PathBuf> {
     target
         .ancestors()
         .take(5)
-        .find(|d| d.join("playtrace.toml").is_file())
+        .find(|d| crate::config::has_config(d))
         .map(Path::to_path_buf)
 }
 
@@ -72,7 +72,7 @@ fn cache_root() -> Result<PathBuf> {
             .context("no XDG_CACHE_HOME or HOME for the output folder; pass --out")?
             .join(".cache"),
     }
-    .join("playtrace/view"))
+    .join("gruesight/view"))
 }
 
 /// The output folder must not be inside the target or any git work tree (nothing is ever written there).
@@ -138,7 +138,7 @@ fn render(title: &str, data: &Value) -> String {
 }
 
 fn footer() -> Value {
-    json!({"generated_at": humantime::format_rfc3339_seconds(std::time::SystemTime::now()).to_string(), "core_sha": option_env!("PLAYTRACE_CORE_SHA").filter(|s| !s.is_empty())})
+    json!({"generated_at": humantime::format_rfc3339_seconds(std::time::SystemTime::now()).to_string(), "core_sha": option_env!("GRUESIGHT_CORE_SHA").filter(|s| !s.is_empty())})
 }
 
 fn write(path: &Path, text: &str) -> Result<()> {
@@ -249,7 +249,7 @@ pub fn run(a: &Args) -> Result<()> {
     match kind {
         Kind::Run => {
             let game = game_dir
-                .context("no playtrace.toml one or two levels above the run; pass --game <dir>")?;
+                .context("no gruesight.toml one or two levels above the run; pass --game <dir>")?;
             let id = format!(
                 "{}/{name}",
                 game.file_name()

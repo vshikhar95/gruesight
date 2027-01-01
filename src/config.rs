@@ -1,11 +1,27 @@
-//! A game's `playtrace.toml` (format documented in PROTOCOL.md).
+//! A game's `gruesight.toml` (format documented in PROTOCOL.md).
 
 use crate::protocol::Object;
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
-pub const FILE: &str = "playtrace.toml";
+pub const FILE: &str = "gruesight.toml";
+/// Legacy config name accepted read-only so historical pinned commits replay unchanged.
+pub const LEGACY_FILE: &str = "playtrace.toml";
+
+/// Resolve a game's config file: `gruesight.toml`, falling back to legacy `playtrace.toml`.
+pub fn config_path(dir: &Path) -> Option<PathBuf> {
+    let cur = dir.join(FILE);
+    if cur.is_file() {
+        return Some(cur);
+    }
+    let old = dir.join(LEGACY_FILE);
+    old.is_file().then_some(old)
+}
+
+pub fn has_config(dir: &Path) -> bool {
+    config_path(dir).is_some()
+}
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -30,13 +46,13 @@ pub struct Config {
     pub settings: Object,
     #[serde(default)]
     pub checks: CheckConfig,
-    /// `[autoplay]`: per-game defaults for `playtrace autoplay` (command-line flags win).
+    /// `[autoplay]`: per-game defaults for `gruesight autoplay` (command-line flags win).
     #[serde(default)]
     pub autoplay: AutoplayConfig,
-    /// `[judges.<name>]`: judge plugins for `playtrace judge`.
+    /// `[judges.<name>]`: judge plugins for `gruesight judge`.
     #[serde(default)]
     pub judges: std::collections::BTreeMap<String, JudgeConfig>,
-    /// `[policies.<name>]`: autoplay policy plugins (`model` becomes PLAYTRACE_MODEL).
+    /// `[policies.<name>]`: autoplay policy plugins (`model` becomes GRUESIGHT_MODEL).
     #[serde(default)]
     pub policies: std::collections::BTreeMap<String, JudgeConfig>,
     /// `[planners.<name>]`: autoplay planner plugins.
@@ -66,11 +82,11 @@ fn secs<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<f64>, D::Error>
 pub struct JudgeConfig {
     /// Invoked as `cmd... <input-dir> <review.json path>`; must write the review there.
     pub cmd: Vec<String>,
-    /// Recorded in the review and passed as PLAYTRACE_JUDGE_MODEL.
+    /// Recorded in the review and passed as GRUESIGHT_JUDGE_MODEL.
     pub model: Option<String>,
 }
 
-/// `[checks]`: thresholds for `playtrace check` (defaults in the core).
+/// `[checks]`: thresholds for `gruesight check` (defaults in the core).
 #[derive(Debug, Clone, serde::Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct CheckConfig {
@@ -204,7 +220,7 @@ impl Config {
     }
 }
 
-/// A `--plugins` file: only the three plugin tables, same format as in playtrace.toml.
+/// A `--plugins` file: only the three plugin tables, same format as in gruesight.toml.
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PluginFile {
@@ -216,9 +232,9 @@ struct PluginFile {
     planners: std::collections::BTreeMap<String, JudgeConfig>,
 }
 
-pub const PLUGINS_ENV: &str = "PLAYTRACE_PLUGINS";
+pub const PLUGINS_ENV: &str = "GRUESIGHT_PLUGINS";
 
-/// `--plugins` if given, else env PLAYTRACE_PLUGINS (when non-empty).
+/// `--plugins` if given, else env GRUESIGHT_PLUGINS (when non-empty).
 pub fn plugins_path(flag: Option<&Path>) -> Option<PathBuf> {
     flag.map(Path::to_path_buf).or_else(|| {
         std::env::var_os(PLUGINS_ENV)
@@ -237,7 +253,7 @@ fn merge_into(
     for (name, mut jc) in src {
         if dst.contains_key(&name) {
             bail!(
-                "[{kind}.{name}] is defined in both the game's playtrace.toml and {}",
+                "[{kind}.{name}] is defined in both the game's gruesight.toml and {}",
                 file.display()
             );
         }
@@ -262,7 +278,7 @@ pub struct Game {
 
 impl Game {
     pub fn load(dir: &Path) -> Result<Game> {
-        let path = dir.join(FILE);
+        let path = config_path(dir).unwrap_or_else(|| dir.join(FILE));
         let text = std::fs::read_to_string(&path)
             .with_context(|| format!("reading {}", path.display()))?;
         let cfg: Config =
@@ -289,7 +305,7 @@ impl Game {
         })
     }
 
-    /// Merge the policies/planners/judges of a `--plugins` file (or env PLAYTRACE_PLUGINS) into
+    /// Merge the policies/planners/judges of a `--plugins` file (or env GRUESIGHT_PLUGINS) into
     /// this game's. A name defined in both is an error. Relative `cmd` elements that name a file
     /// next to the plugin file (or below its directory) are made absolute, so the file works from any cwd.
     pub fn with_plugins(mut self, flag: Option<&Path>) -> Result<Game> {
@@ -309,7 +325,7 @@ impl Game {
     }
 
     /// `--game` if given, else the nearer of `<run>/..` and `<run>/../..` (the default
-    /// `<game>/runs/<id>` layout) holding playtrace.toml. The search stops there so a stray playtrace.toml higher up never runs.
+    /// `<game>/runs/<id>` layout) holding gruesight.toml. The search stops there so a stray gruesight.toml higher up never runs.
     /// The game's workdir is the run's pinned snapshot when its header has a `build`.
     pub fn for_run(run_dir: &Path, game: Option<&Path>) -> Result<Game> {
         let mut g = Game::for_run_live(run_dir, game)?;
@@ -335,7 +351,7 @@ impl Game {
         Ok(g)
     }
 
-    /// A run that recorded its argv runs with those, not whatever playtrace.toml says now.
+    /// A run that recorded its argv runs with those, not whatever gruesight.toml says now.
     /// Runs from before argv pinning have none and keep the live config.
     fn use_recorded_argv(&mut self, b: &crate::protocol::Build) {
         if b.adapter.is_empty() {
@@ -358,12 +374,7 @@ impl Game {
             return Game::load(g);
         }
         let abs = std::path::absolute(run_dir)?;
-        match abs
-            .ancestors()
-            .skip(1)
-            .take(2)
-            .find(|d| d.join(FILE).is_file())
-        {
+        match abs.ancestors().skip(1).take(2).find(|d| has_config(d)) {
             Some(d) => Game::load(d),
             None => bail!(
                 "no {FILE} one or two levels above {}; pass --game <dir>",

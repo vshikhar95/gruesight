@@ -1,10 +1,10 @@
-//! `playtrace lint`: adapter bring-up checks against the mock adapter.
+//! `gruesight lint`: adapter bring-up checks against the mock adapter.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const BIN: &str = env!("CARGO_BIN_EXE_playtrace");
+const BIN: &str = env!("CARGO_BIN_EXE_gruesight");
 
 fn game(name: &str, flags: &[&str]) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
@@ -17,14 +17,14 @@ fn game(name: &str, flags: &[&str]) -> PathBuf {
     ];
     argv.extend(flags.iter().map(|f| format!("{f:?}")));
     fs::write(
-        dir.join("playtrace.toml"),
+        dir.join("gruesight.toml"),
         format!("adapter = [{}]\n", argv.join(", ")),
     )
     .unwrap();
     dir
 }
 
-/// (exit code, stdout) of `playtrace lint` on a mock with `flags`.
+/// (exit code, stdout) of `gruesight lint` on a mock with `flags`.
 fn lint(name: &str, flags: &[&str]) -> (i32, String) {
     let g = game(name, flags);
     let out = Command::new(BIN)
@@ -115,7 +115,7 @@ fn every_hello_problem_is_listed() {
     fs::write(
         &script,
         r#"import json, sys
-hello = {"protocol": "playtrace/0", "game": "g", "game_version": "1", "tick_rate": 60.0, "screen": {"w": "320", "h": 180},
+hello = {"protocol": "gruesight/1", "game": "g", "game_version": "1", "tick_rate": 60.0, "screen": {"w": "320", "h": 180},
          "buttons": ["a"], "event_kinds": [{"kind": "k", "description": 5}], "capabilities": ["blind"], "starts": ["s"]}
 for line in sys.stdin:
     req = json.loads(line)
@@ -127,7 +127,7 @@ for line in sys.stdin:
     )
     .unwrap();
     fs::write(
-        dir.join("playtrace.toml"),
+        dir.join("gruesight.toml"),
         format!("adapter = [\"python3\", {:?}]\n", script.to_str().unwrap()),
     )
     .unwrap();
@@ -142,7 +142,7 @@ for line in sys.stdin:
     }
 }
 
-/// (exit code, stdout) of `playtrace lint --stress` on a mock with `flags`.
+/// (exit code, stdout) of `gruesight lint --stress` on a mock with `flags`.
 fn stress(name: &str, flags: &[&str], extra: &[&str]) -> (i32, String) {
     let g = game(name, flags);
     let out = Command::new(BIN)
@@ -224,7 +224,7 @@ fn stress_zero_ticks_is_an_error() {
     assert!(!out.contains('✓'), "{out}");
 }
 
-/// (exit code, stdout) of `playtrace lint --probes` on a mock with `flags`.
+/// (exit code, stdout) of `gruesight lint --probes` on a mock with `flags`.
 fn probes(name: &str, flags: &[&str]) -> (i32, String) {
     let g = game(name, flags);
     let out = Command::new(BIN)
@@ -297,11 +297,11 @@ fn probes_conflict_with_stress() {
 #[test]
 fn move_checks_replay_through_the_cli() {
     let dir = game("lint-moves", &[]);
-    let bin = env!("CARGO_BIN_EXE_playtrace");
+    let bin = env!("CARGO_BIN_EXE_gruesight");
     let cli = |args: &[&str]| {
         let o = Command::new(bin)
             .args(args)
-            .env_remove("PLAYTRACE_WORKSPACE")
+            .env_remove("GRUESIGHT_WORKSPACE")
             .output()
             .unwrap();
         assert!(

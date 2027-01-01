@@ -1,7 +1,0 @@
-# playtrace adapter for NXEngine-evo (Cave Story). See PLAYTRACE_NOTES.md.
-adapter = ["sh", "playtrace/run.sh"]
-hash_interval = 50
-
-[renderer]
-# frames for bundles/storyboard: replays the run (cwd = its pinned snapshot) and fails if a recorded hash differs
-frames = ["sh", "playtrace/run.sh", "--frames"]

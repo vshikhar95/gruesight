@@ -1,9 +1,9 @@
-# `playtrace adapter fetch sdlpop`: SDLPoP at this commit, plus the files beside this one.
+# `gruesight adapter fetch sdlpop`: SDLPoP at this commit, plus the files beside this one.
 upstream = "https://github.com/NagyD/SDLPoP"
 commit = "f7be2e939375d369d26e1d10bcdd5ca74d3002a2"
-tree = "f5812db3754fd053d7a689a99ce94f4c7a652642"
+tree = "fb2b28b549c03ab01a582fc277910d15a58b576d"
 
-[needs]   # on the machine that builds and plays it; `playtrace doctor` checks this
+[needs]   # on the machine that builds and plays it; `gruesight doctor` checks this
 programs = ["cc", "pkg-config"]
 libraries = ["sdl2", "SDL2_image"]
 brew = "pkg-config sdl2 sdl2_image"

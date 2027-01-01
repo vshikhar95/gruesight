@@ -1,11 +1,11 @@
-//! `playtrace export-imitation` against the mock adapter, policy and planner.
+//! `gruesight export-imitation` against the mock adapter, policy and planner.
 
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-const BIN: &str = env!("CARGO_BIN_EXE_playtrace");
+const BIN: &str = env!("CARGO_BIN_EXE_gruesight");
 
 fn setup(name: &str) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
@@ -25,7 +25,7 @@ fn setup(name: &str) -> PathBuf {
         cmd("mock_policy.py"),
         cmd("mock_planner.py"),
     );
-    fs::write(dir.join("playtrace.toml"), toml).unwrap();
+    fs::write(dir.join("gruesight.toml"), toml).unwrap();
     dir
 }
 
@@ -290,9 +290,9 @@ fn last_example_equals_the_policy_input_left_on_disk() {
 fn every_example_equals_what_its_policy_call_saw() {
     // run the mock policy with --record so every input it was given is kept, then compare all
     let g = setup("im_input_all");
-    let toml = fs::read_to_string(g.join("playtrace.toml")).unwrap();
+    let toml = fs::read_to_string(g.join("gruesight.toml")).unwrap();
     fs::write(
-        g.join("playtrace.toml"),
+        g.join("gruesight.toml"),
         toml.replace("mock_policy.py\"]", "mock_policy.py\", \"--record\"]"),
     )
     .unwrap();
@@ -319,9 +319,9 @@ fn every_example_equals_what_its_policy_call_saw() {
 #[test]
 fn resumed_segments_with_their_own_window_and_cadence_match_too() {
     let g = setup("im_input_resume");
-    let toml = fs::read_to_string(g.join("playtrace.toml")).unwrap();
+    let toml = fs::read_to_string(g.join("gruesight.toml")).unwrap();
     fs::write(
-        g.join("playtrace.toml"),
+        g.join("gruesight.toml"),
         toml.replace("mock_policy.py\"]", "mock_policy.py\", \"--record\"]"),
     )
     .unwrap();
@@ -531,7 +531,7 @@ fn pinned_runs_export_their_build_commit() {
     let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
     fs::copy(tests.join("mock_adapter.py"), dir.join("adapter.py")).unwrap();
     fs::write(
-        dir.join("playtrace.toml"),
+        dir.join("gruesight.toml"),
         format!("adapter = [\"python3\", \"adapter.py\"]\nhash_interval = 30\n\n[policies.mock]\ncmd = [\"python3\", {:?}]\n", tests.join("mock_policy.py").to_str().unwrap()),
     )
     .unwrap();
@@ -559,7 +559,7 @@ fn pinned_runs_export_their_build_commit() {
     let run = |args: &[&str]| {
         let o = Command::new(BIN)
             .args(args)
-            .env("PLAYTRACE_CACHE", &cache)
+            .env("GRUESIGHT_CACHE", &cache)
             .output()
             .unwrap();
         assert!(
@@ -736,9 +736,9 @@ fn act_examples_get_success_and_fail_results_and_the_short_outcome_stays() {
 // ---- buttons action space ----
 
 fn buttons_autoplay_run(g: &Path, policy_flags: &str) -> PathBuf {
-    let toml = fs::read_to_string(g.join("playtrace.toml")).unwrap();
+    let toml = fs::read_to_string(g.join("gruesight.toml")).unwrap();
     fs::write(
-        g.join("playtrace.toml"),
+        g.join("gruesight.toml"),
         toml.replace(
             "mock_policy.py\"]",
             &format!("mock_policy.py\", {policy_flags}]"),

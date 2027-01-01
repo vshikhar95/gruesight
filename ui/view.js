@@ -1,5 +1,5 @@
 "use strict";
-// playtrace view: renders the page from the JSON in #data. Every string that came from a run (commands,
+// gruesight view: renders the page from the JSON in #data. Every string that came from a run (commands,
 // observations, notes, event data, reports, model ids) goes in through el()/textContent, never as markup.
 const D = JSON.parse(document.getElementById("data").textContent);
 const NS = "http://www.w3.org/2000/svg";
@@ -51,7 +51,7 @@ function copyRow(label, text) {
 
 function footer() {
   const f = D.footer;
-  return el("div", "foot", `generated ${f.generated_at} - playtrace core ${f.core_sha || "unknown"}`);
+  return el("div", "foot", `generated ${f.generated_at} - gruesight core ${f.core_sha || "unknown"}`);
 }
 
 const runHref = (id) => (D.generated || []).includes(id) ? `${D.root || ""}runs/${id}/index.html` : null;
@@ -284,7 +284,7 @@ function gamePage() {
     for (const r of shown) {
       const tr = el("tr");
       cols.forEach(([, show, , numeric], i) => tr.append(el("td", (numeric ? "num " : "") + (i === 0 ? "mono" : "") + (i < 2 ? " nowrap" : ""), i === 0 ? runLink(r.run, show(r)) : String(show(r)))));
-      tr.append(el("td", null, runHref(r.run) ? runLink(r.run, "open") : copyRow("", `playtrace view ${D.runs_rel}/${r.run.split("/")[1]}`)));
+      tr.append(el("td", null, runHref(r.run) ? runLink(r.run, "open") : copyRow("", `gruesight view ${D.runs_rel}/${r.run.split("/")[1]}`)));
       body.append(tr);
     }
   }

@@ -1,5 +1,5 @@
 name: Bug report
-description: Report a bug, replay mismatch, or crash in playtrace
+description: Report a bug, replay mismatch, or crash in gruesight
 labels: ["bug"]
 body:
   - type: markdown
@@ -25,8 +25,8 @@ body:
     id: environment
     attributes:
       label: Environment
-      description: OS, playtrace version/commit, and adapter/game (if applicable).
-      placeholder: "macOS 15 arm64, playtrace v0.1.0, brogue"
+      description: OS, gruesight version/commit, and adapter/game (if applicable).
+      placeholder: "macOS 15 arm64, gruesight v0.1.0, brogue"
     validations:
       required: true
   - type: textarea

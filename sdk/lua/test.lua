@@ -1,11 +1,11 @@
 -- Self-tests for the Lua SDK:  luajit sdk/lua/test.lua   (any cwd; also runs on plain Lua 5.1 + LuaJIT's bit/ffi optional)
 local here = debug.getinfo(1, "S").source:match("^@(.*/)") or "./"
 package.path = here .. "?.lua;" .. here .. "?/init.lua;" .. package.path
-local json = require("playtrace.json")
-local canonical = require("playtrace.canonical")
-local run = require("playtrace.run")
-local Stub = require("playtrace.love.stub")
-local Capture = require("playtrace.love.capture")
+local json = require("gruesight.json")
+local canonical = require("gruesight.canonical")
+local run = require("gruesight.run")
+local Stub = require("gruesight.love.stub")
+local Capture = require("gruesight.love.capture")
 
 local passed = 0
 local function eq(got, want, label)
@@ -70,7 +70,7 @@ eq(canonical.hash_pure("foobar"), "85944171f73967e8", "pure-Lua fnv vector")
 eq(canonical.hash_pure(dump_a), canonical.hash(dump_a), "pure Lua and native hash agree")
 local interpreter = arg and arg[-1] or "luajit"
 local snippet = string.format(
-  "package.path=%q..package.path; local c=require('playtrace.canonical'); local t={}; for i=1,300 do t['k'..i]={i,{x=i/7}} end; io.write(c.hash_of(t))",
+  "package.path=%q..package.path; local c=require('gruesight.canonical'); local t={}; for i=1,300 do t['k'..i]={i,{x=i/7}} end; io.write(c.hash_of(t))",
   here .. "?.lua;")
 local p = io.popen(interpreter .. " -e '" .. snippet:gsub("'", "'\\''") .. "'")
 local other = p:read("*a"); p:close()

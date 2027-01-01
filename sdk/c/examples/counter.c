@@ -1,7 +1,7 @@
-/* A toy playtrace adapter on playtrace.h: hold UP / DOWN to count, CONFIRM to reset.
- *   cc -std=c99 -Wall -I sdk/c sdk/c/examples/counter.c -o counter     (playtrace.toml: adapter = ["./counter"]) */
-#define PLAYTRACE_IMPLEMENTATION
-#include "playtrace.h"
+/* A toy gruesight adapter on gruesight.h: hold UP / DOWN to count, CONFIRM to reset.
+ *   cc -std=c99 -Wall -I sdk/c sdk/c/examples/counter.c -o counter     (gruesight.toml: adapter = ["./counter"]) */
+#define GRUESIGHT_IMPLEMENTATION
+#include "gruesight.h"
 #include <stdio.h>
 
 #define TICK_RATE 60
@@ -27,7 +27,7 @@ static int on_hello(void *gp, pt_w *w) {
     static const char *caps[] = {"blind", "assisted", "state_dump"}, *starts[] = {"zero", "ten"};
     (void)gp;
     pt_w_begin_object(w);
-    pt_w_kstr(w, "protocol", "playtrace/1"); pt_w_kstr(w, "game", "counter-c"); pt_w_kstr(w, "game_version", "1");
+    pt_w_kstr(w, "protocol", "gruesight/1"); pt_w_kstr(w, "game", "counter-c"); pt_w_kstr(w, "game_version", "1");
     pt_w_kint(w, "tick_rate", TICK_RATE);
     pt_w_key(w, "screen"); pt_w_begin_object(w); pt_w_kint(w, "w", 160); pt_w_kint(w, "h", 90); pt_w_end_object(w);
     pt_w_key(w, "buttons"); pt_w_str_array(w, BUTTONS, NBUTTONS);

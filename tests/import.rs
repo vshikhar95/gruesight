@@ -1,4 +1,4 @@
-//! `playtrace import`: a legacy run directory (no `run.id`) becomes a stored run in a new directory.
+//! `gruesight import`: a legacy run directory (no `run.id`) becomes a stored run in a new directory.
 //! The legacy fixture is built with the current binary: a run played on the mock game, then its `run.id` deleted
 //! and a fresh workspace used, which leaves a directory shaped like a legacy run. All through the binary.
 
@@ -7,7 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-const BIN: &str = env!("CARGO_BIN_EXE_playtrace");
+const BIN: &str = env!("CARGO_BIN_EXE_gruesight");
 const FILES: [&str; 3] = ["inputs.jsonl", "trace.jsonl", "hashes.jsonl"];
 
 fn game(name: &str) -> PathBuf {
@@ -25,7 +25,7 @@ fn game_with(name: &str, flags: &[&str]) -> PathBuf {
     ];
     argv.extend(flags.iter().map(|f| format!("{f:?}")));
     fs::write(
-        dir.join("playtrace.toml"),
+        dir.join("gruesight.toml"),
         format!(
             "adapter = [{}]\nhash_interval = 30\n\n[settings]\nspeed = 2\n",
             argv.join(", ")
@@ -38,7 +38,7 @@ fn game_with(name: &str, flags: &[&str]) -> PathBuf {
 fn pt(ws: &Path, args: &[&str]) -> Output {
     Command::new(BIN)
         .args(args)
-        .env("PLAYTRACE_WORKSPACE", ws)
+        .env("GRUESIGHT_WORKSPACE", ws)
         .output()
         .unwrap()
 }
@@ -152,7 +152,7 @@ fn legacy_import_keeps_input_grain() {
         ))
     );
 
-    let c = Connection::open(ws.path().join("playtrace.db")).unwrap();
+    let c = Connection::open(ws.path().join("gruesight.db")).unwrap();
     let id = run_id(&new);
     let (grain, head, tick, closed, reason): (String, u64, u64, bool, String) = c
         .query_row(
@@ -272,7 +272,7 @@ fn a_missing_last_hash_is_computed_and_forking_works() {
     .unwrap();
     let ws = fresh_ws();
     let new = imported(ws.path(), &g, &old, &[]);
-    let c = Connection::open(ws.path().join("playtrace.db")).unwrap();
+    let c = Connection::open(ws.path().join("gruesight.db")).unwrap();
     let n: i64 = c
         .query_row(
             "SELECT count(*) FROM hashes WHERE run_id = ?1 AND tick = 11",
@@ -376,8 +376,8 @@ fn a_directory_whose_replay_differs_is_refused_and_nothing_is_inserted() {
         .exists(),
         "no directory is left behind"
     );
-    if ws.path().join("playtrace.db").exists() {
-        let c = Connection::open(ws.path().join("playtrace.db")).unwrap();
+    if ws.path().join("gruesight.db").exists() {
+        let c = Connection::open(ws.path().join("gruesight.db")).unwrap();
         let n: i64 = c
             .query_row("SELECT count(*) FROM runs", [], |r| r.get(0))
             .unwrap();
@@ -508,7 +508,7 @@ fn a_stored_run_is_not_imported() {
 }
 
 fn rows(ws: &Path) -> i64 {
-    Connection::open(ws.join("playtrace.db"))
+    Connection::open(ws.join("gruesight.db"))
         .unwrap()
         .query_row("SELECT count(*) FROM runs", [], |r| r.get(0))
         .unwrap()
@@ -645,7 +645,7 @@ fn an_adapter_error_end_is_imported_as_adapter_failed() {
             .strip_prefix("run ")
             .unwrap(),
     );
-    let c = Connection::open(ws.path().join("playtrace.db")).unwrap();
+    let c = Connection::open(ws.path().join("gruesight.db")).unwrap();
     let reason: String = c
         .query_row(
             "SELECT end_reason FROM runs WHERE id = ?1",
@@ -741,7 +741,7 @@ fn a_fork_child_is_imported_as_a_plain_run_and_says_so() {
             .strip_prefix("run ")
             .unwrap(),
     );
-    let c = Connection::open(ws.path().join("playtrace.db")).unwrap();
+    let c = Connection::open(ws.path().join("gruesight.db")).unwrap();
     let parent_run: Option<String> = c
         .query_row(
             "SELECT parent_run FROM runs WHERE id = ?1",
@@ -771,7 +771,7 @@ fn a_legacy_directory_with_no_wall_file_imports_without_wall_times() {
     fs::remove_file(old.join("wall.jsonl")).unwrap();
     let ws = fresh_ws();
     let new = imported(ws.path(), &g, &old, &[]);
-    let c = Connection::open(ws.path().join("playtrace.db")).unwrap();
+    let c = Connection::open(ws.path().join("gruesight.db")).unwrap();
     let nulls: i64 = c.query_row("SELECT count(*) FROM steps WHERE run_id = ?1 AND wall_start IS NULL AND wall_end IS NULL", [run_id(&new)], |r| r.get(0)).unwrap();
     assert_eq!(nulls, 2);
     assert!(!new.join("wall.jsonl").exists());

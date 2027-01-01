@@ -1,2 +1,0 @@
-adapter = ["luajit", "tools/playtrace/adapter.lua"]
-runs_dir = "runs"

@@ -7,23 +7,23 @@ use std::path::Path;
 pub fn install(game: &Path, example: bool) -> Result<()> {
     let mut files = vec![
         (
-            "playtrace-sdk.mjs",
-            include_str!("../sdk/js/playtrace-sdk.mjs"),
+            "gruesight-sdk.mjs",
+            include_str!("../sdk/js/gruesight-sdk.mjs"),
         ),
         (
-            "playtrace-adapter.mjs",
+            "gruesight-adapter.mjs",
             if example {
-                include_str!("../sdk/js/playtrace-adapter.mjs")
+                include_str!("../sdk/js/gruesight-adapter.mjs")
             } else {
                 include_str!("../sdk/js/adapter-template.mjs")
             },
         ),
         (
-            "playtrace.toml",
+            "gruesight.toml",
             if example {
-                include_str!("../sdk/js/playtrace.toml")
+                include_str!("../sdk/js/gruesight.toml")
             } else {
-                "adapter = [\"node\", \"playtrace-adapter.mjs\"]\n"
+                "adapter = [\"node\", \"gruesight-adapter.mjs\"]\n"
             },
         ),
     ];
@@ -55,11 +55,11 @@ pub fn install(game: &Path, example: bool) -> Result<()> {
     }
     if !example {
         println!(
-            "Connect playtrace-adapter.mjs to your game's reset, update and screen functions."
+            "Connect gruesight-adapter.mjs to your game's reset, update and screen functions."
         );
     }
     println!(
-        "Adapter installed in {}. Run playtrace lint on this directory.",
+        "Adapter installed in {}. Run gruesight lint on this directory.",
         game.display()
     );
     Ok(())

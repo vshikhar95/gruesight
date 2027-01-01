@@ -1,0 +1,43 @@
+#!/bin/sh
+# The plugin's `gruesight` command: runs the release binary of the plugin's own version, downloading it on first use.
+# Claude Code puts a plugin's bin/ folder on the PATH of the shell it runs commands in, so nothing has to be installed by hand.
+# Inside a source checkout that has been built, target/release/gruesight is used instead.
+# env: GRUESIGHT_RELEASES (default the GitHub releases of this repository; tests use a file:// folder), XDG_CACHE_HOME
+set -eu
+die() { echo "gruesight launcher: $*" >&2; exit 1; }
+SELF=$0
+while [ -L "$SELF" ]; do L=$(readlink "$SELF"); case $L in /*) SELF=$L;; *) SELF=$(dirname "$SELF")/$L;; esac; done
+ROOT=$(cd "$(dirname "$SELF")/.." && pwd)
+[ ! -x "$ROOT/target/release/gruesight" ] || exec "$ROOT/target/release/gruesight" "$@"
+
+VERSION=$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' "$ROOT/.claude-plugin/plugin.json")
+[ -n "$VERSION" ] || die "no version in $ROOT/.claude-plugin/plugin.json"
+case $(uname -s)-$(uname -m) in
+  Linux-x86_64) TARGET=x86_64-unknown-linux-musl;;
+  Linux-aarch64 | Linux-arm64) TARGET=aarch64-unknown-linux-musl;;
+  Darwin-arm64) TARGET=aarch64-apple-darwin;;
+  Darwin-x86_64) TARGET=x86_64-apple-darwin;;
+  *) die "no prebuilt binary for $(uname -s) $(uname -m): clone the repository and run cargo build --release";;
+esac
+CACHE=${XDG_CACHE_HOME:-${HOME:?}/.cache}/gruesight-bin   # not ~/.cache/gruesight: `gruesight cache prune` owns that one
+BIN=$CACHE/$VERSION-$TARGET/gruesight
+if [ ! -x "$BIN" ]; then
+  URL=${GRUESIGHT_RELEASES:-https://github.com/vshikhar95/gruesight/releases/download}/v$VERSION
+  NAME=gruesight-$TARGET.tar.gz
+  mkdir -p "$CACHE"
+  TMP=$(mktemp -d "$CACHE/.download.XXXXXX")
+  trap 'rm -rf "$TMP"' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM
+  echo "gruesight launcher: downloading gruesight $VERSION for $TARGET" >&2
+  for f in "$NAME" SHA256SUMS; do
+    # the file is checked too: macOS's own curl can exit 0 after a failed download when --retry is given
+    { curl -fsSL --retry 3 -o "$TMP/$f" "$URL/$f" && [ -s "$TMP/$f" ]; } || die "cannot download $URL/$f (is v$VERSION released? otherwise build from source: cargo build --release)"
+  done
+  WANT=$(awk -v n="$NAME" '$2 == n { print $1 }' "$TMP/SHA256SUMS")
+  if command -v sha256sum > /dev/null; then GOT=$(sha256sum "$TMP/$NAME"); else GOT=$(shasum -a 256 "$TMP/$NAME"); fi
+  [ "${GOT%% *}" = "${WANT:-none listed}" ] || die "$NAME does not match its checksum in SHA256SUMS: nothing was installed"
+  tar -xzf "$TMP/$NAME" -C "$TMP" gruesight
+  mkdir -p "$(dirname "$BIN")"
+  mv -f "$TMP/gruesight" "$BIN"   # a rename on one filesystem: two first runs at once both end with a whole file
+  rm -rf "$TMP"; trap - EXIT INT TERM
+fi
+exec "$BIN" "$@"

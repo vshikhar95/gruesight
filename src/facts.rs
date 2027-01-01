@@ -283,7 +283,7 @@ pub fn line_is_told(l: &Line) -> bool {
         .is_some_and(|r| r.starts_with(TOLD.trim_end()))
 }
 
-/// The profile of a new run: the explicit `profile` key of playtrace.toml, else `platformer/0` when the
+/// The profile of a new run: the explicit `profile` key of gruesight.toml, else `platformer/0` when the
 /// adapter declares the flight kinds that EXPERIENCE reads.
 pub fn infer_profile(explicit: Option<&str>, kinds: &[EventKindDecl]) -> Option<String> {
     match explicit {

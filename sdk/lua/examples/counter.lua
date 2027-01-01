@@ -1,9 +1,9 @@
--- A toy playtrace adapter on the Lua SDK: hold UP / DOWN to count, CONFIRM to reset the counter.
---   luajit sdk/lua/examples/counter.lua        (the core runs this from playtrace.toml)
+-- A toy gruesight adapter on the Lua SDK: hold UP / DOWN to count, CONFIRM to reset the counter.
+--   luajit sdk/lua/examples/counter.lua        (the core runs this from gruesight.toml)
 local here = debug.getinfo(1, "S").source:match("^@(.*/)") or "./"
 local sdk = here .. "../"
 package.path = sdk .. "?.lua;" .. sdk .. "?/init.lua;" .. package.path
-local playtrace = require("playtrace")
+local gruesight = require("gruesight")
 
 local TICK_RATE = 60
 local BUTTONS = { "up", "down", "confirm" }
@@ -13,7 +13,7 @@ local ops = {}
 
 function ops.hello()
   return {
-    protocol = "playtrace/1", game = "counter", game_version = "1", tick_rate = TICK_RATE,
+    protocol = "gruesight/1", game = "counter", game_version = "1", tick_rate = TICK_RATE,
     screen = { w = 160, h = 90 }, buttons = BUTTONS, capabilities = { "blind", "assisted", "state_dump" }, starts = { "zero", "ten" },
     event_kinds = { { kind = "count", description = "the counter changed", fields = { value = "new value" } } },
   }
@@ -25,7 +25,7 @@ function ops.reset(req)
 end
 
 function ops.step(req)
-  if not game then playtrace.fail("bad_request", "reset first") end
+  if not game then gruesight.fail("bad_request", "reset first") end
   local held, events = {}, {}
   for _, b in ipairs(req.buttons or {}) do held[b] = true end
   for _ = 1, req.frames do
@@ -38,18 +38,18 @@ function ops.step(req)
     game.prev = held
     if game.count ~= before then events[#events + 1] = { tick = game.tick, kind = "count", data = { value = game.count } } end
   end
-  return { tick = game.tick, events = playtrace.json.array(events) }
+  return { tick = game.tick, events = gruesight.json.array(events) }
 end
 
 function ops.perceive(req)
-  if not game then playtrace.fail("bad_request", "reset first") end
-  -- every line says where it comes from; playtrace.perception renders `text` from `lines`
-  local lines = { playtrace.game("The counter shows " .. game.count .. ".") }
-  if req.mode == "assisted" then lines[#lines + 1] = playtrace.game("(tick " .. game.tick .. ")") end
-  return playtrace.perception({ tick = game.tick, t_ms = game.tick * 1000 / TICK_RATE, mode = req.mode, lines = lines })
+  if not game then gruesight.fail("bad_request", "reset first") end
+  -- every line says where it comes from; gruesight.perception renders `text` from `lines`
+  local lines = { gruesight.game("The counter shows " .. game.count .. ".") }
+  if req.mode == "assisted" then lines[#lines + 1] = gruesight.game("(tick " .. game.tick .. ")") end
+  return gruesight.perception({ tick = game.tick, t_ms = game.tick * 1000 / TICK_RATE, mode = req.mode, lines = lines })
 end
 
--- state_hash and state_dump are derived from this table by playtrace.run
+-- state_hash and state_dump are derived from this table by gruesight.run
 function ops.state_table() return game or {} end
 
-playtrace.run(ops)
+gruesight.run(ops)

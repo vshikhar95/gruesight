@@ -1,4 +1,4 @@
-//! `playtrace daemon`: a live adapter per run behind a Unix socket; `act` falls back to replay.
+//! `gruesight daemon`: a live adapter per run behind a Unix socket; `act` falls back to replay.
 
 mod common;
 use common::{BIN, ok, pt};
@@ -234,7 +234,7 @@ fn idle_daemon_exits_after_its_workspace_is_deleted() {
     let (ws, run) = short_workspace_run("dm_ws_gone");
     let o = pt_env(
         &["daemon", "start", &run, "--idle-secs", "1"],
-        &[("PLAYTRACE_WORKSPACE", ws.path().to_str().unwrap())],
+        &[("GRUESIGHT_WORKSPACE", ws.path().to_str().unwrap())],
     );
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let log = file(&run, "daemon.log");
@@ -265,7 +265,7 @@ fn quit_the_store_refuses_does_not_say_closed() {
     let run = new_run(&g);
     let o = pt_env(
         &["daemon", "start", &run],
-        &[("PLAYTRACE_FAILPOINT", "close_error")],
+        &[("GRUESIGHT_FAILPOINT", "close_error")],
     );
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     act(&run, "hold right 10");
@@ -308,7 +308,7 @@ fn set_flags(g: &Path, flags: &[&str]) {
     ];
     argv.extend(flags.iter().map(|f| format!("{f:?}")));
     fs::write(
-        g.join("playtrace.toml"),
+        g.join("gruesight.toml"),
         format!(
             "adapter = [{}]\nhash_interval = 30\n\n[settings]\nspeed = 2\n",
             argv.join(", ")
@@ -369,7 +369,7 @@ fn step(sock: &str, prior: u64, action: &str) -> Value {
 }
 
 fn db(g: &Path) -> rusqlite::Connection {
-    rusqlite::Connection::open(g.join("runs/playtrace.db")).unwrap()
+    rusqlite::Connection::open(g.join("runs/gruesight.db")).unwrap()
 }
 
 fn n_steps(g: &Path) -> i64 {
@@ -533,7 +533,7 @@ fn retry_returns_saved_receipt() {
     let run = new_run(&g);
     let _stop = StopOnDrop(run.clone());
     // The daemon commits the step and dies before it answers.
-    start_env(&run, &[("PLAYTRACE_FAILPOINT", "abort_after_commit")]);
+    start_env(&run, &[("GRUESIGHT_FAILPOINT", "abort_after_commit")]);
     let s = sock(&run);
     assert!(
         raw(
@@ -568,7 +568,7 @@ fn retry_returns_saved_receipt() {
 fn the_act_client_prints_the_saved_receipt_after_a_lost_reply() {
     let g = game("dm_lost");
     let run = new_run(&g);
-    start_env(&run, &[("PLAYTRACE_FAILPOINT", "abort_after_commit")]);
+    start_env(&run, &[("GRUESIGHT_FAILPOINT", "abort_after_commit")]);
     // `act` asked the daemon for the head, sent the step, and got no reply: it looks the step up before it replays.
     let o = pt(&["act", &run, "hold right 6"]);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
@@ -816,7 +816,7 @@ fn second_daemon_becomes_client() {
         String::from_utf8_lossy(&o.stderr)
     );
     assert!(
-        String::from_utf8_lossy(&o.stderr).contains("playtrace daemon stop"),
+        String::from_utf8_lossy(&o.stderr).contains("gruesight daemon stop"),
         "the message says how to stop the holder: {}",
         String::from_utf8_lossy(&o.stderr)
     );
@@ -1005,7 +1005,7 @@ fn the_kill_cannot_race_a_commit_that_landed() {
     let g = game("dm_fence_after");
     let run = new_run_cfg(&g, "[store]\nstep_deadline_secs = 3\n");
     let _stop = StopOnDrop(run.clone());
-    start_env(&run, &[("PLAYTRACE_FAILPOINT", "slow_after_fence")]);
+    start_env(&run, &[("GRUESIGHT_FAILPOINT", "slow_after_fence")]);
     let s = sock(&run);
     let t = Instant::now();
     let r = step(&s, 0, "hold right 6");
@@ -1029,7 +1029,7 @@ fn the_kill_that_comes_first_wins_the_fence() {
     // The call is done and sealed, then sits for 6 s before the fence; the deadline (3 s) passes first.
     let g = game("dm_fence_before");
     let run = new_run_cfg(&g, "[store]\nstep_deadline_secs = 3\n");
-    start_env(&run, &[("PLAYTRACE_FAILPOINT", "slow_before_fence")]);
+    start_env(&run, &[("GRUESIGHT_FAILPOINT", "slow_before_fence")]);
     let s = sock(&run);
     let daemon = daemon_pid(&s);
     let r = step(&s, 0, "hold right 6");
@@ -1120,7 +1120,7 @@ fn sigkill_after_engine_step_leaves_head() {
     // The daemon dies between the engine's step (files appended) and the commit.
     start_env(
         &run,
-        &[("PLAYTRACE_FAILPOINT", "after_append_before_commit")],
+        &[("GRUESIGHT_FAILPOINT", "after_append_before_commit")],
     );
     assert!(
         raw(
@@ -1173,14 +1173,14 @@ fn rebuild_has_its_own_budget() {
     assert!(status(&run).0);
 }
 
-/// `StopOnDrop` for a run whose workspace is named by PLAYTRACE_WORKSPACE (run, workspace). Declare it after the
+/// `StopOnDrop` for a run whose workspace is named by GRUESIGHT_WORKSPACE (run, workspace). Declare it after the
 /// workspace's TempDir, so it drops first.
 struct StopInWorkspace(String, String);
 impl Drop for StopInWorkspace {
     fn drop(&mut self) {
         let _ = pt_env(
             &["daemon", "stop", &self.0],
-            &[("PLAYTRACE_WORKSPACE", &self.1)],
+            &[("GRUESIGHT_WORKSPACE", &self.1)],
         );
     }
 }
@@ -1195,7 +1195,7 @@ fn long_workspace_path_socket_fits() {
     }
     fs::create_dir_all(&ws).unwrap();
     assert!(ws.as_os_str().len() > 200);
-    let env = [("PLAYTRACE_WORKSPACE", ws.to_str().unwrap())];
+    let env = [("GRUESIGHT_WORKSPACE", ws.to_str().unwrap())];
     let o = pt_env(&["workspace", "init"], &env);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let o = pt_env(&["new", g.to_str().unwrap(), "--seed", "7"], &env);
@@ -1212,7 +1212,7 @@ fn long_workspace_path_socket_fits() {
         .to_string();
     assert!(path.len() <= 103, "{} bytes: {path}", path.len());
     assert!(
-        path.starts_with("/tmp/playtrace-sockets-"),
+        path.starts_with("/tmp/gruesight-sockets-"),
         "a workspace path too long for a socket name falls back to /tmp: {path}"
     );
     assert!(path.rsplit('/').next().unwrap().starts_with("pt-") && path.ends_with(".sock"));
@@ -1242,7 +1242,7 @@ fn long_workspace_path_socket_fits() {
     );
 }
 
-/// A run in a workspace of a SHORT path (a fresh directory under /tmp), so its sockets fit in `<workspace>/sockets`; the workspace is named by PLAYTRACE_WORKSPACE.
+/// A run in a workspace of a SHORT path (a fresh directory under /tmp), so its sockets fit in `<workspace>/sockets`; the workspace is named by GRUESIGHT_WORKSPACE.
 fn short_workspace_run(name: &str) -> (tempfile::TempDir, String) {
     let ws = tempfile::Builder::new()
         .prefix("pt")
@@ -1250,13 +1250,13 @@ fn short_workspace_run(name: &str) -> (tempfile::TempDir, String) {
         .unwrap(); // short by construction: a long TMPDIR cannot push the sockets to the fallback
     let w = ws.path().to_str().unwrap();
     assert!(
-        pt_env(&["workspace", "init"], &[("PLAYTRACE_WORKSPACE", w)])
+        pt_env(&["workspace", "init"], &[("GRUESIGHT_WORKSPACE", w)])
             .status
             .success()
     );
     let o = pt_env(
         &["new", game(name).to_str().unwrap(), "--seed", "7"],
-        &[("PLAYTRACE_WORKSPACE", w)],
+        &[("GRUESIGHT_WORKSPACE", w)],
     );
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let run = String::from_utf8_lossy(&o.stdout)
@@ -1279,11 +1279,11 @@ fn socket_directory_ignores_tmpdir_and_xdg_runtime_dir() {
     let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let (ta, xb) = (a.path().to_str().unwrap(), b.path().to_str().unwrap());
     let a_env = [
-        ("PLAYTRACE_WORKSPACE", wsv),
+        ("GRUESIGHT_WORKSPACE", wsv),
         ("TMPDIR", ta),
         ("XDG_RUNTIME_DIR", ta),
     ];
-    let b_env = [("PLAYTRACE_WORKSPACE", wsv), ("TMPDIR", xb)]; // XDG_RUNTIME_DIR unset
+    let b_env = [("GRUESIGHT_WORKSPACE", wsv), ("TMPDIR", xb)]; // XDG_RUNTIME_DIR unset
     let sock_of = |env: &[(&str, &str)]| {
         String::from_utf8_lossy(&pt_env(&["daemon", "socket", &run], env).stdout)
             .trim()
@@ -1291,11 +1291,11 @@ fn socket_directory_ignores_tmpdir_and_xdg_runtime_dir() {
     };
     let sock = sock_of(&a_env);
     assert_eq!(sock, sock_of(&b_env));
-    assert_eq!(sock, sock_of(&[("PLAYTRACE_WORKSPACE", wsv)]));
+    assert_eq!(sock, sock_of(&[("GRUESIGHT_WORKSPACE", wsv)]));
     // `ws/.` names the same directory as `ws`
     assert_eq!(
         sock,
-        sock_of(&[("PLAYTRACE_WORKSPACE", &format!("{wsv}/."))])
+        sock_of(&[("GRUESIGHT_WORKSPACE", &format!("{wsv}/."))])
     );
     assert_eq!(
         Path::new(&sock).parent().unwrap(),
@@ -1315,7 +1315,7 @@ fn a_sockets_directory_that_is_not_private_is_refused() {
     let (ws, run) = short_workspace_run("dm_sockets_dir");
     let w = ws.path().to_str().unwrap();
     let dir = fs::canonicalize(ws.path()).unwrap().join("sockets");
-    let pt = |a: &[&str]| pt_env(a, &[("PLAYTRACE_WORKSPACE", w)]);
+    let pt = |a: &[&str]| pt_env(a, &[("GRUESIGHT_WORKSPACE", w)]);
     let _stop = StopInWorkspace(run.clone(), w.into());
     // group-writable
     fs::create_dir(&dir).unwrap();
@@ -1451,7 +1451,7 @@ fn run_counts_accepts_a_run_directory() {
         .to_string();
     let o = pt_env(
         &["run-counts", &id],
-        &[("PLAYTRACE_WORKSPACE", g.join("runs").to_str().unwrap())],
+        &[("GRUESIGHT_WORKSPACE", g.join("runs").to_str().unwrap())],
     );
     let by_id: Value = serde_json::from_slice(&o.stdout).unwrap();
     assert_eq!(by_dir, by_id);
@@ -1666,7 +1666,7 @@ fn a_failed_close_is_not_reported_as_run_closed() {
     // the reply must be `failed`, never `run_closed`.
     let (g, _pidfile) = wedged_game("dm_close_refused");
     let run = new_run_cfg(&g, "[store]\nstep_deadline_secs = 3\n");
-    start_env(&run, &[("PLAYTRACE_FAILPOINT", "close_failed_error")]);
+    start_env(&run, &[("GRUESIGHT_FAILPOINT", "close_failed_error")]);
     let s = sock(&run);
     let r = step(&s, 0, "hold right 30"); // wedges at tick 25
     assert_eq!(r["err"], "failed", "{r}");
@@ -1686,7 +1686,7 @@ fn a_close_that_landed_is_reported_even_if_the_rebuild_after_it_failed() {
     let run = new_run_cfg(&g, "");
     start_env(
         &run,
-        &[("PLAYTRACE_FAILPOINT", "rebuild_error_after_close")],
+        &[("GRUESIGHT_FAILPOINT", "rebuild_error_after_close")],
     );
     let s = sock(&run);
     let r = raw(&s, json!({"op": "close", "reason": "closed_by_harness"})).unwrap();
@@ -1981,7 +1981,7 @@ fn the_one_shot_path_does_not_call_an_open_run_adapter_failed() {
     let run = new_run_cfg(&g, "");
     let o = pt_env(
         &["act", &run, "hold right 30"],
-        &[("PLAYTRACE_FAILPOINT", "close_failed_error")],
+        &[("GRUESIGHT_FAILPOINT", "close_failed_error")],
     );
     assert!(!o.status.success());
     let e = String::from_utf8_lossy(&o.stderr);

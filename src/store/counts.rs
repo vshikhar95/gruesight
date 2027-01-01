@@ -91,7 +91,7 @@ pub fn death_ticks(c: &Connection, run: &str) -> Result<Vec<u64>> {
 
 /// The counts of a closed run and the sha of its export, from one read transaction.
 /// An open run is refused: its counts are not final.
-/// The exit status of `playtrace run-counts` when the run is still open: the one answer a caller (the relay) may act on ("close it first"). Every other failure exits 1.
+/// The exit status of `gruesight run-counts` when the run is still open: the one answer a caller (the relay) may act on ("close it first"). Every other failure exits 1.
 pub const RUN_OPEN_EXIT: i32 = 3;
 
 /// `run_counts` of a run that is not closed yet.

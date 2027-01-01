@@ -1,6 +1,6 @@
-/* Unit tests for playtrace.h:  cc -std=c99 -Wall -Wextra -I sdk/c sdk/c/test.c -o test && ./test */
-#define PLAYTRACE_IMPLEMENTATION
-#include "playtrace.h"
+/* Unit tests for gruesight.h:  cc -std=c99 -Wall -Wextra -I sdk/c sdk/c/test.c -o test && ./test */
+#define GRUESIGHT_IMPLEMENTATION
+#include "gruesight.h"
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>

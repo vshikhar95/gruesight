@@ -1,4 +1,4 @@
-//! `playtrace prompt`: the one renderer of player prompts. Templates are compiled in (src/prompts/), so they follow the pinned binary.
+//! `gruesight prompt`: the one renderer of player prompts. Templates are compiled in (src/prompts/), so they follow the pinned binary.
 
 use anyhow::{Result, bail};
 use serde_json::json;
@@ -7,7 +7,7 @@ const CONTINUING: &str =
     "The run is already in progress; it continues from wherever the previous session stopped.\n";
 const RELAY_NOTEBOOK: &str =
     "A notebook for this game persists across runs; read it or add to it if you want.\n";
-const CALL_BASH: &str = "Write every command as `playtrace act <command>`, one per call, with nothing before `playtrace`; the session's run is filled in for you.";
+const CALL_BASH: &str = "Write every command as `gruesight act <command>`, one per call, with nothing before `gruesight`; the session's run is filled in for you.";
 
 #[derive(clap::Args)]
 pub struct PromptArgs {
@@ -29,7 +29,7 @@ pub struct PromptArgs {
     #[arg(long)]
     pub continuing: bool,
     /// `relay-0` is today's relay prompt, byte for byte (its system prompt is empty: the agent file supplies it); `player-1`
-    /// is the Bash wording (`playtrace act`); `player-2` is the step/look/help tool wording (MCP and the tool loop).
+    /// is the Bash wording (`gruesight act`); `player-2` is the step/look/help tool wording (MCP and the tool loop).
     /// Default: `player-1` for bash, `player-2` for mcp and api.
     #[arg(long, value_parser = ["relay-0", "player-1", "player-2"])]
     pub template: Option<String>,
@@ -48,7 +48,7 @@ pub struct PromptArgs {
     /// Print only this part, raw and without a trailing newline.
     #[arg(long, value_parser = ["system", "user"], conflicts_with = "json")]
     pub part: Option<String>,
-    /// The run's goal line (`Knobs::goal_line`): taken from `--run`, or given by `playtrace play`.
+    /// The run's goal line (`Knobs::goal_line`): taken from `--run`, or given by `gruesight play`.
     #[arg(skip)]
     pub goal: Option<String>,
 }
@@ -169,7 +169,7 @@ pub fn render(a: &PromptArgs) -> Result<Rendered> {
         _ => {
             if (id == "player-1") != (a.transport == "bash") {
                 bail!(
-                    "{id} is for {}: the bash transport names `playtrace act`, the tool transports name the step tool",
+                    "{id} is for {}: the bash transport names `gruesight act`, the tool transports name the step tool",
                     if id == "player-1" {
                         "--transport bash (use player-2 for mcp or api)"
                     } else {

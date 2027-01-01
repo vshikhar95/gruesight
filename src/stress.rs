@@ -1,4 +1,4 @@
-//! `playtrace lint --stress`: three fresh processes run the same seeded random input. P1 steps
+//! `gruesight lint --stress`: three fresh processes run the same seeded random input. P1 steps
 //! plainly, P2 splits every step into random sub-steps, P3 observes (`perceive`, `layout`) before
 //! every step. Hashes are compared at every P1 step boundary; the first divergence is reported.
 

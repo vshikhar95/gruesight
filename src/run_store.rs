@@ -18,7 +18,7 @@ macro_rules! failpoint {
     ($name:literal, $then:expr) => {
         #[cfg(debug_assertions)]
         {
-            if std::env::var("PLAYTRACE_FAILPOINT").as_deref() == Ok($name) {
+            if std::env::var("GRUESIGHT_FAILPOINT").as_deref() == Ok($name) {
                 $then
             }
         }
@@ -574,7 +574,7 @@ impl Drop for Run {
 fn failpoint_is(name: &str) -> bool {
     #[cfg(debug_assertions)]
     {
-        std::env::var("PLAYTRACE_FAILPOINT").as_deref() == Ok(name)
+        std::env::var("GRUESIGHT_FAILPOINT").as_deref() == Ok(name)
     }
     #[cfg(not(debug_assertions))]
     {

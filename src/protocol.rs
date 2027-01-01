@@ -1,5 +1,5 @@
-//! The playtrace wire contract and run-file formats. These types are the source of
-//! truth: `playtrace schema` emits JSON Schema from them and PROTOCOL.md describes them.
+//! The gruesight wire contract and run-file formats. These types are the source of
+//! truth: `gruesight schema` emits JSON Schema from them and PROTOCOL.md describes them.
 //!
 //! Optional fields may be absent or `null` (Lua drops nil fields). List fields default
 //! to `[]` when absent. Game vocabulary (`data`, `state`, `card`, `admissible`,
@@ -10,9 +10,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 
-pub const PROTOCOL: &str = "playtrace/1";
-/// Identical to `PROTOCOL`; adapters written before the freeze say this.
-pub const PROTOCOL_ALIAS: &str = "playtrace/0";
+pub const PROTOCOL: &str = "gruesight/1";
+/// Identical to `PROTOCOL`; legacy adapters and historical recordings say these.
+pub const LEGACY_PROTOCOLS: [&str; 2] = ["playtrace/1", "playtrace/0"];
+
+pub fn is_supported_protocol(p: &str) -> bool {
+    p == PROTOCOL || LEGACY_PROTOCOLS.contains(&p)
+}
 
 pub type Object = Map<String, Value>;
 
@@ -118,7 +122,7 @@ pub enum ErrorCode {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Hello {
-    /// "playtrace/1" (or its identical alias "playtrace/0").
+    /// "gruesight/1" (or legacy "playtrace/1" / "playtrace/0").
     pub protocol: String,
     pub game: String,
     pub game_version: String,
@@ -142,7 +146,7 @@ pub struct Hello {
     #[serde(default, deserialize_with = "lenient")]
     pub continuous_starts: Vec<String>,
     /// Every setting `reset` accepts, with its default. When declared, the core rejects
-    /// unknown keys in playtrace.toml and records the merged settings in the trace header.
+    /// unknown keys in gruesight.toml and records the merged settings in the trace header.
     #[serde(default, deserialize_with = "lenient")]
     pub settings: Option<Object>,
     /// Free text for agents (e.g. "walking speed ~ 6 tiles/s"); printed after `new`/`session`
@@ -675,7 +679,7 @@ pub struct Header {
     /// The AI agent session that created the run (pointer only; see `agent-ingest`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<AgentRef>,
-    /// Set on a run made by `playtrace fork`: the run and tick it was cut from.
+    /// Set on a run made by `gruesight fork`: the run and tick it was cut from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<ParentRef>,
     /// The fact channels shown to the agent (`told`, `experience`). Absent on
@@ -836,7 +840,7 @@ impl CoreStamp {
     pub fn current() -> CoreStamp {
         CoreStamp {
             version: env!("CARGO_PKG_VERSION").into(),
-            sha: Some(env!("PLAYTRACE_CORE_SHA").to_string()).filter(|s| !s.is_empty()),
+            sha: Some(env!("GRUESIGHT_CORE_SHA").to_string()).filter(|s| !s.is_empty()),
         }
     }
 }
@@ -955,11 +959,11 @@ pub struct Build {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub snapshot: Option<String>,
     /// Repo paths the snapshot holds: the workdir prefix plus the directories of adapter and
-    /// renderer files outside it (e.g. "src/" and "playtrace/"). Empty means just the prefix.
+    /// renderer files outside it (e.g. "src/" and "gruesight/"). Empty means just the prefix.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub paths: Vec<String>,
     /// The adapter argv the run was recorded with; empty in runs recorded before argv pinning
-    /// (those use the live playtrace.toml).
+    /// (those use the live gruesight.toml).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub adapter: Vec<String>,
     /// The `prepare` argv at creation. Only meaningful when `adapter` is recorded.
@@ -1383,7 +1387,7 @@ mod tests {
     }
 }
 
-/// One (observation, goal, action) training pair from `playtrace export-imitation`.
+/// One (observation, goal, action) training pair from `gruesight export-imitation`.
 ///
 /// For an autoplay example, `tick`, `t_s`, `observation` (tick, text, ui), `goal`, `summary`,
 /// `deltas`, `actions` and `last_action` are exactly the fields of the policy input the policy was

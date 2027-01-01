@@ -1,4 +1,4 @@
-//! The per-game notebook: `playtrace save-note`, `replace-note` and `list-notes`, the provenance filter,
+//! The per-game notebook: `gruesight save-note`, `replace-note` and `list-notes`, the provenance filter,
 //! `--notes`, the autoplay snapshots and their replay contract.
 
 use serde_json::Value;
@@ -7,7 +7,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-const BIN: &str = env!("CARGO_BIN_EXE_playtrace");
+const BIN: &str = env!("CARGO_BIN_EXE_gruesight");
 
 fn setup(name: &str, adapter_flags: &[&str], planner_flags: &[&str]) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
@@ -28,7 +28,7 @@ fn setup(name: &str, adapter_flags: &[&str], planner_flags: &[&str]) -> PathBuf 
         cmd("mock_policy.py", &["--record"]),
         cmd("mock_planner.py", planner_flags),
     );
-    fs::write(dir.join("playtrace.toml"), toml).unwrap();
+    fs::write(dir.join("gruesight.toml"), toml).unwrap();
     dir
 }
 
@@ -117,7 +117,7 @@ fn a_default_run_takes_no_notes() {
     for role in ["", "player"] {
         let o = Command::new(BIN)
             .args(["save-note", "--run", &run, "pit at 12"])
-            .env("PLAYTRACE_ROLE", role)
+            .env("GRUESIGHT_ROLE", role)
             .output()
             .unwrap();
         assert!(
@@ -364,7 +364,7 @@ fn the_database_is_the_source_and_the_file_follows_it() {
     let nb = g.join("runs/notebook.jsonl");
     let f = nb.to_str().unwrap();
     let stored = || {
-        let c = rusqlite::Connection::open(g.join("runs/playtrace.db")).unwrap();
+        let c = rusqlite::Connection::open(g.join("runs/gruesight.db")).unwrap();
         let v: Vec<(i64, String)> = c.prepare("SELECT generation, entry_json FROM notebook_entries WHERE name = 'notebook.jsonl' ORDER BY generation, seq").unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect();
         v
     };
@@ -433,7 +433,7 @@ fn the_database_is_the_source_and_the_file_follows_it() {
     ]);
     assert!(
         !o.status.success()
-            && String::from_utf8_lossy(&o.stderr).contains("changed outside playtrace"),
+            && String::from_utf8_lossy(&o.stderr).contains("changed outside gruesight"),
         "{}",
         String::from_utf8_lossy(&o.stderr)
     );
@@ -569,15 +569,15 @@ fn blind_and_strict_readers_ignore_notes_written_under_told_or_by_a_human() {
     // the note commands are in help only with --notes
     let help = ok(&["act", &blind_run, "--notes", "help"]);
     assert!(
-        help.contains("playtrace list-notes --run <run-dir>") && !help.contains("save-note"),
+        help.contains("gruesight list-notes --run <run-dir>") && !help.contains("save-note"),
         "this run takes no notes, so help offers none: {help}"
     );
     let writes = played(&g, &["--preset", "learn-free"]);
     let help = ok(&["act", &writes, "help"]);
     assert!(
-        help.contains("playtrace save-note --run <run-dir>")
-            && help.contains("playtrace replace-note")
-            && help.contains("playtrace list-notes")
+        help.contains("gruesight save-note --run <run-dir>")
+            && help.contains("gruesight replace-note")
+            && help.contains("gruesight list-notes")
             && help.contains("any time during play"),
         "{help}"
     );

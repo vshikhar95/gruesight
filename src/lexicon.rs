@@ -446,7 +446,7 @@ pub fn current() -> Option<Lexicon> {
     ctx().as_ref().and_then(|c| c.lex.clone())
 }
 
-/// Under a role or a lexicon the player reads no path: `PLAYTRACE_ADAPTER_STDERR` defaults to a file in the run.
+/// Under a role or a lexicon the player reads no path: `GRUESIGHT_ADAPTER_STDERR` defaults to a file in the run.
 pub fn adapter_stderr_default() -> Option<PathBuf> {
     settings_role()?;
     let run = ctx()

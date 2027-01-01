@@ -23,7 +23,7 @@ pub fn scratch_run(tag: &str, files: &[(&str, &str)]) -> Ctx {
     let _ = std::fs::remove_dir_all(&game);
     let run = game.join("runs/r1");
     std::fs::create_dir_all(&run).unwrap();
-    std::fs::copy(fx.join("playtrace.toml"), game.join("playtrace.toml")).unwrap();
+    std::fs::copy(fx.join("playtrace.toml"), game.join("gruesight.toml")).unwrap();
     for f in ["trace.jsonl", "inputs.jsonl"] {
         std::fs::copy(fx.join("runs/probe-ckB-p01").join(f), run.join(f)).unwrap();
     }
@@ -47,7 +47,7 @@ fn typed<Q: serde::de::DeserializeOwned, R: serde::Serialize>(
     serde_json::to_value(f(ctx, q)?).map_err(ApiError::internal)
 }
 
-/// Test-only dispatch for the resources used by `playtrace view`.
+/// Test-only dispatch for the resources used by `gruesight view`.
 pub fn call(ctx: &Ctx, name: &str, req: serde_json::Value) -> Result<serde_json::Value, ApiError> {
     match name {
         "runs.list" => typed(ctx, req, runs::list),
@@ -126,8 +126,8 @@ fn untrusted_without_author() -> std::collections::BTreeSet<String> {
 /// owner's or a script's files. Any new untrusted field must either go out as `Authored` or be added here with
 /// its writer.
 const NOT_MODEL_WRITTEN: &[(&str, &str)] = &[
-    ("CheckFinding.evidence", "playtrace check"),
-    ("CheckFinding.reason", "playtrace check"),
+    ("CheckFinding.evidence", "gruesight check"),
+    ("CheckFinding.reason", "gruesight check"),
     ("EventOut.data", "game"),
     (
         "NoteShown.kind",
@@ -139,7 +139,7 @@ const NOT_MODEL_WRITTEN: &[(&str, &str)] = &[
     ("Feedback.raw", "human"),
     ("Human.player_tag", "human"),
     ("Mark.label", "game (place names) or a feedback id"),
-    ("Replay.error", "playtrace replay"),
+    ("Replay.error", "gruesight replay"),
 ];
 
 #[test]
@@ -269,7 +269,7 @@ pub fn stored_run(tag: &str, evs: &[Ev]) -> (Ctx, rusqlite::Connection) {
     std::fs::create_dir_all(runs.join("r1/cycle")).unwrap();
     std::fs::copy(
         fixtures().join("mari0/playtrace.toml"),
-        game.join("playtrace.toml"),
+        game.join("gruesight.toml"),
     )
     .unwrap();
     std::fs::write(
@@ -318,7 +318,7 @@ pub fn stored_run(tag: &str, evs: &[Ev]) -> (Ctx, rusqlite::Connection) {
     }
     crate::store::runs::write_run_id(&runs.join("r1"), &id).unwrap();
     crate::store::export::project_run(&c, &id, &runs.join("r1")).unwrap();
-    let decoy = r#"{"tick":0,"frames":5,"wall_start":"2026-11-30T10:00:00.000Z","wall_end":"2026-11-30T10:00:00.010Z","command":"/home/x/bin/playtrace mcp","agent_session":null}"#;
+    let decoy = r#"{"tick":0,"frames":5,"wall_start":"2026-11-30T10:00:00.000Z","wall_end":"2026-11-30T10:00:00.010Z","command":"/home/x/bin/gruesight mcp","agent_session":null}"#;
     std::fs::write(runs.join("r1/wall.jsonl"), format!("{decoy}\n")).unwrap();
     (
         Ctx {

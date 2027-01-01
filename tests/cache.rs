@@ -5,7 +5,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-const BIN: &str = env!("CARGO_BIN_EXE_playtrace");
+const BIN: &str = env!("CARGO_BIN_EXE_gruesight");
 
 fn git(dir: &Path, args: &[&str]) {
     let out = Command::new("git")
@@ -49,7 +49,7 @@ fn repo(name: &str, toml: &str, ignore: &str) -> (PathBuf, PathBuf) {
         dir.join("adapter.py"),
     )
     .unwrap();
-    fs::write(dir.join("playtrace.toml"), toml).unwrap();
+    fs::write(dir.join("gruesight.toml"), toml).unwrap();
     fs::write(dir.join(".gitignore"), format!("runs/\n{ignore}")).unwrap();
     fs::write(dir.join("data.txt"), "unchanged").unwrap();
     git(&dir, &["init", "-q"]);
@@ -63,7 +63,7 @@ const BASIC: &str = "adapter = [\"python3\", \"adapter.py\"]\nhash_interval = 30
 fn pt(cache: &Path, args: &[&str]) -> Output {
     Command::new(BIN)
         .args(args)
-        .env("PLAYTRACE_CACHE", cache)
+        .env("GRUESIGHT_CACHE", cache)
         .stdin(std::process::Stdio::null())
         .output()
         .unwrap()
@@ -122,7 +122,7 @@ fn sibling_games_and_root_keep_separate_snapshots_at_one_commit() {
         let sub = root.join(name);
         fs::create_dir(&sub).unwrap();
         fs::copy(root.join("adapter.py"), sub.join("adapter.py")).unwrap();
-        fs::write(sub.join("playtrace.toml"), BASIC).unwrap();
+        fs::write(sub.join("gruesight.toml"), BASIC).unwrap();
     }
     git(&root, &["add", "first", "second"]);
     git(&root, &["commit", "-qm", "sibling games"]);
@@ -168,14 +168,14 @@ fn prepare_runs_once_per_snapshot_and_its_command_is_part_of_the_key() {
     );
     let root = cache.join("game").join(&snap[0]);
     assert_eq!(fs::read_to_string(root.join("generated.txt")).unwrap(), "x");
-    assert!(root.join(".playtrace-prepared").is_file());
+    assert!(root.join(".gruesight-prepared").is_file());
     assert!(fs::metadata(&root).unwrap().permissions().readonly());
 
     // same prepare: reuse; different prepare (committed config change, same game files): new dir
     new_run(&cache, &dir);
     assert_eq!(cache_children(&cache).len(), 1);
     fs::write(
-        dir.join("playtrace.toml"),
+        dir.join("gruesight.toml"),
         toml("open('generated.txt','w').write('y')"),
     )
     .unwrap();
@@ -208,7 +208,7 @@ fn prepare_marks_allow_dirty_snapshots_too() {
         .unwrap()
         .to_string();
     let snap = Path::new(&run).join("snapshot");
-    assert!(snap.join("generated.txt").is_file() && snap.join(".playtrace-prepared").is_file());
+    assert!(snap.join("generated.txt").is_file() && snap.join(".gruesight-prepared").is_file());
 }
 
 #[test]
@@ -233,8 +233,8 @@ fn unchanged_files_are_hardlinked_and_cache_list_and_prune_work() {
     assert_eq!(ma.ino(), mb.ino());
     assert!(mb.nlink() > 1);
     assert_ne!(
-        fs::metadata(a.join(".playtrace-last-used")).unwrap().ino(),
-        fs::metadata(b.join(".playtrace-last-used")).unwrap().ino()
+        fs::metadata(a.join(".gruesight-last-used")).unwrap().ino(),
+        fs::metadata(b.join(".gruesight-last-used")).unwrap().ino()
     );
     assert!(b.join("extra.txt").is_file() && !a.join("extra.txt").exists());
 

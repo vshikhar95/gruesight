@@ -1,11 +1,11 @@
-//! `playtrace autoplay` against the mock adapter, policy and planner.
+//! `gruesight autoplay` against the mock adapter, policy and planner.
 
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-const BIN: &str = env!("CARGO_BIN_EXE_playtrace");
+const BIN: &str = env!("CARGO_BIN_EXE_gruesight");
 
 /// A game dir with the mock adapter and `[policies.mock]` / `[planners.mock]` plugins.
 fn setup(name: &str, policy_flags: &[&str], planner_flags: &[&str], extra_toml: &str) -> PathBuf {
@@ -27,7 +27,7 @@ fn setup(name: &str, policy_flags: &[&str], planner_flags: &[&str], extra_toml: 
         cmd("mock_policy.py", policy_flags),
         cmd("mock_planner.py", planner_flags),
     );
-    fs::write(dir.join("playtrace.toml"), toml).unwrap();
+    fs::write(dir.join("gruesight.toml"), toml).unwrap();
     dir
 }
 
@@ -214,7 +214,7 @@ fn every_plugin_reply_is_a_stored_turn_once_the_run_is_closed() {
         Option<u64>,
     );
     let rows = || -> Vec<Row> {
-        let c = rusqlite::Connection::open(g.join("runs/playtrace.db")).unwrap();
+        let c = rusqlite::Connection::open(g.join("runs/gruesight.db")).unwrap();
         let mut q = c.prepare("SELECT role, tick, model_reported, cost_micro_usd, reply_text, step_seq FROM model_turns ORDER BY n").unwrap();
         q.query_map([], |r| {
             Ok((
@@ -252,7 +252,7 @@ fn every_plugin_reply_is_a_stored_turn_once_the_run_is_closed() {
         "an unusable reply is counted, its text is not kept"
     );
     // each decision points at the step that began on its tick
-    let c = rusqlite::Connection::open(g.join("runs/playtrace.db")).unwrap();
+    let c = rusqlite::Connection::open(g.join("runs/gruesight.db")).unwrap();
     for p in policy {
         assert_eq!(
             c.query_row(
@@ -823,7 +823,7 @@ fn plugins_file_merges_and_resolves_cmds_from_any_cwd() {
     // env default, no flag
     let o = Command::new(BIN)
         .args(a)
-        .env("PLAYTRACE_PLUGINS", &f)
+        .env("GRUESIGHT_PLUGINS", &f)
         .current_dir(elsewhere)
         .output()
         .unwrap();
@@ -831,7 +831,7 @@ fn plugins_file_merges_and_resolves_cmds_from_any_cwd() {
     // without either, the names are unknown
     let o = Command::new(BIN)
         .args(a)
-        .env_remove("PLAYTRACE_PLUGINS")
+        .env_remove("GRUESIGHT_PLUGINS")
         .output()
         .unwrap();
     assert!(
@@ -1243,9 +1243,9 @@ fn exclude_buttons_limits_the_decision() {
 }
 
 fn with_extra_buttons(g: &Path) {
-    let toml = fs::read_to_string(g.join("playtrace.toml")).unwrap();
+    let toml = fs::read_to_string(g.join("gruesight.toml")).unwrap();
     fs::write(
-        g.join("playtrace.toml"),
+        g.join("gruesight.toml"),
         toml.replace(
             "mock_adapter.py\"]",
             "mock_adapter.py\", \"--extra-buttons\"]",

@@ -1,4 +1,4 @@
-//! `playtrace fork`: a new, open run holding a parent run up to one tick.
+//! `gruesight fork`: a new, open run holding a parent run up to one tick.
 
 use crate::autoplay::CONFIG;
 use crate::config::Game;
@@ -216,7 +216,7 @@ pub(crate) fn copy_sidecars(
     Ok(())
 }
 
-/// What `playtrace fork` cut before the run store, from the parent's files: the reference the store's
+/// What `gruesight fork` cut before the run store, from the parent's files: the reference the store's
 /// `fork_run` is checked against byte for byte (`store::runs` tests). Writes `inputs.jsonl`, `trace.jsonl` and
 /// `hashes.jsonl` of the cut into `out`, with no replay (so no hash is added at the cut).
 #[cfg(test)]

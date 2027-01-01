@@ -1,11 +1,11 @@
-//! `playtrace bundle` against the mock adapter and mock renderer.
+//! `gruesight bundle` against the mock adapter and mock renderer.
 
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-const BIN: &str = env!("CARGO_BIN_EXE_playtrace");
+const BIN: &str = env!("CARGO_BIN_EXE_gruesight");
 const STORY: &str = "hold right 25\nhold jump right 1\nhold right 40\nwait 60\nquit\n";
 
 /// A game dir with the mock adapter and (optionally) the mock renderer; returns it with a recorded story run.
@@ -30,7 +30,7 @@ fn setup_with(name: &str, renderer: bool, flags: &[&str]) -> (PathBuf, String) {
             "\n[renderer]\nframes = [\"python3\", {r:?}, \"--frames\"]\naudio = [\"python3\", {r:?}, \"--audio\"]\n"
         );
     }
-    fs::write(dir.join("playtrace.toml"), toml).unwrap();
+    fs::write(dir.join("gruesight.toml"), toml).unwrap();
     let out = pt(
         &[
             "session",
@@ -77,7 +77,7 @@ fn pt(args: &[&str], stdin: &str, env: &[(&str, &str)]) -> Output {
     child.wait_with_output().unwrap()
 }
 
-/// Run `playtrace bundle`, returning the bundle dir.
+/// Run `gruesight bundle`, returning the bundle dir.
 fn bundle(run: &str, args: &[&str]) -> PathBuf {
     let mut a = vec!["bundle", run];
     a.extend(args);
@@ -306,7 +306,7 @@ fn renderer_failure_is_reported() {
     assert!(!out.status.success());
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(
-        err.contains("frames renderer failed") && err.contains("PLAYTRACE RENDER FAILED"),
+        err.contains("frames renderer failed") && err.contains("GRUESIGHT RENDER FAILED"),
         "{err}"
     );
     assert!(

@@ -1,11 +1,11 @@
-//! The C SDK (sdk/c/playtrace.h): its unit tests, and the counter example driven by the real core.
+//! The C SDK (sdk/c/gruesight.h): its unit tests, and the counter example driven by the real core.
 
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-const BIN: &str = env!("CARGO_BIN_EXE_playtrace");
+const BIN: &str = env!("CARGO_BIN_EXE_gruesight");
 
 fn sdk(file: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -70,7 +70,7 @@ fn game_dir(name: &str, counter: &Path) -> PathBuf {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     fs::write(
-        dir.join("playtrace.toml"),
+        dir.join("gruesight.toml"),
         format!(
             "adapter = [{:?}]\nhash_interval = 4\n",
             counter.to_str().unwrap()

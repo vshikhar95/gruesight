@@ -1095,14 +1095,14 @@ fn verify(
     Ok(())
 }
 
-/// The adapter's declared defaults overlaid with playtrace.toml; unknown keys are refused.
+/// The adapter's declared defaults overlaid with gruesight.toml; unknown keys are refused.
 pub fn merge_settings(hello: &Hello, overrides: &Object) -> Result<Object> {
     let Some(defaults) = &hello.settings else {
         return Ok(overrides.clone());
     };
     if let Some(k) = overrides.keys().find(|k| !defaults.contains_key(*k)) {
         let known: Vec<&String> = defaults.keys().collect();
-        bail!("unknown setting {k:?} in playtrace.toml; the adapter accepts {known:?}");
+        bail!("unknown setting {k:?} in gruesight.toml; the adapter accepts {known:?}");
     }
     let mut merged = defaults.clone();
     merged.extend(overrides.clone());

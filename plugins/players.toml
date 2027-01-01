@@ -1,4 +1,4 @@
-# Shared player configs: playtrace autoplay <game> --policy kev --plugins plugins/players.toml
+# Shared player configs: gruesight autoplay <game> --policy kev --plugins plugins/players.toml
 # Relative script paths resolve against this file's directory.
 
 [policies.llama]

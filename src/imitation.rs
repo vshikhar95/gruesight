@@ -1,4 +1,4 @@
-//! `playtrace export-imitation`: (observation, goal, action) pairs from autoplay and act runs.
+//! `gruesight export-imitation`: (observation, goal, action) pairs from autoplay and act runs.
 
 use crate::autoplay::{CONFIG, Extras, PolicyActions, delta, event_note, joined, policy_input};
 use crate::config::Game;

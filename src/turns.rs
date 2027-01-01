@@ -1,4 +1,4 @@
-//! `playtrace turns ingest|import RUN`: read what a run's players left on disk and store it as model turns.
+//! `gruesight turns ingest|import RUN`: read what a run's players left on disk and store it as model turns.
 //! One reader per format, all of a run's formats together, one write:
 //!
 //! | file in the run directory | player | step link |
@@ -25,8 +25,14 @@ const SLACK_MS: i64 = 250;
 /// The Codex versions whose rollout format was read and tested (the format has no published specification). For another
 /// version, run a session, compare it with tests/fixtures/turns/codex-rollout.jsonl, then add it here.
 const CODEX_VERSIONS: [&str; 1] = ["0.163."];
-/// The game server's name in every player's MCP configuration.
-const SERVER: &str = "playtrace";
+/// The game server's name in every player's MCP configuration (plus legacy pre-rename name for reading old runs).
+const SERVERS: [&str; 2] = ["gruesight", "playtrace"];
+
+fn strip_mcp_prefix(name: &str) -> Option<&str> {
+    SERVERS
+        .iter()
+        .find_map(|s| name.strip_prefix(&format!("mcp__{s}__")))
+}
 
 #[derive(clap::Subcommand)]
 pub enum Cmd {
@@ -539,13 +545,17 @@ fn codex(dir: &Path, role: &str, steps: &[Step]) -> Result<Vec<Turn>> {
                         At::Turn(t) => &mut out[t].calls,
                         At::Repeated => continue,
                     };
-                    let tool = if server == SERVER {
+                    let tool = if SERVERS.contains(&server) {
                         name.to_owned()
                     } else {
                         full
                     };
                     let r = &i["result"];
-                    let step = envelope_step(&tool, &r["_meta"]["playtrace/envelope"], steps)?;
+                    let env = r["_meta"]
+                        .get("gruesight/envelope")
+                        .or_else(|| r["_meta"].get("playtrace/envelope"))
+                        .unwrap_or(&Value::Null);
+                    let step = envelope_step(&tool, env, steps)?;
                     let said: Vec<&str> = r["content"]
                         .as_array()
                         .into_iter()
@@ -734,10 +744,7 @@ fn claude_tool(a: &Attrs) -> (String, Option<Value>) {
         ("mcp_tool", Some(s), Some(t)) => format!("mcp__{s}__{t}"),
         _ => name,
     };
-    let tool = full
-        .strip_prefix(&format!("mcp__{SERVER}__"))
-        .map(str::to_owned)
-        .unwrap_or(full);
+    let tool = strip_mcp_prefix(&full).map(str::to_owned).unwrap_or(full);
     (tool, json("tool_input"))
 }
 
@@ -844,9 +851,7 @@ fn claude_events(file: &Path, steps: &[Step]) -> Result<Vec<Turn>> {
                 let tool = if name == "mcp_tool" && !e.acts.is_empty() {
                     "step".to_owned()
                 } else {
-                    name.strip_prefix(&format!("mcp__{SERVER}__"))
-                        .map(str::to_owned)
-                        .unwrap_or(name)
+                    strip_mcp_prefix(&name).map(str::to_owned).unwrap_or(name)
                 };
                 let t = wall_ms(&e.t_wall)?;
                 windows.push(Window {

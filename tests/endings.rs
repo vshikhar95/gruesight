@@ -6,7 +6,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-const BIN: &str = env!("CARGO_BIN_EXE_playtrace");
+const BIN: &str = env!("CARGO_BIN_EXE_gruesight");
 
 fn game(name: &str) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
@@ -14,7 +14,7 @@ fn game(name: &str) -> PathBuf {
     fs::create_dir_all(&dir).unwrap();
     let mock = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/mock_adapter.py");
     let policy = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/mock_policy.py");
-    fs::write(dir.join("playtrace.toml"), format!("adapter = [\"python3\", {mock:?}]\nhash_interval = 30\n\n[settings]\nspeed = 2\n\n[policies.mock]\ncmd = [\"python3\", {policy:?}]\n")).unwrap();
+    fs::write(dir.join("gruesight.toml"), format!("adapter = [\"python3\", {mock:?}]\nhash_interval = 30\n\n[settings]\nspeed = 2\n\n[policies.mock]\ncmd = [\"python3\", {policy:?}]\n")).unwrap();
     dir
 }
 

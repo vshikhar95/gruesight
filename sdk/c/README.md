@@ -1,9 +1,9 @@
-# playtrace.h: a C kit for playtrace adapters
+# gruesight.h: a C kit for gruesight adapters
 
-One header, C99, libc only (plus POSIX `unistd.h`/`fcntl.h` for `dup2`). Tested with Apple clang on macOS; gcc on Linux uses the same code paths but was not run here. In one `.c` file `#define PLAYTRACE_IMPLEMENTATION` before including it; everywhere else just include it. Keep that file free of feature-test macros such as `_POSIX_C_SOURCE`, or your game's own headers may lose declarations on macOS.
+One header, C99, libc only (plus POSIX `unistd.h`/`fcntl.h` for `dup2`). Tested with Apple clang on macOS; gcc on Linux uses the same code paths but was not run here. In one `.c` file `#define GRUESIGHT_IMPLEMENTATION` before including it; everywhere else just include it. Keep that file free of feature-test macros such as `_POSIX_C_SOURCE`, or your game's own headers may lose declarations on macOS.
 
 ```sh
-cc -std=c99 -Wall -Wextra -I sdk/c sdk/c/examples/counter.c -o counter     # playtrace.toml: adapter = ["./counter"]
+cc -std=c99 -Wall -Wextra -I sdk/c sdk/c/examples/counter.c -o counter     # gruesight.toml: adapter = ["./counter"]
 cc -std=c99 -Wall -Wextra -I sdk/c sdk/c/test.c -o test && ./test          # unit tests; cargo test --test sdk_c runs them all
 ```
 
@@ -14,8 +14,8 @@ The parser is hand-written (about 200 lines, strict, covered by 100+ unit checks
 `examples/counter.c` is the whole walkthrough (about 100 lines): fill a `pt_ops`, call `pt_protect_stdout()` first, then `pt_run`.
 
 ```c
-#define PLAYTRACE_IMPLEMENTATION
-#include "playtrace.h"
+#define GRUESIGHT_IMPLEMENTATION
+#include "gruesight.h"
 
 static int on_step(void *g, const pt_val *req, pt_w *w) {
     int64_t frames; unsigned held;
@@ -96,9 +96,9 @@ Replay runs every step in a fresh process, so anything the process picks up from
 
 ## Porting SDLPoP's adapter to the header (not done)
 
-`sdlpop/playtrace/adapter.c` (on branch `playtrace-adapter`, 744 lines) hand-rolls everything in the left column. Counting only code that exists solely to speak the protocol, the header replaces roughly 130 lines and the `dup2`; the game driver, events, perception and the state list stay.
+`sdlpop/gruesight/adapter.c` (on branch `gruesight-adapter`, 744 lines) hand-rolls everything in the left column. Counting only code that exists solely to speak the protocol, the header replaces roughly 130 lines and the `dup2`; the game driver, events, perception and the state list stay.
 
-| hand-rolled in `adapter.c` | with `playtrace.h` |
+| hand-rolled in `adapter.c` | with `gruesight.h` |
 |---|---|
 | `ob`, `ob_reset`, `ob_need`, `ps`, `pf` (output buffer and printf; lines 30-39) | `pt_w`, `pt_buf_printf` |
 | `pjs` (string escaping; passes bytes >= 0x80 through unchecked; 40-49) | `pt_w_str` (escapes control chars, validates UTF-8) |

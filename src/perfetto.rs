@@ -163,7 +163,7 @@ mod tests {
     fn slices_and_instants() {
         let trace = vec![
             rec(
-                json!({"type":"header","protocol":"playtrace/0","game":"g","game_version":"1","git":null,"seed":1,
+                json!({"type":"header","protocol":"gruesight/1","game":"g","game_version":"1","git":null,"seed":1,
                 "start":"s","settings":{},"tick_rate":1000,"screen":{"w":1,"h":1},"mode":"blind",
                 "hash_interval":60,"created":"2026-01-01T00:00:00Z"}),
             ),

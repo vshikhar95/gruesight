@@ -1,6 +1,6 @@
 //! Memory write-mode enforcement,
 //! `note --at`, entry source/model, the channel-inclusion reading rule, trailing flags, the private frames
-//! dir and path-free notes output under `PLAYTRACE_ROLE`.
+//! dir and path-free notes output under `GRUESIGHT_ROLE`.
 
 mod common;
 use common::{err, game_with_toml, ok, pt, test_script};
@@ -154,7 +154,7 @@ fn entries_carry_source_and_model_only_from_the_run() {
     assert!(n.get("source").is_none() && n.get("model").is_none(), "{n}");
 }
 
-/// `playtrace save-note --source`: the harness sets the stamp. The flag wins over `PLAYTRACE_NOTE_SOURCE`, which wins over the
+/// `gruesight save-note --source`: the harness sets the stamp. The flag wins over `GRUESIGHT_NOTE_SOURCE`, which wins over the
 /// rule that derives it from `memory.write`; the model still comes from the run; a bad id writes nothing.
 #[test]
 fn note_source_flag_environment_default_and_bad_id() {
@@ -178,7 +178,7 @@ fn note_source_flag_environment_default_and_bad_id() {
         (Value::from("method-a"), Value::from("m-play"))
     );
     assert!(
-        note(&["env"], &[("PLAYTRACE_NOTE_SOURCE", "method_b")])
+        note(&["env"], &[("GRUESIGHT_NOTE_SOURCE", "method_b")])
             .status
             .success()
     );
@@ -186,7 +186,7 @@ fn note_source_flag_environment_default_and_bad_id() {
     assert!(
         note(
             &["both", "--source", "from-flag"],
-            &[("PLAYTRACE_NOTE_SOURCE", "from-env")]
+            &[("GRUESIGHT_NOTE_SOURCE", "from-env")]
         )
         .status
         .success()
@@ -198,7 +198,7 @@ fn note_source_flag_environment_default_and_bad_id() {
         assert!(!o.status.success(), "{bad:?} should be refused");
         assert_eq!(last_note(&g), before, "a refused id writes nothing");
     }
-    let o = note(&["bad env"], &[("PLAYTRACE_NOTE_SOURCE", "no good")]);
+    let o = note(&["bad env"], &[("GRUESIGHT_NOTE_SOURCE", "no good")]);
     assert!(
         !o.status.success() && String::from_utf8_lossy(&o.stderr).contains("a note source is"),
         "{}",
@@ -207,7 +207,7 @@ fn note_source_flag_environment_default_and_bad_id() {
     // a player role may not set the source with the flag (it is the harness's stamp), and a player at a shell cannot set it through the environment either
     let before = last_note(&g);
     let role = |args: &[&str], env: &[(&str, &str)]| {
-        note(args, &[&[("PLAYTRACE_ROLE", "player")], env].concat())
+        note(args, &[&[("GRUESIGHT_ROLE", "player")], env].concat())
     };
     let o = role(&["by a player", "--source", "method-a"], &[]);
     let err = String::from_utf8_lossy(&o.stderr);
@@ -226,7 +226,7 @@ fn note_source_flag_environment_default_and_bad_id() {
     assert!(
         role(
             &["by a shell player"],
-            &[("PLAYTRACE_NOTE_SOURCE", "method_c")]
+            &[("GRUESIGHT_NOTE_SOURCE", "method_c")]
         )
         .status
         .success()
@@ -240,7 +240,7 @@ fn note_source_flag_environment_default_and_bad_id() {
     assert!(
         role(
             &["via the connector", "--mcp-source", "method_d"],
-            &[("PLAYTRACE_TRANSPORT", "mcp")]
+            &[("GRUESIGHT_TRANSPORT", "mcp")]
         )
         .status
         .success()
@@ -358,7 +358,7 @@ fn run_flags_after_the_command_are_rejected() {
         let e = err(&a);
         assert!(
             e.contains(
-                "error: run flags go before the command: playtrace act [flags] <run> <command>"
+                "error: run flags go before the command: gruesight act [flags] <run> <command>"
             ),
             "{bad:?}: {e}"
         );
@@ -383,7 +383,7 @@ fn frames_go_under_private_and_a_role_cannot_render_an_open_run() {
     for role in ["player", "reflect"] {
         let o = pt_env(
             &["bundle", &r, "0-30", "--frames-every", "10"],
-            &[("PLAYTRACE_ROLE", role)],
+            &[("GRUESIGHT_ROLE", role)],
         );
         assert_eq!(
             o.status.code(),
@@ -419,7 +419,7 @@ fn frames_go_under_private_and_a_role_cannot_render_an_open_run() {
     ok(&["act", &r, "quit"]);
     let o = pt_env(
         &["bundle", &r, "0-30", "--frames-every", "10"],
-        &[("PLAYTRACE_ROLE", "reflect")],
+        &[("GRUESIGHT_ROLE", "reflect")],
     );
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
 }
@@ -435,13 +435,13 @@ fn notes_output_is_path_free_under_a_role() {
             .into_owned()
     };
     assert!(out(&[]).starts_with("1 of 1 entries in "), "{}", out(&[]));
-    let o = out(&[("PLAYTRACE_ROLE", "player")]);
+    let o = out(&[("GRUESIGHT_ROLE", "player")]);
     assert!(o.starts_with("1 of 1 notes\n"), "{o}");
     assert!(!o.contains("notebook.jsonl") && !o.contains(gs), "{o}");
     // the replaces error names no path either
     let e = pt_env(
         &["replace-note", "--run", &r, "deadbeef", "x"],
-        &[("PLAYTRACE_ROLE", "player")],
+        &[("GRUESIGHT_ROLE", "player")],
     );
     let e = String::from_utf8_lossy(&e.stderr).into_owned();
     assert!(
@@ -458,10 +458,10 @@ fn two_deaths(name: &str) -> (PathBuf, String) {
 /// `two_deaths`, with more play before the run is closed.
 fn two_deaths_then(name: &str, more: &[&str]) -> (PathBuf, String) {
     let g = setup(name);
-    let toml = fs::read_to_string(g.join("playtrace.toml"))
+    let toml = fs::read_to_string(g.join("gruesight.toml"))
         .unwrap()
         .replace("\"--flights\"", "\"--flights\", \"--rooms\"");
-    fs::write(g.join("playtrace.toml"), toml).unwrap();
+    fs::write(g.join("gruesight.toml"), toml).unwrap();
     let r = ok(&[
         "new",
         g.to_str().unwrap(),
@@ -489,7 +489,7 @@ fn two_deaths_then(name: &str, more: &[&str]) -> (PathBuf, String) {
     (g, r)
 }
 
-/// A note after the run names no moment: playtrace adds the run, its end and the place, and the run's own recap lists every death with its place.
+/// A note after the run names no moment: gruesight adds the run, its end and the place, and the run's own recap lists every death with its place.
 #[test]
 fn a_note_after_the_run_gets_the_place_and_the_recap_has_every_death() {
     let (g, r) = two_deaths("reflect-death");

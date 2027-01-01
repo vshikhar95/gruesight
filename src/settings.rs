@@ -63,7 +63,7 @@ impl RunSettings {
     }
 
     /// The notebook file the run fixes, resolved against the runs dir.
-    /// The stored notebook, validated when read back: a header naming a `..` fails loudly, so does an absolute path unless `PLAYTRACE_WORKSPACE` names a
+    /// The stored notebook, validated when read back: a header naming a `..` fails loudly, so does an absolute path unless `GRUESIGHT_WORKSPACE` names a
     /// workspace (not `/` or the home folder), and the canonical result must stay under the runs dir or in an experiment's notebook folder of that workspace.
     pub fn notebook_path(&self, runs_dir: &Path) -> Result<Option<PathBuf>> {
         let Some(p) = self.notebook.as_deref().map(Path::new) else {
@@ -239,10 +239,10 @@ pub fn notebook_for(
     }
 }
 
-/// `PLAYTRACE_ROLE` (`player`, `reflect`): set by the harness at launch, never by the agent. Any non-empty
+/// `GRUESIGHT_ROLE` (`player`, `reflect`): set by the harness at launch, never by the agent. Any non-empty
 /// value is a role, so a typo fails closed. Under a role the binary prints no paths and refuses frames.
 pub fn role() -> Option<String> {
-    std::env::var("PLAYTRACE_ROLE")
+    std::env::var("GRUESIGHT_ROLE")
         .ok()
         .filter(|v| !v.is_empty())
 }
@@ -278,7 +278,7 @@ pub fn reject_trailing_flags(words: &[String]) -> Result<()> {
             .iter()
             .any(|f| t == f || t.strip_prefix(f).is_some_and(|r| r.starts_with('=')))
     }) {
-        bail!("run flags go before the command: playtrace act [flags] <run> <command>");
+        bail!("run flags go before the command: gruesight act [flags] <run> <command>");
     }
     Ok(())
 }
@@ -329,10 +329,10 @@ pub fn confine(path: &Path, roots: &[&Path], what: &str) -> Result<PathBuf> {
     )
 }
 
-/// The workspace a notebook may live in, when `PLAYTRACE_WORKSPACE` names one that makes confinement mean something: `/` and the home folder do not, and
+/// The workspace a notebook may live in, when `GRUESIGHT_WORKSPACE` names one that makes confinement mean something: `/` and the home folder do not, and
 /// a notebook outside the runs dir is then refused.
 fn notebook_workspace() -> Option<PathBuf> {
-    std::env::var_os("PLAYTRACE_WORKSPACE")
+    std::env::var_os("GRUESIGHT_WORKSPACE")
         .filter(|w| !w.is_empty())
         .and_then(|w| crate::store::confinement_root(Path::new(&w)))
 }
@@ -569,8 +569,8 @@ pub struct StoreCfg {
     /// Whether the player is told its claims were checked (default false).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claims_told: Option<bool>,
-    /// How the player drives the run: `mcp`, `cli`, `tool_loop` or `none`. Default: from `PLAYTRACE_TRANSPORT`
-    /// and `PLAYTRACE_ROLE` when the run is created (`mcp` -> mcp, `api` -> tool_loop, a role without a transport
+    /// How the player drives the run: `mcp`, `cli`, `tool_loop` or `none`. Default: from `GRUESIGHT_TRANSPORT`
+    /// and `GRUESIGHT_ROLE` when the run is created (`mcp` -> mcp, `api` -> tool_loop, a role without a transport
     /// -> cli, otherwise none).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transport: Option<String>,
@@ -582,26 +582,26 @@ pub struct StoreCfg {
     /// waits for the socket (default `DEFAULT_REBUILD_SECS`). The step deadline is not armed during the replay.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rebuild_secs: Option<u64>,
-    /// `playtrace play` and the codex-cli connector: when the player stops with steps left in the step budget, send it `CONTINUE` and go on (default true).
+    /// `gruesight play` and the codex-cli connector: when the player stops with steps left in the step budget, send it `CONTINUE` and go on (default true).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub continue_until_budget: Option<bool>,
     /// How many reminders in a row, with no step after any of them, a player gets before the run is closed `player_stuck` (default `DEFAULT_MAX_RESUMES`; at least 1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_resumes: Option<u64>,
-    /// `playtrace play` only: where the player reads the run's told lines (`--told-file` or the adapter's `told:` hints):
+    /// `gruesight play` only: where the player reads the run's told lines (`--told-file` or the adapter's `told:` hints):
     /// `help` (default: only as `hint:` lines in the `help` result), `system` (appended to the system prompt) or
     /// `every_turn` (appended to a copy of the last message of each request; never stored in the history or the transcript).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub told_placement: Option<String>,
-    /// `playtrace play` only: the `step` tool gets an optional `why` string ("one line: why this action"), the system prompt asks
+    /// `gruesight play` only: the `step` tool gets an optional `why` string ("one line: why this action"), the system prompt asks
     /// for it, and the harness records it in `log.jsonl` and the transcript but never feeds it back (default false).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub why: Option<bool>,
-    /// `playtrace play` only: each request carries the system prompt, the first user message and only the last N rounds (an assistant
+    /// `gruesight play` only: each request carries the system prompt, the first user message and only the last N rounds (an assistant
     /// message with its tool results), at least 1. Default absent: the whole history. The transcript keeps everything.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub history_steps: Option<u64>,
-    /// What the player sees of the game: `text` (default: the adapter's own words) or `picture` (`playtrace play` only: the game's own
+    /// What the player sees of the game: `text` (default: the adapter's own words) or `picture` (`gruesight play` only: the game's own
     /// screen, drawn by the `[renderer] frames` command, in place of the words; ticks, events and errors stay text).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sees: Option<String>,
@@ -735,10 +735,10 @@ impl StoreCfg {
 }
 
 /// The transport a run created in this process records: how the player will drive it, as far as the
-/// environment says (`PLAYTRACE_TRANSPORT`: `mcp` or `api`; `PLAYTRACE_ROLE` alone is a player at a shell).
+/// environment says (`GRUESIGHT_TRANSPORT`: `mcp` or `api`; `GRUESIGHT_ROLE` alone is a player at a shell).
 pub fn transport_from_env() -> &'static str {
     transport_of(
-        std::env::var("PLAYTRACE_TRANSPORT").ok().as_deref(),
+        std::env::var("GRUESIGHT_TRANSPORT").ok().as_deref(),
         role().is_some(),
     )
 }
@@ -808,7 +808,7 @@ pub struct LoadedConfig {
 }
 
 /// Effective `[store]` values resolved for a config file.
-/// Persisted as columns on `runs` in `playtrace.db`: `goal`, `goal_text`, `lose`, `tick_budget`,
+/// Persisted as columns on `runs` in `gruesight.db`: `goal`, `goal_text`, `lose`, `tick_budget`,
 /// `step_budget`, `turn_cap`, `note_limit`, `budget_shown`, `claims_told`, and `transport`.
 /// Read at runtime from `<run>/config.toml`: `step_deadline_secs`, `rebuild_secs`,
 /// `continue_until_budget`, `max_resumes`, `told_placement`, `why`, `history_steps`, and `sees`.
@@ -1438,7 +1438,7 @@ pub fn resume_settings(dir: &Path) -> Result<(bool, u64)> {
     ))
 }
 
-/// The `playtrace play` settings of the run's config copy that shape what the player is sent: the defaults without a config or without the keys.
+/// The `gruesight play` settings of the run's config copy that shape what the player is sent: the defaults without a config or without the keys.
 pub struct PlaySettings {
     /// `help`, `system` or `every_turn`.
     pub told_placement: String,
@@ -1514,7 +1514,7 @@ mod tests {
 
     fn header(extra: &str) -> Header {
         serde_json::from_str(&format!(
-            r#"{{"protocol":"playtrace/1","game":"g","game_version":"1","git":null,"seed":0,"start":"s","settings":{{}},"tick_rate":60,"screen":{{"w":1,"h":1}},"mode":"assisted","hash_interval":30,"created":"t"{extra}}}"#
+            r#"{{"protocol":"gruesight/1","game":"g","game_version":"1","git":null,"seed":0,"start":"s","settings":{{}},"tick_rate":60,"screen":{{"w":1,"h":1}},"mode":"assisted","hash_interval":30,"created":"t"{extra}}}"#
         ))
         .unwrap()
     }
@@ -1528,7 +1528,7 @@ mod tests {
         };
         assert!(ok("experiments/g/e/notebooks/a.c1.jsonl"));
         for p in [
-            "playtrace.db",
+            "gruesight.db",
             "experiments/g/e/notebooks/a.db",
             "experiments/g/e/rejected.jsonl",
             "experiments/g/e/notebooks/sub/a.jsonl",
@@ -1550,8 +1550,8 @@ mod tests {
         // a link in the notebook folder that leads to another file of the workspace is resolved first
         let nb = ws.path().join("experiments/g/e/notebooks");
         std::fs::create_dir_all(&nb).unwrap();
-        std::fs::write(ws.path().join("playtrace.db"), "").unwrap();
-        std::os::unix::fs::symlink(ws.path().join("playtrace.db"), nb.join("x.jsonl")).unwrap();
+        std::fs::write(ws.path().join("gruesight.db"), "").unwrap();
+        std::os::unix::fs::symlink(ws.path().join("gruesight.db"), nb.join("x.jsonl")).unwrap();
         assert!(!ok("experiments/g/e/notebooks/x.jsonl"));
     }
 

@@ -1,4 +1,4 @@
-//! `playtrace leak-check <run>`: did a disguised run show
+//! `gruesight leak-check <run>`: did a disguised run show
 //! the player a real name? Counts only, never the text around a hit. Exit 1 on any hit.
 //!
 //! Scanned: `<run>/private/view.log` (everything the core showed, after mapping) and any `--also` file (the relay

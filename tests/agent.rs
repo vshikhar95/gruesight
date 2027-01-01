@@ -6,7 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-const BIN: &str = env!("CARGO_BIN_EXE_playtrace");
+const BIN: &str = env!("CARGO_BIN_EXE_gruesight");
 const SID: &str = "11111111-2222-4333-8444-555555555555";
 
 fn game(name: &str) -> PathBuf {
@@ -18,7 +18,7 @@ fn game(name: &str) -> PathBuf {
         "adapter = [\"python3\", {:?}]\nhash_interval = 30\n\n[settings]\nspeed = 2\n",
         mock.to_str().unwrap()
     );
-    fs::write(dir.join("playtrace.toml"), toml).unwrap();
+    fs::write(dir.join("gruesight.toml"), toml).unwrap();
     dir
 }
 
@@ -172,7 +172,7 @@ fn collector_file(run: &str) -> PathBuf {
             SID,
             "tool_result",
             json!({"tool_name":"Bash","tool_use_id":"tu1","success":"true","duration_ms":1800,"decision_type":"accept",
-            "tool_parameters":tool_params("playtrace act RUN hold right 25"),"error":"SECRETERR"}),
+            "tool_parameters":tool_params("gruesight act RUN hold right 25"),"error":"SECRETERR"}),
         ),
         rec(
             11.6,
@@ -326,14 +326,14 @@ fn ingest_timeline_and_perfetto() {
     assert_eq!(
         tu1["acts"],
         json!([0, 25]),
-        "1:N, and the playtrace command wins the parallel tie"
+        "1:N, and the gruesight command wins the parallel tie"
     );
     assert!(tu2.get("acts").is_none());
     assert_eq!(
         tu2["command"], "curl",
-        "non-playtrace commands keep only the program name"
+        "non-gruesight commands keep only the program name"
     );
-    assert_eq!(tu1["command"], "playtrace act RUN hold right 25");
+    assert_eq!(tu1["command"], "gruesight act RUN hold right 25");
     assert_eq!(tu1["decision"], "accept");
 
     // opt-in: reply text kept, prompt text still not

@@ -8,7 +8,7 @@ cargo test
 make lint   # cargo fmt --check && cargo clippy --all-targets -- -D warnings
 ```
 
-The Rust tests need `python3` (which runs the mock adapter), `node` (for `sdk/js`), `luajit` (for `sdk/lua`), `cc` (for `sdk/c`), and `ffmpeg` (for `playtrace bundle`).
+The Rust tests need `python3` (which runs the mock adapter), `node` (for `sdk/js`), `luajit` (for `sdk/lua`), `cc` (for `sdk/c`), and `ffmpeg` (for `gruesight bundle`).
 
 Helper and judge script tests use Python 3's standard library `unittest` (no virtualenv required):
 
@@ -19,7 +19,7 @@ make test-scripts   # unittest discovery in scripts/ and judges/
 Adapter pin verification checks the recorded tree hashes in `adapters/` against upstream commits (needs network access, builds no game):
 
 ```bash
-make test-pins      # builds release binary, then playtrace adapter check
+make test-pins      # builds release binary, then gruesight adapter check
 ```
 
 On a pull request CI runs only the suites that the changed files can affect (`scripts/ci_scope.py` holds the rules); on `main` it runs everything.
@@ -28,8 +28,8 @@ On a pull request CI runs only the suites that the changed files can affect (`sc
 
 ## Environment variables & failpoints
 
-- `PLAYTRACE_ADAPTER_STDERR=<path>` — appends adapter stderr to `<path>` (file, never a pipe) instead of inheriting stderr, keeping noisy adapter logs out of CLI output.
-- `PLAYTRACE_FAILPOINT=<name>` — debug builds only (compiled out in release builds), used by fault-injection tests in `run_store`:
+- `GRUESIGHT_ADAPTER_STDERR=<path>` — appends adapter stderr to `<path>` (file, never a pipe) instead of inheriting stderr, keeping noisy adapter logs out of CLI output.
+- `GRUESIGHT_FAILPOINT=<name>` — debug builds only (compiled out in release builds), used by fault-injection tests in `run_store`:
   - `after_append_before_commit` — aborts once call records are appended and before DB commit.
   - `commit_error` — fails the step commit before anything is written.
   - `commit_error_after_commit` — returns an error after the commit landed (lookup recovers from saved step).

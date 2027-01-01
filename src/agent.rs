@@ -1,6 +1,6 @@
 //! Agent telemetry next to the game trace: `agent-ingest` (OTLP JSON logs -> agent.jsonl, metadata only)
 //! and the `agent-timeline` projection. Allowlist only: prompt text, reply text (unless opted in),
-//! thinking, request/response bodies and tool output are never read into a playtrace file.
+//! thinking, request/response bodies and tool output are never read into a gruesight file.
 
 use crate::protocol::*;
 use crate::run::{WALL, read_jsonl};
@@ -136,7 +136,7 @@ fn bash_command(params: &str) -> Option<String> {
         .collect();
     let kept: Vec<String> = cmds
         .iter()
-        .filter(|w| base(w[0]) == "playtrace")
+        .filter(|w| matches!(base(w[0]).as_str(), "gruesight" | "playtrace"))
         .map(|w| w.join(" "))
         .collect();
     if !kept.is_empty() {
@@ -502,7 +502,7 @@ fn join_acts(wall: &[WallStamp], events: &mut [AgentEvent]) -> Result<(usize, us
                     !events[*i]
                         .command
                         .as_deref()
-                        .is_some_and(|c| c.contains("playtrace")),
+                        .is_some_and(|c| c.contains("gruesight")),
                     hi - lo,
                 )
             })
@@ -626,7 +626,7 @@ pub fn timeline(dir: &Path) -> Result<String> {
     if agent.is_empty() {
         let _ = writeln!(
             doc,
-            "- acts: {n_acts}\n- no {AGENT}: run `playtrace agent-ingest <run> --otel <file>` to add the agent's prompts, model requests and tool calls"
+            "- acts: {n_acts}\n- no {AGENT}: run `gruesight agent-ingest <run> --otel <file>` to add the agent's prompts, model requests and tool calls"
         );
     } else {
         let reqs: Vec<&AgentEvent> = of(AgentKind::ModelRequest).collect();
@@ -787,9 +787,9 @@ mod tests {
     fn short_keeps_last_component_of_absolute_paths() {
         assert_eq!(
             short(
-                "/Users/x/dev/playtrace/target/release/playtrace act /Users/x/dev/mygame/runs/20260101T000000Z-s0/ hold right 30"
+                "/Users/x/dev/gruesight/target/release/gruesight act /Users/x/dev/mygame/runs/20260101T000000Z-s0/ hold right 30"
             ),
-            "playtrace act 20260101T000000Z-s0 hold right 30"
+            "gruesight act 20260101T000000Z-s0 hold right 30"
         );
         assert_eq!(short("ls rel/path /"), "ls rel/path /");
     }
@@ -827,13 +827,13 @@ mod tests {
     }
 
     #[test]
-    fn bash_command_keeps_only_playtrace_commands() {
+    fn bash_command_keeps_only_gruesight_commands() {
         let j = |c: &str| {
             format!(r#"{{"full_command":"{c}","bash_command":"x","description":"SECRETDESC"}}"#)
         };
         assert_eq!(
-            bash_command(&j("./target/debug/playtrace act r hold right 1")).as_deref(),
-            Some("./target/debug/playtrace act r hold right 1")
+            bash_command(&j("./target/debug/gruesight act r hold right 1")).as_deref(),
+            Some("./target/debug/gruesight act r hold right 1")
         );
         assert_eq!(
             bash_command(&j("curl -H Authorization:abc123 u")).as_deref(),
@@ -849,17 +849,17 @@ mod tests {
         );
         assert_eq!(
             bash_command(&j(
-                "export T=abc123; cd /x && T=abc123 playtrace act r hold right 1 | cat"
+                "export T=abc123; cd /x && T=abc123 gruesight act r hold right 1 | cat"
             ))
             .as_deref(),
-            Some("playtrace act r hold right 1")
+            Some("gruesight act r hold right 1")
         );
         assert_eq!(
             bash_command(r#"{"command":"$(echo abc123)"}"#).as_deref(),
             Some("<redacted>")
         );
         assert_eq!(
-            bash_command(&j(&format!("playtrace {}", "x".repeat(600))))
+            bash_command(&j(&format!("gruesight {}", "x".repeat(600))))
                 .unwrap()
                 .chars()
                 .count(),

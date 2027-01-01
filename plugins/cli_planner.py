@@ -15,7 +15,7 @@ def main(argv):
     if len(argv) < 3 or argv[0] not in ("claude", "codex"):
         common.die("usage: cli_planner.py <claude|codex> [extra cli args...] <input.json> <output.json>")
     cli, extra, inp, out = argv[0], argv[1:-2], argv[-2], argv[-1]
-    model = os.environ.get("PLAYTRACE_MODEL")
+    model = os.environ.get("GRUESIGHT_MODEL")
     if cli == "claude":
         cmd = ["claude", "-p", "--output-format", "json", "--tools", ""]
         if model:
@@ -32,7 +32,7 @@ def main(argv):
         # codex's read-only sandbox can still read cwd) with only the env the CLIs need to log in.
         keep = ("PATH", "HOME", "USER", "LANG", "TERM", "TMPDIR", "CODEX_HOME", "CLAUDE_CONFIG_DIR")
         env = {k: v for k, v in os.environ.items() if k in keep}
-        with tempfile.TemporaryDirectory(prefix="playtrace-planner-") as empty:
+        with tempfile.TemporaryDirectory(prefix="gruesight-planner-") as empty:
             p = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=TIMEOUT_S, cwd=empty, env=env)
     except subprocess.TimeoutExpired:
         common.die(f"{cli} timed out after {TIMEOUT_S}s")

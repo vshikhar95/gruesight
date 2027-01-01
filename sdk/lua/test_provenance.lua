@@ -1,8 +1,8 @@
 -- Self-tests for the provenance helpers:  luajit sdk/lua/test_provenance.lua
 local here = debug.getinfo(1, "S").source:match("^@(.*/)") or "./"
 package.path = here .. "?.lua;" .. here .. "?/init.lua;" .. package.path
-local playtrace = require("playtrace")
-local json = playtrace.json
+local gruesight = require("gruesight")
+local json = gruesight.json
 
 local passed = 0
 local function eq(got, want, label)
@@ -10,14 +10,14 @@ local function eq(got, want, label)
   passed = passed + 1
 end
 
-eq(json.encode(playtrace.game("a")), '{"source":"game","text":"a"}', "game line")
-eq(json.encode(playtrace.derived("b", "d = x")), '{"rule":"d = x","source":"derived","text":"b"}', "derived line with its rule")
-eq(json.encode(playtrace.authored("c")), '{"source":"authored","text":"c"}', "authored line")
-eq(json.encode(playtrace.line(nil, "u")), '{"text":"u"}', "unspecified source is just text")
-eq(pcall(playtrace.line, "made-up", "x"), false, "unknown source is refused")
+eq(json.encode(gruesight.game("a")), '{"source":"game","text":"a"}', "game line")
+eq(json.encode(gruesight.derived("b", "d = x")), '{"rule":"d = x","source":"derived","text":"b"}', "derived line with its rule")
+eq(json.encode(gruesight.authored("c")), '{"source":"authored","text":"c"}', "authored line")
+eq(json.encode(gruesight.line(nil, "u")), '{"text":"u"}', "unspecified source is just text")
+eq(pcall(gruesight.line, "made-up", "x"), false, "unknown source is refused")
 
-local p = playtrace.perception({ lines = { playtrace.game("one"), playtrace.authored("two"), playtrace.derived("three", "r") } })
+local p = gruesight.perception({ lines = { gruesight.game("one"), gruesight.authored("two"), gruesight.derived("three", "r") } })
 eq(p.text, "one\ntwo\nthree", "text is the lines joined with a newline")
-eq(playtrace.perception({}).text, "", "no lines, empty text")
+eq(gruesight.perception({}).text, "", "no lines, empty text")
 
 print(string.format("ok: %d checks passed", passed))

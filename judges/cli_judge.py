@@ -14,7 +14,7 @@ def main(argv):
     if len(argv) < 3 or argv[0] not in ("claude", "codex"):
         common.die("usage: cli_judge.py <claude|codex> [extra cli args...] <input-dir> <out>")
     cli, extra, indir, out = argv[0], argv[1:-2], argv[-2], argv[-1]
-    model = os.environ.get("PLAYTRACE_JUDGE_MODEL")
+    model = os.environ.get("GRUESIGHT_JUDGE_MODEL")
     if cli == "claude":
         cmd = ["claude", "-p", "--output-format", "json", "--allowedTools", "Read"]
         if model:

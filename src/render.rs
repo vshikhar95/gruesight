@@ -82,14 +82,14 @@ pub fn frames(game: &Game, run: &Path, ticks: &[u64], sheet: bool) -> Result<Vec
         && !crate::notebook::Origin::of(&std::path::absolute(run)?)?.closed
     {
         return Err(crate::settings::NotInRole(format!(
-            "rendering frames of an open run is refused under PLAYTRACE_ROLE={role}"
+            "rendering frames of an open run is refused under GRUESIGHT_ROLE={role}"
         ))
         .into());
     }
     draw(game, run, ticks, sheet)
 }
 
-/// The picture a player of a `sees = "picture"` run is shown: the screen at `tick`, the run's own present. Only `playtrace play` calls it.
+/// The picture a player of a `sees = "picture"` run is shown: the screen at `tick`, the run's own present. Only `gruesight play` calls it.
 pub(crate) fn screen(game: &Game, run: &Path, tick: u64) -> Result<PathBuf> {
     let at = std::path::absolute(run)?
         .join("private")

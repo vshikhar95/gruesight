@@ -50,7 +50,7 @@ fn setup(name: &str) -> PathBuf {
     let commit = git(&up, &["rev-parse", "HEAD"]);
     let mock = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/mock_adapter.py");
     fs::write(
-        dir.join("adapters/mock/playtrace.toml"),
+        dir.join("adapters/mock/gruesight.toml"),
         format!("adapter = [\"python3\", {:?}]\n", mock.to_str().unwrap()),
     )
     .unwrap();
@@ -66,7 +66,7 @@ fn setup(name: &str) -> PathBuf {
 }
 
 fn fetch(dir: &Path, out: &str, flags: &[&str]) -> (bool, String) {
-    run(Command::new(env!("CARGO_BIN_EXE_playtrace"))
+    run(Command::new(env!("CARGO_BIN_EXE_gruesight"))
         .current_dir(dir)
         .args(["adapter", "fetch", "mock", "--out", out])
         .args(flags))
@@ -98,7 +98,7 @@ fn fetch_pins_the_combined_tree() {
     );
     assert_eq!(
         git(&dir.join("a"), &["ls-tree", "-r", "--name-only", "HEAD"]),
-        "addon/ours.txt\naddon/sdk/helper.txt\ngame.txt\nplaytrace.toml"
+        "addon/ours.txt\naddon/sdk/helper.txt\ngame.txt\ngruesight.toml"
     );
     // move checks are copied beside the game but are not part of the build, and runs do not dirty it
     assert!(dir.join("a/move-checks.json").is_file());
@@ -126,7 +126,7 @@ fn fetch_pins_the_combined_tree() {
 }
 
 fn check(dir: &Path) -> (bool, String) {
-    run(Command::new(env!("CARGO_BIN_EXE_playtrace"))
+    run(Command::new(env!("CARGO_BIN_EXE_gruesight"))
         .current_dir(dir)
         .args(["adapter", "check"]))
 }

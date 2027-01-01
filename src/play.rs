@@ -1,4 +1,4 @@
-//! `playtrace play`: the built-in tool loop. Sends the conversation and the player tools to an LLM
+//! `gruesight play`: the built-in tool loop. Sends the conversation and the player tools to an LLM
 //! (`llm::Client`, on the Rig library), executes its tool calls through `player::Pinned`, feeds the text back.
 //! Tool calls are never retried; HTTP retries happen only inside `Client::complete`, before any tool ran.
 
@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Instant, SystemTime};
 
-/// The prompt template this loop uses: the step/look/help wording, rendered by `playtrace prompt --template player-2`.
+/// The prompt template this loop uses: the step/look/help wording, rendered by `gruesight prompt --template player-2`.
 const TEMPLATE_ID: &str = "player-2";
 
 #[derive(clap::Args)]
@@ -1055,7 +1055,7 @@ pub fn run(a: PlayArgs) -> Result<()> {
             add_why_field(&mut specs);
         }
         if let Err(e) = write_surface(pinned, &a, &model, &specs, &system, &user) {
-            eprintln!("playtrace play: surface.json not written: {e:#}");
+            eprintln!("gruesight play: surface.json not written: {e:#}");
         }
         vec![Msg::System(system), Msg::User(user)]
     } else {
@@ -1229,7 +1229,7 @@ fn write_surface(
         TEMPLATE_ID
     };
     let prompt = json!({"template_id": template, "system": system, "user": user});
-    let client = json!({"name": "playtrace-play", "version": env!("CARGO_PKG_VERSION"), "model": model, "provider": a.provider});
+    let client = json!({"name": "gruesight-play", "version": env!("CARGO_PKG_VERSION"), "model": model, "provider": a.provider});
     let s = surface::Surface {
         tools: &tools,
         instructions: None,

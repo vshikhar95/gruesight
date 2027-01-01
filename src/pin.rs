@@ -13,10 +13,10 @@ use std::time::{Duration, SystemTime};
 
 const SNAPSHOT: &str = "snapshot";
 /// Written into a snapshot root once `prepare` has run there.
-const PREPARED: &str = ".playtrace-prepared";
+const PREPARED: &str = ".gruesight-prepared";
 /// Touched whenever a snapshot is used; its mtime is the snapshot's "last used".
-const LAST_USED: &str = ".playtrace-last-used";
-const FULL_ROOT: &str = ".playtrace-full-root";
+const LAST_USED: &str = ".gruesight-last-used";
+const FULL_ROOT: &str = ".gruesight-full-root";
 const SCRIPT_EXTS: [&str; 7] = [".lua", ".py", ".js", ".mjs", ".cjs", ".sh", ".rb"];
 
 fn git(dir: &Path, args: &[&str]) -> Result<Vec<u8>> {
@@ -69,15 +69,15 @@ fn cache_dir() -> Result<PathBuf> {
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
     };
-    if let Some(c) = env("PLAYTRACE_CACHE") {
+    if let Some(c) = env("GRUESIGHT_CACHE") {
         return Ok(c);
     }
     if let Some(c) = env("XDG_CACHE_HOME") {
-        return Ok(c.join("playtrace"));
+        return Ok(c.join("gruesight"));
     }
     Ok(env("HOME")
-        .context("no PLAYTRACE_CACHE, XDG_CACHE_HOME or HOME for the snapshot cache")?
-        .join(".cache/playtrace"))
+        .context("no GRUESIGHT_CACHE, XDG_CACHE_HOME or HOME for the snapshot cache")?
+        .join(".cache/gruesight"))
 }
 
 /// `<cache>/<repo dir name>`: all snapshots of one repo. The repo name stands in for the game
@@ -335,7 +335,10 @@ fn hardlink_unchanged(old: &Path, new: &Path, rel: &Path) -> Result<()> {
     for e in std::fs::read_dir(new.join(rel))? {
         let e = e?;
         let name = e.file_name();
-        if rel.as_os_str().is_empty() && name.to_string_lossy().starts_with(".playtrace-") {
+        let s = name.to_string_lossy();
+        if rel.as_os_str().is_empty()
+            && (s.starts_with(".gruesight-") || s.starts_with(".playtrace-"))
+        {
             continue; // per-snapshot markers
         }
         let r = rel.join(&name);
@@ -869,11 +872,11 @@ mod tests {
     #[test]
     fn argv_dirs_outside_the_workdir() {
         assert_eq!(
-            super::argv_dirs("src/", &["../playtrace/adapter.lua"]),
-            ["playtrace/"]
+            super::argv_dirs("src/", &["../gruesight/adapter.lua"]),
+            ["gruesight/"]
         );
         assert!(
-            super::argv_dirs("", &["tools/playtrace/adapter.lua"]).is_empty(),
+            super::argv_dirs("", &["tools/gruesight/adapter.lua"]).is_empty(),
             "inside the workdir"
         );
         assert!(
