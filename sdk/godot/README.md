@@ -6,10 +6,11 @@ Self-tests: `godot --headless --no-header --script sdk/godot/test.gd` (or `cargo
 
 | file | what |
 |---|---|
-| `gruesight.gd` | `SceneTree` base class: stdio JSON-lines loop, button edges, optional tween settling, canonical `path=value` state dump, SHA-256 hash, provenance helpers |
+| `gruesight.gd` | `SceneTree` base class: stdio JSON-lines loop, button edges, `dispatch_actions` / `release_all_inputs`, `canvas_to_window` / `inject_click`, optional tween settling, canonical `path=value` state dump, SHA-256 hash, provenance helpers |
+| `onscreen.gd` | Pure 2D/3D/SubViewport on-screen & frustum visibility helper (`visible_world_rect_2d`, `compute`), imported from `satelliteoflove/godot-mcp` (MIT) |
 | `run.sh` | POSIX wrapper that isolates `HOME` / `XDG_*` (`user://` saves) and filters Godot stdout by a per-process wire tag (`GRUESIGHT_WIRE_TAG`) so game `print()` calls and Godot banners go to stderr |
 | `examples/counter/` | Minimal runnable Godot 4 adapter example (`adapter.gd` + `project.godot`) |
-| `test.gd` | Self-tests for canonical hashing, provenance helpers, and integer validation |
+| `test.gd` | Self-tests for canonical hashing, provenance helpers, integer validation, `onscreen.gd`, and headless `InputEventAction` dispatch |
 
 ## A minimal adapter
 
@@ -65,4 +66,12 @@ prepare = ["sh", "gruesight/prepare.sh"]   # optional: builds gitignored .godot/
 1. **Seed both RNGs:** Seed Godot's global RNG (`seed(seed_val)`) and every `RandomNumberGenerator` instance (including autoloads). Include readable `rng.seed` and `rng.state` (as strings to preserve 64-bit precision) in `snapshot()`.
 2. **Isolate `user://`:** Always launch via `run.sh` (or set a fresh temp `HOME`/`XDG_DATA_HOME`) so `SaveGame` resources and Godot editor/app settings never leak between processes.
 3. **Import cache:** `.godot/` is normally gitignored; run `godot --headless --no-header --import` in `prepare` so pinned snapshots always have imported assets and global `class_name` caches.
-4. **Frame rendering:** `--headless` disables `RenderingServer` completely. For `[renderer] frames`, launch a separate non-headless Godot pass (`--audio-driver Dummy --fixed-fps 60 --rendering-driver opengl3`, or under `xvfb-run` on headless Linux) that replays `inputs.jsonl`, verifies `hashes.jsonl`, and writes `root.get_texture().get_image().save_png(...)`.
+4. **Frame rendering:** `--headless` disables `RenderingServer` completely. For `[renderer] frames`, launch a separate non-headless Godot pass (`--audio-driver Dummy --fixed-fps 60 --rendering-driver opengl3`, or under `xvfb-run` on headless Linux) that replays `inputs.jsonl`, verifies `hashes.jsonl`, and captures `root.get_texture().get_image().save_png(...)` on `RenderingServer.frame_post_draw`.
+5. **Input injection:** For action-driven real-time games, call `dispatch_actions({"left": "ui_left", "jump": "jump"}, held, previous_held)` in `step_tick`; it drives both `_input`/`_unhandled_input` and polled `Input.is_action_pressed` headlessly and automatically releases any held actions on `reset` and `quit`. For mouse-driven UIs, `inject_click` / `canvas_to_window` cover event-path clicks (`_input`/`_gui_input`); polled `Viewport.get_mouse_position()` stays pinned to the physical OS cursor in Godot, so mouse-heavy UIs (such as `adapters/deckbuilder`) should invoke the game's own button signals / card methods directly instead.
+
+## Credits
+
+Several verified Godot 4 helpers and runtime findings in `sdk/godot/` come from [`satelliteoflove/godot-mcp`](https://github.com/satelliteoflove/godot-mcp) (MIT License):
+
+- `onscreen.gd` is imported directly from `godot/addons/godot_mcp/game_bridge/onscreen.gd` (MIT, commit `590017fb`).
+- `dispatch_actions` / `release_all_inputs` (guaranteed release cleanup for `Input.parse_input_event`), `canvas_to_window` (`viewport.get_final_transform()`), the `RenderingServer.frame_post_draw` frame-capture synchronization in `adapters/deckbuilder/gruesight/render.gd`, and the documented `Viewport.get_mouse_position()` polled-cursor boundary follow patterns verified by `satelliteoflove/godot-mcp`'s game bridge and mouse-injection spikes.

@@ -17,7 +17,7 @@ var _r_input_idx: int = 0
 var _r_frames_left: int = 0
 var _r_held: Array[String] = []
 var _r_settle: int = 0
-var _r_capture_wait: int = 0
+var _r_post_draw_ready: bool = false
 var _r_failed: bool = false
 
 
@@ -96,14 +96,12 @@ func _process(_delta: float) -> bool:
 			return _fail_render()
 		if _want_ticks.has(0):
 			_prepare_visual_frame()
-			_r_stage = "capture_wait"
-			_r_capture_wait = 2
+			_arm_post_draw_capture()
 			return false
 		return _advance_or_finish()
 
 	if _r_stage == "capture_wait":
-		_r_capture_wait -= 1
-		if _r_capture_wait > 0:
+		if not _r_post_draw_ready:
 			return false
 		if not _save_frame(tick):
 			return _fail_render()
@@ -118,12 +116,21 @@ func _process(_delta: float) -> bool:
 			return _fail_render()
 		if _want_ticks.has(tick):
 			_prepare_visual_frame()
-			_r_stage = "capture_wait"
-			_r_capture_wait = 2
+			_arm_post_draw_capture()
 			return false
 		return _advance_or_finish()
 
 	return false
+
+
+func _arm_post_draw_capture() -> void:
+	_r_post_draw_ready = false
+	_r_stage = "capture_wait"
+	RenderingServer.frame_post_draw.connect(_on_frame_post_draw, CONNECT_ONE_SHOT)
+
+
+func _on_frame_post_draw() -> void:
+	_r_post_draw_ready = true
 
 
 func _advance_or_finish() -> bool:

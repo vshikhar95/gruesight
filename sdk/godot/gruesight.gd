@@ -11,6 +11,7 @@ var _capabilities: Array[String] = []
 var _buttons_set: Dictionary = {}
 var _ready_for_play: bool = false
 var _previous: Array[String] = []
+var _held_input_actions: Dictionary = {}
 var _wire_tag: String = ""
 
 # In-flight async SceneTree stepping state (reset settling or step ticks).
@@ -123,6 +124,67 @@ func pressed(held: Array[String], previous_held: Array[String], button: String) 
 
 func released(held: Array[String], previous_held: Array[String], button: String) -> bool:
 	return not held.has(button) and previous_held.has(button)
+
+
+# Dispatch logical Gruesight buttons to Godot InputMap actions via Input.parse_input_event(),
+# driving both _input/_unhandled_input and polled Input.is_action_* headlessly.
+# Releases fire before presses in sorted order; held actions are tracked and released
+# automatically on reset and quit so nothing latches.
+func dispatch_actions(button_map: Dictionary, held: Array[String], previous_held: Array[String]) -> void:
+	var to_release: Array[String] = []
+	for b in previous_held:
+		if not held.has(b) and button_map.has(b):
+			to_release.append(String(button_map[b]))
+	to_release.sort()
+	for action in to_release:
+		_send_action_event(action, false)
+
+	var to_press: Array[String] = []
+	for b in held:
+		if not previous_held.has(b) and button_map.has(b):
+			to_press.append(String(button_map[b]))
+	to_press.sort()
+	for action in to_press:
+		_send_action_event(action, true)
+
+
+func _send_action_event(action: String, is_pressed: bool) -> void:
+	var ev := InputEventAction.new()
+	ev.action = action
+	ev.pressed = is_pressed
+	ev.strength = 1.0 if is_pressed else 0.0
+	Input.parse_input_event(ev)
+	if is_pressed:
+		_held_input_actions[action] = true
+	else:
+		_held_input_actions.erase(action)
+
+
+func release_all_inputs() -> void:
+	var actions: Array[String] = []
+	for a in _held_input_actions.keys():
+		actions.append(String(a))
+	actions.sort()
+	for action in actions:
+		_send_action_event(action, false)
+
+
+# Convert a canvas/viewport pixel coordinate into window-client coordinates for
+# event-path mouse injection across stretch modes, aspect letterboxing, and content scale.
+static func canvas_to_window(viewport: Viewport, canvas_pos: Vector2) -> Vector2:
+	return viewport.get_final_transform() * canvas_pos
+
+
+# Inject an event-path mouse button press or release at `canvas_pos`.
+# Note: drives _input/_gui_input events, not polled Viewport.get_mouse_position().
+static func inject_click(viewport: Viewport, canvas_pos: Vector2, button_index: MouseButton = MOUSE_BUTTON_LEFT, is_pressed: bool = true) -> void:
+	var win_pos := canvas_to_window(viewport, canvas_pos)
+	var ev := InputEventMouseButton.new()
+	ev.button_index = button_index
+	ev.pressed = is_pressed
+	ev.position = win_pos
+	ev.global_position = win_pos
+	Input.parse_input_event(ev)
 
 
 static func line_game(text: String) -> Dictionary:
@@ -304,6 +366,7 @@ func _process(_delta: float) -> bool:
 			"hello":
 				_send_ok(id, _spec)
 			"quit":
+				release_all_inputs()
 				on_quit()
 				_send_ok(id, {})
 				_close_wire()
@@ -345,6 +408,7 @@ func _handle_reset(id: int, req: Dictionary) -> bool:
 		return false
 	tick = 0
 	_emit_tick = 0
+	release_all_inputs()
 	_previous.clear()
 	_events.clear()
 	_ready_for_play = true
