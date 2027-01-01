@@ -74,6 +74,7 @@ class Live:
         self.adapter = Child(["sh", os.path.join(HERE, "run.sh")], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         cmd = [pt, "session", ROOT, "--seed", str(a.seed), *(["--allow-dirty"] if a.allow_dirty else []), *(["--config", os.path.abspath(a.config)] if a.config else [])]
         self.session = Child(cmd, stdout=out, stderr=out)
+        self.out = out.name
         self.call(op="hello")
         self.call(op="reset", seed=a.seed, start="default", settings={})
 
@@ -84,6 +85,19 @@ class Live:
         if "ok" not in reply:
             raise RuntimeError(f"adapter: {reply.get('error')}")
         return reply["ok"]
+
+    def recorded(self, tick):
+        """Waits until the session has answered this press. False: the run had already ended, so the press is not in it."""
+        until = time.time() + 30
+        while time.time() < until:
+            ended = self.session.p.poll() is not None  # asked before reading, so nothing written before the end is missed
+            with open(self.out) as f:
+                if any(int(n) >= tick for n in re.findall(r"^tick (\d+)$", f.read(), re.M)):
+                    return True
+            if ended:
+                return False
+            time.sleep(0.02)
+        raise RuntimeError("the session did not record the press")
 
     def view(self):
         view = json.loads(self.call(op="state_dump")["dump"])["game"]
@@ -100,6 +114,10 @@ class Live:
                 if self.over:
                     break
                 self.session.say(f"hold {button} 1")
+                if not self.recorded(self.tick + 1):  # the page never gets ahead of the run
+                    self.over = True
+                    view = self.view()
+                    break
                 self.tick = self.call(op="step", buttons=[button], frames=1)["tick"]
                 self.hashes[self.tick] = self.call(op="state_hash")["hash"]
                 view = self.view()
@@ -216,8 +234,8 @@ def main():
     trace = rows(os.path.join(run, "trace.jsonl"))
     end = next((r["data"]["reason"] for r in trace if r.get("kind") == "run_end"), "stopped")
     seen = {r["kind"] for r in trace if r.get("type") == "event"}
-    end = "goal_reached" if "won" in seen else "lost" if "death" in seen else end
-    ends = {"goal_reached": "you won", "lost": "you died", "tick_budget": "out of presses", "quit": "stopped by you"}
+    end = "won" if "won" in seen else "lost" if "death" in seen else end
+    ends = {"won": "you won", "goal_reached": "goal reached", "lost": "you died", "tick_budget": "out of presses", "quit": "stopped by you"}
     print("run %s\n%s after %d presses, replay ok, %d state hashes compared" % (run, ends.get(end, end), pressed, compared))
 
 
