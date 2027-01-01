@@ -396,3 +396,22 @@ impl Game {
         self.dir.join(&self.cfg.runs_dir)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn config_path_prefers_gruesight_toml_and_falls_back_to_playtrace_toml() {
+        let d = tempfile::tempdir().unwrap();
+        assert_eq!(config_path(d.path()), None);
+        let old = d.path().join(LEGACY_FILE);
+        std::fs::write(&old, "adapter = [\"true\"]\n").unwrap();
+        assert_eq!(config_path(d.path()), Some(old));
+        assert!(Game::load(d.path()).is_ok());
+
+        let cur = d.path().join(FILE);
+        std::fs::write(&cur, "adapter = [\"true\"]\n").unwrap();
+        assert_eq!(config_path(d.path()), Some(cur));
+    }
+}

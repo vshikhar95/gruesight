@@ -888,4 +888,28 @@ mod tests {
             "outside the repo: not snapshotable"
         );
     }
+
+    #[test]
+    fn hardlink_unchanged_skips_gruesight_and_legacy_playtrace_markers() {
+        use std::os::unix::fs::MetadataExt;
+        let d = tempfile::tempdir().unwrap();
+        let (old, new) = (d.path().join("old"), d.path().join("new"));
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::create_dir_all(&new).unwrap();
+        for name in ["same.txt", ".gruesight-prepared", ".playtrace-prepared"] {
+            std::fs::write(old.join(name), "x").unwrap();
+            std::fs::write(new.join(name), "x").unwrap();
+        }
+        super::hardlink_unchanged(&old, &new, std::path::Path::new("")).unwrap();
+        let ino = |p: std::path::PathBuf| std::fs::metadata(p).unwrap().ino();
+        assert_eq!(ino(old.join("same.txt")), ino(new.join("same.txt")));
+        assert_ne!(
+            ino(old.join(".gruesight-prepared")),
+            ino(new.join(".gruesight-prepared"))
+        );
+        assert_ne!(
+            ino(old.join(".playtrace-prepared")),
+            ino(new.join(".playtrace-prepared"))
+        );
+    }
 }

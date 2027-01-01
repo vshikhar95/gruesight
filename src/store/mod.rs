@@ -20,7 +20,7 @@ use std::time::Duration;
 pub const DB_FILE: &str = "gruesight.db";
 pub const SCHEMA_SQL: &str = include_str!("../../schema/workspace.sql");
 pub(crate) const SCHEMA_VERSION: i64 = 3;
-const APPLICATION_ID: i64 = i32::from_be_bytes(*b"GRST") as i64;
+pub(crate) const APPLICATION_ID: i64 = i32::from_be_bytes(*b"GRST") as i64;
 /// Below this SQLite has a rare WAL corruption bug (sqlite.org/wal.html section 11).
 const MIN_SQLITE: i32 = 3_051_003;
 const BUSY_TIMEOUT_MS: u64 = 10_000;
@@ -220,6 +220,11 @@ fn open_with(workspace: &Path, home: &Path, sqlite_version: i32) -> Result<Conne
             .canonicalize()
             .with_context(|| format!("{} is a link that does not resolve", path.display()))?;
         check_not_synced(&path, home)?;
+    } else if real.join("playtrace.db").exists() {
+        bail!(
+            "{} contains a legacy playtrace.db and no {DB_FILE}; migrate a copy offline or use a fresh GRUESIGHT_WORKSPACE directory",
+            real.display()
+        );
     }
     std::fs::create_dir_all(&real).with_context(|| format!("creating {}", real.display()))?;
     let mut c = Connection::open_with_flags(
@@ -379,7 +384,7 @@ fn is_busy(e: &rusqlite::Error) -> bool {
     )
 }
 
-fn ids(c: &Connection) -> Result<(i64, i64)> {
+pub(crate) fn ids(c: &Connection) -> Result<(i64, i64)> {
     Ok((
         c.pragma_query_value(None, "application_id", |r| r.get(0))?,
         c.pragma_query_value(None, "user_version", |r| r.get(0))?,
@@ -1071,5 +1076,14 @@ mod tests {
         ] {
             assert!(ins(&mut c, bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn open_refuses_split_brain_when_legacy_playtrace_db_exists() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("playtrace.db"), b"").unwrap();
+        let err = open_in(d.path()).unwrap_err().to_string();
+        assert!(err.contains("legacy playtrace.db"), "{err}");
+        assert!(!d.path().join(DB_FILE).exists());
     }
 }

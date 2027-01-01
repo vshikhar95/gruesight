@@ -1,4 +1,4 @@
--- Gruesight workspace database. One file, `gruesight.db`, per workspace.
+-- Playtrace workspace database. One file, `playtrace.db`, per workspace.
 -- Created only by Rust (`store::open`); Python opens an existing file.
 -- Settings that live in each connection, not in this file, are set by every opener
 -- (Rust and Python): synchronous=FULL, fullfsync=ON, checkpoint_fullfsync=ON,
@@ -292,7 +292,7 @@ BEGIN SELECT RAISE(ABORT, 'seal_covers_all_rows: last_row_no must be the experim
 -- delete triggers above (that is what recursive_triggers = ON is for), so a replace is refused there.
 
 -- ==== schema version 2 ====
--- Everything from the line above to the end of the file is what `gruesight workspace migrate` adds to a version 1
+-- Everything from the line above to the end of the file is what `playtrace workspace migrate` adds to a version 1
 -- database, and the text before it is version 1 as it always was: do not edit that part. Migrating version 1 and
 -- creating version 2 give the same schema (tested).
 
@@ -392,7 +392,7 @@ WHEN NEW.seq <> (SELECT coalesce(max(seq), 0) + 1 FROM notebook_entries WHERE na
 BEGIN SELECT RAISE(ABORT, 'note_seq_is_next: seq must be the notebook''s highest seq plus 1'); END;
 
 -- ==== schema version 3 ====
--- Everything from the line above to the end of the file is what `gruesight workspace migrate` adds to a version 2
+-- Everything from the line above to the end of the file is what `playtrace workspace migrate` adds to a version 2
 -- database. SQLite cannot change a CHECK in place, so `runs` is built again with the new columns and end reasons, its rows
 -- are copied, and the three rules that guard a closed run are made again word for word.
 -- `legacy_alter_table` keeps the rename from touching the other tables, whose references name `runs`. The caller of the

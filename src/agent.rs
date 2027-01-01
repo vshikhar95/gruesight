@@ -502,7 +502,7 @@ fn join_acts(wall: &[WallStamp], events: &mut [AgentEvent]) -> Result<(usize, us
                     !events[*i]
                         .command
                         .as_deref()
-                        .is_some_and(|c| c.contains("gruesight")),
+                        .is_some_and(|c| c.contains("gruesight") || c.contains("playtrace")),
                     hi - lo,
                 )
             })
@@ -866,6 +866,46 @@ mod tests {
             501
         );
         assert_eq!(bash_command("not json"), None);
+        assert_eq!(
+            bash_command(&j("echo hi && /opt/playtrace act r1 step 5")),
+            Some("/opt/playtrace act r1 step 5".into())
+        );
+    }
+
+    #[test]
+    fn join_acts_prioritizes_legacy_playtrace_command_over_other_shell_call() {
+        let wall: Vec<WallStamp> = vec![
+            serde_json::from_value(serde_json::json!({
+                "tick": 12,
+                "frames": 12,
+                "wall_start": "2026-12-01T00:00:01.000Z",
+                "wall_end": "2026-12-01T00:00:01.100Z",
+                "agent_session": "s1"
+            }))
+            .unwrap(),
+        ];
+        let mk = |t_wall: &str, duration_ms: u64, command: &str| -> AgentEvent {
+            serde_json::from_value(serde_json::json!({
+                "t_wall": t_wall,
+                "agent": "claude",
+                "source": "agent",
+                "session": "s1",
+                "seq": 1,
+                "kind": "tool_call",
+                "duration_ms": duration_ms,
+                "tool_name": "Bash",
+                "command": command,
+                "success": true
+            }))
+            .unwrap()
+        };
+        let mut events = vec![
+            mk("2026-12-01T00:00:01.200Z", 300, "ls"),
+            mk("2026-12-01T00:00:01.500Z", 1000, "playtrace act r1 step 12"),
+        ];
+        assert_eq!(join_acts(&wall, &mut events).unwrap(), (1, 0));
+        assert!(events[0].acts.is_empty());
+        assert_eq!(events[1].acts, vec![12]);
     }
 
     #[test]

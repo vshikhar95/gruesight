@@ -241,10 +241,17 @@ pub fn notebook_for(
 
 /// `GRUESIGHT_ROLE` (`player`, `reflect`): set by the harness at launch, never by the agent. Any non-empty
 /// value is a role, so a typo fails closed. Under a role the binary prints no paths and refuses frames.
+/// A legacy `PLAYTRACE_ROLE` also fails closed so a stale launcher cannot accidentally drop role isolation.
 pub fn role() -> Option<String> {
     std::env::var("GRUESIGHT_ROLE")
         .ok()
         .filter(|v| !v.is_empty())
+        .or_else(|| {
+            std::env::var("PLAYTRACE_ROLE")
+                .ok()
+                .filter(|v| !v.is_empty())
+                .map(|_| "legacy_playtrace_role".into())
+        })
 }
 
 #[derive(Debug)]

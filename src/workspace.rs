@@ -93,13 +93,20 @@ pub fn close_command(dir: &Path, game: Option<&Path>, reason: EndReason) -> Resu
 /// experiments that will not be continued.
 pub fn migrate_command(allow_unsealed: bool) -> Result<()> {
     let workspace = crate::store::workspace()?;
+    migrate_in(&workspace, allow_unsealed)
+}
+
+fn migrate_in(workspace: &Path, allow_unsealed: bool) -> Result<()> {
     let db = workspace.join(crate::store::DB_FILE);
     ensure!(db.exists(), "no workspace database at {}", db.display());
     {
         let c = Connection::open_with_flags(&db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-        if c.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))?
-            == crate::store::SCHEMA_VERSION
-        {
+        let (app, ver) = crate::store::ids(&c)?;
+        ensure!(
+            app == crate::store::APPLICATION_ID,
+            "not a Gruesight workspace database"
+        );
+        if ver == crate::store::SCHEMA_VERSION {
             println!("already up to date");
             return Ok(());
         }
@@ -109,7 +116,7 @@ pub fn migrate_command(allow_unsealed: bool) -> Result<()> {
                 .collect::<rusqlite::Result<_>>()?)
         };
         for id in list("SELECT id FROM runs WHERE closed = 0")? {
-            if RunLock::acquire(&workspace, &id, None).is_err() {
+            if RunLock::acquire(workspace, &id, None).is_err() {
                 bail!("run {id} is being played: migrate when nothing is running");
             }
         }
@@ -127,7 +134,7 @@ pub fn migrate_command(allow_unsealed: bool) -> Result<()> {
             }
         }
     }
-    match crate::store::migrate(&workspace)? {
+    match crate::store::migrate(workspace)? {
         crate::store::Migrated::Already => println!("already up to date"),
         crate::store::Migrated::Done { backup } => {
             println!("migrated; the database as it was is {}", backup.display())
@@ -243,4 +250,23 @@ pub fn workspace_check(runs: &[std::path::PathBuf], close_orphans: bool) -> Resu
         open.len()
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn migrate_rejects_foreign_application_id_even_at_current_schema_version() {
+        let d = tempfile::tempdir().unwrap();
+        let db = d.path().join(crate::store::DB_FILE);
+        let c = Connection::open(&db).unwrap();
+        c.pragma_update(None, "application_id", i32::from_be_bytes(*b"PTRW") as i64)
+            .unwrap();
+        c.pragma_update(None, "user_version", crate::store::SCHEMA_VERSION)
+            .unwrap();
+        drop(c);
+        let err = migrate_in(d.path(), false).unwrap_err().to_string();
+        assert!(err.contains("not a Gruesight workspace database"), "{err}");
+    }
 }
