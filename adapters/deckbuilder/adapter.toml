@@ -1,0 +1,12 @@
+# `gruesight adapter fetch deckbuilder`: Deck Builder Tutorial (Godot 4) at this commit, plus the files beside this one.
+upstream = "https://github.com/guladam/deck_builder_tutorial"
+commit = "91b408bc660e9b7389892dd4242a4d76e5bc9e77"
+tree = "63f2fdc9d10ebab7a7c9009adb88f36e837c1e7b"
+
+[needs]
+programs = ["godot"]
+brew = "--cask godot"
+
+[sdk]
+"godot/gruesight.gd" = "gruesight/gruesight.gd"
+"godot/run.sh" = "gruesight/run.sh"

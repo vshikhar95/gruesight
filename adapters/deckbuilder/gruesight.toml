@@ -1,0 +1,7 @@
+# gruesight adapter for Deck Builder Tutorial (Godot 4 turn-based deck builder). See GRUESIGHT_NOTES.md.
+adapter = ["sh", "gruesight/launch.sh"]
+prepare = ["sh", "gruesight/prepare.sh"]
+hash_interval = 10
+
+[renderer]
+frames = ["sh", "gruesight/render.sh"]
