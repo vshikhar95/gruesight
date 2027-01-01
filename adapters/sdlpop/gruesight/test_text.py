@@ -40,6 +40,19 @@ assert 'E exit door' not in t and 'D entry door' in t and 'M guard' not in t, t
 assert not re.search(r'pillar [2-9] column', t), t      # only an adjacent pillar is named (carved below)
 print('ok start screen: only on-screen symbols, no distant pillar named')
 
+p = a.call(op='perceive', mode='blind')['ok']
+assert p['text'] == '\n'.join(l['text'] for l in p['lines']) and {l['source'] for l in p['lines']} <= {'game', 'derived', 'authored'}
+assert 'edge ->' not in p['text'] and 'Time left' not in p['text'], p['text']
+assert all(e['source'] == 'derived' and e['kind'] != 'enemy' for e in p['entities'])
+assert p['entities'][0]['state'].keys() == {'col', 'row', 'pose'}
+r, c, w = (int(x) for x in (re.search(r'room (\d+)\.', p['text'])[1], re.search(r'Prince: column (\d)', p['text'])[1], re.search(r', row (\d)', p['text'])[1]))
+side = 1 if c < 5 else -1
+for k, tile in enumerate((11, 15, 6), 1): carve(r, w, c + side * k, tile)
+t = text()
+assert 'loose floor' not in t and 'shaking floor' not in t, t   # an unmoved loose floor looks like any floor
+assert 'raised pressure plate 2 columns' in t and 'flat pressure plate 3 columns' in t and 'gate' not in t.split('Map')[0], t
+print('ok only what is on screen: no room links, no exact time, loose floor unnamed, plates named by their look')
+
 room, col, row = (int(x) for x in re.search(r'room (\d+)\..*\nPrince: column (\d).*?, row (\d)', t).groups())
 facing = re.search(r'facing (left|right)', t)[1]; d = 1 if facing == 'right' else -1
 if not 0 <= col + 6 * d <= 9: d = -d

@@ -35,12 +35,12 @@ The default mode (`blind`) should show a player only what a person sees on the s
 
 | Game | Shown to the player, but not on screen |
 |---|---|
-| `sdlpop` | the number of the room behind each screen edge, and the exact time left at every look (the game shows it only now and then) |
+| `sdlpop` | nothing known in the text. Two limits: the screen is named by its room number in the level file, and gate events name gates on other screens |
 | `mari0` | the distance to the flagpole, however far away it is, and creatures up to 2 tiles past the edge of the screen |
 | `hawkthorne` | nothing extra in the text. The JSON form (`look json`) also lists off-screen enemies and people, enemy health and where doors lead |
 | `nxengine` | the engine's own names for objects, and a "not interactive" mark taken from hidden flags |
 
-`sdlpop`, `mari0` and `hawkthorne` also do not label where each fact comes from, so `--strict` cannot filter their text. They also mark opponents as `enemy`, which is a judgement and not something seen.
+`mari0` and `hawkthorne` also do not label where each fact comes from, so `--strict` cannot filter their text. They also mark opponents as `enemy`, which is a judgement and not something seen.
 
 ## Where they were checked
 
