@@ -432,7 +432,10 @@ def main(argv):
     cfg.setdefault("checker", cfg["reviewer"])
     game = os.path.join(base, cfg["game"])
     game = os.path.abspath(game)
-    with open(os.path.join(game, "gruesight.toml"), "rb") as f:
+    game_cfg = os.path.join(game, "gruesight.toml")
+    if not os.path.isfile(game_cfg):
+        game_cfg = os.path.join(game, "playtrace.toml")
+    with open(game_cfg, "rb") as f:
         gc = tomllib.load(f)
     workdir = os.path.abspath(os.path.join(game, gc.get("workdir", ".")))
     rend = gc.get("renderer")

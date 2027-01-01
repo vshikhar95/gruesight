@@ -2876,3 +2876,20 @@ async fn a_resumed_connector_does_not_hold_the_last_result_unseen() {
     assert!(text(&call(&c, "step", json!({"action": "hold left 1"})).await).starts_with(UNSEEN));
     c.cancel().await.unwrap();
 }
+
+#[test]
+fn stale_playtrace_role_is_refused_before_pinning_default_player_role() {
+    let (g, run) = new_run("mcp_stale_role");
+    let out = std::process::Command::new(BIN)
+        .args(["mcp", "--run", &run, "--game", g.to_str().unwrap()])
+        .env_remove("GRUESIGHT_ROLE")
+        .env("PLAYTRACE_ROLE", "reflect")
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("PLAYTRACE_ROLE") && err.contains("GRUESIGHT_ROLE"),
+        "{err}"
+    );
+}

@@ -474,6 +474,20 @@ pub fn ingest(
     Ok(())
 }
 
+fn is_cli_command(cmd: &str) -> bool {
+    cmd.split([';', '&', '|', '\n']).any(|seg| {
+        seg.split_whitespace()
+            .find(|w| {
+                let base = w.rsplit('/').next().unwrap_or(w);
+                let assign = w.split_once('=').is_some_and(|(k, _)| {
+                    !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                });
+                !assign && base != "env"
+            })
+            .is_some_and(|w| matches!(w.rsplit('/').next().unwrap_or(w), "gruesight" | "playtrace"))
+    })
+}
+
 /// Store on each tool_call the ticks of the acts inside its window; returns (matched, unmatched) act counts.
 fn join_acts(wall: &[WallStamp], events: &mut [AgentEvent]) -> Result<(usize, usize)> {
     // Verified on a real capture: event.timestamp marks the END of the tool call: window [t - duration_ms, t].
@@ -499,10 +513,7 @@ fn join_acts(wall: &[WallStamp], events: &mut [AgentEvent]) -> Result<(usize, us
             .filter(|(i, lo, hi)| events[*i].session == sess && *lo <= s && e <= *hi)
             .min_by_key(|(i, lo, hi)| {
                 (
-                    !events[*i]
-                        .command
-                        .as_deref()
-                        .is_some_and(|c| c.contains("gruesight") || c.contains("playtrace")),
+                    !events[*i].command.as_deref().is_some_and(is_cli_command),
                     hi - lo,
                 )
             })
@@ -900,7 +911,7 @@ mod tests {
             .unwrap()
         };
         let mut events = vec![
-            mk("2026-12-01T00:00:01.200Z", 300, "ls"),
+            mk("2026-12-01T00:00:01.200Z", 300, "gruesight-helper"),
             mk("2026-12-01T00:00:01.500Z", 1000, "playtrace act r1 step 12"),
         ];
         assert_eq!(join_acts(&wall, &mut events).unwrap(), (1, 0));

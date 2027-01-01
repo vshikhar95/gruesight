@@ -99,7 +99,7 @@ Route details: [references/lua.md](references/lua.md) (Lua / LÖVE) and [referen
 ### hello
 
 ```
-protocol "gruesight/1" ("gruesight/0" is accepted as an alias), game, game_version, tick_rate (int), screen {w,h},
+protocol "gruesight/1" (legacy "playtrace/1" and "playtrace/0" are still accepted), game, game_version, tick_rate (int), screen {w,h},
 buttons, event_kinds, capabilities ("blind","assisted","state_dump", "layout" if you have it),
 starts, continuous_starts, settings, hints
 ```

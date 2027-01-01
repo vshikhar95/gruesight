@@ -679,6 +679,37 @@ pub fn copy_dir(from: &Path, to: &Path) -> Result<()> {
 }
 
 /// The root a run's code lives in, from its header's build record; creates the cache entry if missing.
+/// Read the game config (`gruesight.toml` or legacy `playtrace.toml`) stored at `commit` in the game repo, if any.
+pub fn config_at_commit(game_dir: &Path, commit: &str) -> Option<String> {
+    let repo = repo_root(game_dir)?;
+    let rel = game_dir
+        .canonicalize()
+        .ok()
+        .and_then(|g| {
+            repo.canonicalize()
+                .ok()
+                .and_then(|r| g.strip_prefix(r).ok().map(PathBuf::from))
+        })
+        .unwrap_or_default();
+    for name in [crate::config::FILE, crate::config::LEGACY_FILE] {
+        let spec_path = if rel.as_os_str().is_empty() {
+            name.to_string()
+        } else {
+            format!("{}/{name}", rel.to_string_lossy())
+        };
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(&repo)
+            .args(["show", &format!("{commit}:{spec_path}")])
+            .output()
+            .ok()?;
+        if out.status.success() {
+            return String::from_utf8(out.stdout).ok();
+        }
+    }
+    None
+}
+
 pub fn resolve(
     run_dir: &Path,
     live_workdir: &Path,

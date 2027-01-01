@@ -173,6 +173,17 @@ fn strings_schema(names: &[&str]) -> Value {
     json!({"type": "object", "properties": props, "required": names, "additionalProperties": false})
 }
 
+/// Refuse a stale `PLAYTRACE_ROLE` when `GRUESIGHT_ROLE` is unset so a pre-rename launcher
+/// (e.g. `PLAYTRACE_ROLE=reflect`) never silently falls back to the default `player` role.
+pub fn reject_stale_role_env() -> Result<()> {
+    if std::env::var_os("GRUESIGHT_ROLE").is_none_or(|v| v.is_empty())
+        && std::env::var_os("PLAYTRACE_ROLE").is_some_and(|v| !v.is_empty())
+    {
+        bail!("PLAYTRACE_ROLE is set, but gruesight uses GRUESIGHT_ROLE; update the launcher");
+    }
+    Ok(())
+}
+
 impl Pinned {
     pub fn new(bin: PathBuf, a: BindArgs) -> Result<Pinned> {
         let run = a

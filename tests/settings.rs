@@ -1070,3 +1070,21 @@ fn config_check_matches_new_validation_and_recorded_sha256() {
         assert!(!new_out.status.success(), "{name}: new should fail");
     }
 }
+
+#[test]
+fn stale_playtrace_workspace_is_refused_when_gruesight_workspace_is_unset() {
+    let g = setup("set_stale_ws");
+    let stale = g.parent().unwrap().join("stale_ws");
+    let out = Command::new(BIN)
+        .args(["new", g.to_str().unwrap(), "--start", "level1"])
+        .env_remove("GRUESIGHT_WORKSPACE")
+        .env("PLAYTRACE_WORKSPACE", &stale)
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("PLAYTRACE_WORKSPACE") && err.contains("GRUESIGHT_WORKSPACE"),
+        "{err}"
+    );
+}

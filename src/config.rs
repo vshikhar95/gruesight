@@ -337,7 +337,25 @@ impl Game {
         {
             match h.build {
                 Some(b) => {
-                    g.use_recorded_argv(&b);
+                    if b.adapter.is_empty() {
+                        // Older pinned run recorded before `build.adapter` existed: recover its adapter/prepare/renderer
+                        // from the pinned commit's (or snapshot's) own config so a later rename does not break replay.
+                        let old_text = match &b.snapshot {
+                            Some(s) => config_path(&run_dir.join(s))
+                                .and_then(|p| std::fs::read_to_string(p).ok()),
+                            None => crate::pin::config_at_commit(&g.dir, &b.commit),
+                        };
+                        if let Some(old_cfg) = old_text
+                            .as_deref()
+                            .and_then(|t| toml::from_str::<Config>(t).ok())
+                        {
+                            g.cfg.adapter = old_cfg.adapter;
+                            g.cfg.prepare = old_cfg.prepare;
+                            g.cfg.renderer = old_cfg.renderer;
+                        }
+                    } else {
+                        g.use_recorded_argv(&b);
+                    }
                     g.pinned = Some(crate::pin::resolve(
                         run_dir,
                         &g.workdir(),

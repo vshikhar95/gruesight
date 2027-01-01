@@ -37,17 +37,28 @@ pub fn table_exists(c: &Connection, name: &str) -> rusqlite::Result<bool> {
     )? > 0)
 }
 
+pub(crate) fn reject_stale_workspace_env(cur: Option<&std::ffi::OsStr>) -> Result<()> {
+    if cur.is_none_or(|v| v.is_empty())
+        && std::env::var_os("PLAYTRACE_WORKSPACE").is_some_and(|v| !v.is_empty())
+    {
+        bail!(
+            "PLAYTRACE_WORKSPACE is set, but gruesight uses GRUESIGHT_WORKSPACE; update your environment"
+        );
+    }
+    Ok(())
+}
+
 pub fn workspace() -> Result<PathBuf> {
-    workspace_from(std::env::var_os("GRUESIGHT_WORKSPACE"))
+    let cur = std::env::var_os("GRUESIGHT_WORKSPACE");
+    reject_stale_workspace_env(cur.as_deref())?;
+    workspace_from(cur)
 }
 
 pub fn workspace_for(runs_dir: &Path) -> Result<PathBuf> {
     let home = std::env::var_os("HOME").context("HOME is not set")?;
-    workspace_for_with(
-        std::env::var_os("GRUESIGHT_WORKSPACE"),
-        runs_dir,
-        Path::new(&home),
-    )
+    let cur = std::env::var_os("GRUESIGHT_WORKSPACE");
+    reject_stale_workspace_env(cur.as_deref())?;
+    workspace_for_with(cur, runs_dir, Path::new(&home))
 }
 
 fn workspace_for_with(

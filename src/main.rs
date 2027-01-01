@@ -749,10 +749,12 @@ fn run(mut cli: Cli) -> Result<()> {
         Cmd::Session(a) => session(a),
         // the one place the process environment is written: single-threaded here, before any client or runtime
         Cmd::Play(a) => {
+            player::reject_stale_role_env()?;
             player::pin_process_env(&a.bind.role, "api");
             play::run(a)
         }
         Cmd::Mcp(a) => {
+            player::reject_stale_role_env()?;
             player::pin_process_env(&a.bind.role, "mcp");
             mcp::serve(std::env::current_exe()?, a)
         }
