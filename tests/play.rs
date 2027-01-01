@@ -2151,3 +2151,33 @@ fn allow_unknown_cost_keeps_the_dollar_cap_on_what_is_reported() {
         assert_eq!(cfg["segments"][0]["stop_reason"], stop, "{name}");
     }
 }
+
+#[test]
+fn allow_unknown_cost_is_refused_before_any_request_unless_tokens_cap_an_openai_chat_play() {
+    let (g, run) = new_run("play_unknown_cost_refused");
+    let _stop = Stop(run.clone());
+    let (base, seen) = mock(vec![]);
+    let only = "--allow-unknown-cost is for --provider openai-chat";
+    let cases: [(&str, &[&str], &str); 3] = [
+        ("openai-chat", &[], "--max-tokens"),
+        ("openai-chat", &["--max-tokens", "0"], only),
+        ("local", &["--max-tokens", "30"], only),
+    ];
+    for (provider, cap, why) in cases {
+        let out = Std::new(BIN)
+            .args(["play", "--run", &run, "--game", g.to_str().unwrap()])
+            .args(["--provider", provider, "--base-url", &base])
+            .args(["--api-key-env", "DEEPSEEK_API_KEY", "--model", "m"])
+            .arg("--allow-unknown-cost")
+            .args(cap)
+            .env("DEEPSEEK_API_KEY", "test-key")
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success() && err.contains(why),
+            "{provider} {cap:?}: {err}"
+        );
+    }
+    assert!(seen.lock().unwrap().is_empty());
+}
