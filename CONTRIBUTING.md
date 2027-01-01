@@ -8,4 +8,4 @@
 
 Almost all of the code and documentation is written by AI coding agents (Claude and Codex). One person decides what gets built and what is merged, but does not read every line. In place of a full human review there are automatic tests on every change, a second AI review on most changes, and recordings that must replay exactly.
 
-So treat playtrace as an early research tool. Read the parts you rely on, and don't point it at anything you can't afford to lose.
+So treat gruesight as an early research tool. Read the parts you rely on, and don't point it at anything you can't afford to lose.

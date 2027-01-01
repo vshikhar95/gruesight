@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 const STORY: &str = "hold right 25\nhold jump right 1\nhold right 40\nwait 60\nquit\n";
 
-/// A fresh game dir whose playtrace.toml runs the mock adapter with `flags` (and the mock renderer unless `renderer` is false).
+/// A fresh game dir whose gruesight.toml runs the mock adapter with `flags` (and the mock renderer unless `renderer` is false).
 fn game(name: &str, flags: &[&str], renderer: bool) -> PathBuf {
     let mut extra = String::from("[settings]\nspeed = 2\n");
     if renderer {

@@ -60,7 +60,7 @@
       "type": "object",
       "properties": {
         "adapter": {
-          "description": "The adapter argv the run was recorded with; empty in runs recorded before argv pinning\n(those use the live playtrace.toml).",
+          "description": "The adapter argv the run was recorded with; empty in runs recorded before argv pinning\n(those use the live gruesight.toml).",
           "type": "array",
           "items": {
             "type": "string"
@@ -71,7 +71,7 @@
           "type": "string"
         },
         "paths": {
-          "description": "Repo paths the snapshot holds: the workdir prefix plus the directories of adapter and\nrenderer files outside it (e.g. \"src/\" and \"playtrace/\"). Empty means just the prefix.",
+          "description": "Repo paths the snapshot holds: the workdir prefix plus the directories of adapter and\nrenderer files outside it (e.g. \"src/\" and \"gruesight/\"). Empty means just the prefix.",
           "type": "array",
           "items": {
             "type": "string"
@@ -380,7 +380,7 @@
           }
         },
         "parent": {
-          "description": "Set on a run made by `playtrace fork`: the run and tick it was cut from.",
+          "description": "Set on a run made by `gruesight fork`: the run and tick it was cut from.",
           "anyOf": [
             {
               "$ref": "#/$defs/ParentRef"

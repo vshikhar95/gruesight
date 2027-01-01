@@ -1,6 +1,6 @@
 //! Generic checks (oracles): replay a run, sample perceive/layout, flag what a player would see as wrong.
 //!
-//! Each check is a pure function over the samples and the trace. `playtrace check` writes
+//! Each check is a pure function over the samples and the trace. `gruesight check` writes
 //! `checks.json` and `check_failed` events into the trace.
 
 use crate::config::{CheckConfig, Game};

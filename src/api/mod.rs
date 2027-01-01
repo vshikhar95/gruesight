@@ -1,4 +1,4 @@
-//! Read-only data derivations backing `playtrace view` (runs, timelines, and games).
+//! Read-only data derivations backing `gruesight view` (runs, timelines, and games).
 //! Full interactive server-dispatch scaffolding lives on branch `wip/viewer-server`.
 
 mod author;

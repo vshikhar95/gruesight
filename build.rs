@@ -1,4 +1,4 @@
-//! Stamps the core's git sha into the binary (`PLAYTRACE_CORE_SHA`, empty when git is unavailable).
+//! Stamps the core's git sha into the binary (`GRUESIGHT_CORE_SHA`, empty when git is unavailable).
 use std::process::Command;
 
 fn git(args: &[&str]) -> Option<String> {
@@ -27,7 +27,7 @@ fn main() {
             },
         );
     println!(
-        "cargo:rustc-env=PLAYTRACE_CORE_SHA={}",
+        "cargo:rustc-env=GRUESIGHT_CORE_SHA={}",
         sha.unwrap_or_default()
     );
 }

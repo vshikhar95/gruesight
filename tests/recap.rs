@@ -94,7 +94,7 @@ fn a_blind_recap_prints_none_of_the_hints_told_lines_fail_data_or_argv() {
     // under a role the same, and the run directory is no argument to print
     let o = pt(
         &["recap", &f, "--last-turns", "3"],
-        &[("PLAYTRACE_ROLE", "reflect")],
+        &[("GRUESIGHT_ROLE", "reflect")],
     );
     let out = String::from_utf8_lossy(&o.stdout);
     assert!(o.status.success());

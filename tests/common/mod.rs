@@ -6,7 +6,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-pub const BIN: &str = env!("CARGO_BIN_EXE_playtrace");
+pub const BIN: &str = env!("CARGO_BIN_EXE_gruesight");
 
 pub fn test_script(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -32,7 +32,7 @@ pub fn set_mock_adapter(dir: &Path, flags: &[&str], extra_toml: &str) {
         toml.push('\n');
         toml.push_str(extra_toml);
     }
-    fs::write(dir.join("playtrace.toml"), toml).unwrap();
+    fs::write(dir.join("gruesight.toml"), toml).unwrap();
 }
 
 pub fn game(name: &str, flags: &[&str]) -> PathBuf {

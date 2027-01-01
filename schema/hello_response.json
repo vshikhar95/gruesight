@@ -49,14 +49,14 @@
       }
     },
     "protocol": {
-      "description": "\"playtrace/1\" (or its identical alias \"playtrace/0\").",
+      "description": "\"gruesight/1\" (or legacy \"playtrace/1\" / \"playtrace/0\").",
       "type": "string"
     },
     "screen": {
       "$ref": "#/$defs/Screen"
     },
     "settings": {
-      "description": "Every setting `reset` accepts, with its default. When declared, the core rejects\nunknown keys in playtrace.toml and records the merged settings in the trace header.",
+      "description": "Every setting `reset` accepts, with its default. When declared, the core rejects\nunknown keys in gruesight.toml and records the merged settings in the trace header.",
       "type": [
         "object",
         "null"

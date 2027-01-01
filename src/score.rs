@@ -135,7 +135,7 @@ pub fn run(
     println!(
         "{}",
         json!({
-            "schema": "playtrace.score/1", "run": doc.id, "game": doc.header.game, "game_version": doc.header.game_version,
+            "schema": "gruesight.score/1", "run": doc.id, "game": doc.header.game, "game_version": doc.header.game_version,
             "game_seed": doc.header.seed, "start": doc.header.start, "mode": doc.header.mode, "strict": doc.header.strict,
             "parent": doc.header.parent, "start_tick": start, "tick_rate": doc.header.tick_rate, "budget_ticks": budget,
             "verified_ticks": verified.ticks, "verified_hashes": verified.hashes, "goal": goal, "status": status,

@@ -1,4 +1,4 @@
-"""Mock playtrace judge for tests: mock_judge.py [flags] <input-dir> <out>
+"""Mock gruesight judge for tests: mock_judge.py [flags] <input-dir> <out>
 Flags: --score N|not_assessable, --invalid, --score-first, --crash."""
 import json, os, re, sys
 
@@ -12,7 +12,7 @@ score = 3
 if "--score" in flags:
     v = flags[flags.index("--score") + 1]
     score = v if v == "not_assessable" else int(v)
-idx = int(os.environ.get("PLAYTRACE_REVIEW_INDEX", "0"))
+idx = int(os.environ.get("GRUESIGHT_REVIEW_INDEX", "0"))
 if isinstance(score, int) and idx % 2 == 1:
     score = min(5, score + 1)
 

@@ -1,4 +1,4 @@
-//! End-to-end tests: the playtrace binary against tests/mock_adapter.py.
+//! End-to-end tests: the gruesight binary against tests/mock_adapter.py.
 
 mod common;
 use common::{game, ok, pt_stdin as pt};
@@ -281,12 +281,12 @@ fn replay_reports_first_diverging_tick() {
         err.contains("hash mismatch at tick 30 (last match: tick 0)"),
         "{err}"
     );
-    // a stray playtrace.toml higher up is never picked up
+    // a stray gruesight.toml higher up is never picked up
     let moved = g.parent().unwrap().join("replay_mismatch_moved");
     let _ = fs::remove_dir_all(&moved);
     fs::create_dir_all(moved.join("a/b")).unwrap();
     fs::rename(&run, moved.join("a/b/run")).unwrap();
-    fs::copy(g.join("playtrace.toml"), moved.join("playtrace.toml")).unwrap();
+    fs::copy(g.join("gruesight.toml"), moved.join("gruesight.toml")).unwrap();
     let (_, err2) = fails(&["replay", moved.join("a/b/run").to_str().unwrap()]);
     assert!(err2.contains("pass --game"), "{err2}");
 }
@@ -543,8 +543,8 @@ fn mapped_event_with_bad_data_rejected() {
 #[test]
 fn settings_merge_over_adapter_defaults() {
     let g = game("settings", &[]);
-    let toml = fs::read_to_string(g.join("playtrace.toml")).unwrap();
-    fs::write(g.join("playtrace.toml"), toml.replace("speed = 2", "")).unwrap();
+    let toml = fs::read_to_string(g.join("gruesight.toml")).unwrap();
+    fs::write(g.join("gruesight.toml"), toml.replace("speed = 2", "")).unwrap();
     let run = run_dir(&ok(&["new", g.to_str().unwrap()]));
     let header = &lines(&run, "trace.jsonl")[0];
     assert_eq!(
@@ -554,7 +554,7 @@ fn settings_merge_over_adapter_defaults() {
     );
     assert_eq!(header["event_kinds"].as_array().unwrap().len(), 14);
     fs::write(
-        g.join("playtrace.toml"),
+        g.join("gruesight.toml"),
         toml.replace("speed = 2", "spede = 3"),
     )
     .unwrap();
@@ -587,7 +587,7 @@ fn assisted_story(name: &str, flags: &[&str]) -> (PathBuf, String) {
     (g, run)
 }
 
-/// `playtrace check <run> args...`: (exit code, stdout, stderr).
+/// `gruesight check <run> args...`: (exit code, stdout, stderr).
 fn check(run: &str, args: &[&str]) -> (i32, String, String) {
     let mut a = vec!["check", run];
     a.extend(args);
@@ -746,14 +746,14 @@ fn each_check_fires_on_its_mock_fault() {
 #[test]
 fn dead_walk_and_stuck_use_checks_config() {
     let g = game("check_thresholds", &[]);
-    let toml = fs::read_to_string(g.join("playtrace.toml")).unwrap();
+    let toml = fs::read_to_string(g.join("gruesight.toml")).unwrap();
     let gs = g.to_str().unwrap();
     let run = run_dir(&ok(&["new", gs]));
     ok(&["act", &run, "hold", "right", "120"]);
     ok(&["act", &run, "wait", "120"]);
 
     fs::write(
-        g.join("playtrace.toml"),
+        g.join("gruesight.toml"),
         format!("{toml}\n[checks]\ndead_walk_px = 30\nstuck_s = 1\n"),
     )
     .unwrap();
@@ -771,7 +771,7 @@ fn dead_walk_and_stuck_use_checks_config() {
     }
 
     fs::write(
-        g.join("playtrace.toml"),
+        g.join("gruesight.toml"),
         format!("{toml}\n[checks]\ndead_walk_pixels = 30\n"),
     )
     .unwrap();

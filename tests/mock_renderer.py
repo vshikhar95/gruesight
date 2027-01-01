@@ -1,4 +1,4 @@
-"""Mock playtrace renderer for tests: tiny solid-colour PNGs per tick and a sine WAV per range.
+"""Mock gruesight renderer for tests: tiny solid-colour PNGs per tick and a sine WAV per range.
   python3 mock_renderer.py --frames <run-dir> <spec> [--sheet]   -> <run>/frames/<tick>.png
   python3 mock_renderer.py --audio  <run-dir> <from>-<to>        -> <run>/audio/<from>-<to>.wav"""
 import math, os, struct, sys, wave, zlib
@@ -32,7 +32,7 @@ def total_ticks(run):
 
 mode, run, arg = sys.argv[1], sys.argv[2], sys.argv[3]
 if os.environ.get("MOCK_RENDER_FAIL"):
-    print("PLAYTRACE RENDER FAILED: asked to", file=sys.stderr)
+    print("GRUESIGHT RENDER FAILED: asked to", file=sys.stderr)
     sys.exit(1)
 if mode == "--frames":
     os.makedirs(os.path.join(run, "frames"), exist_ok=True)

@@ -1,7 +1,7 @@
 {
-  "name": "playtrace",
+  "name": "gruesight",
   "version": "0.1.0",
-  "description": "Write, audit and refine playtrace adapters, so LLM agents can play-test a game as text with replayable runs.",
+  "description": "Write, audit and refine gruesight adapters, so LLM agents can play-test a game as text with replayable runs.",
   "author": { "name": "Shikhar Varshney (vshikhar95)", "url": "https://github.com/vshikhar95" },
   "license": "Apache-2.0"
 }

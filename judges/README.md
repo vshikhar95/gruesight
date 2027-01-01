@@ -3,7 +3,7 @@
 `judges/playtest.py` reads several recorded runs of one game and writes a list of the game's problems, each with the picture that shows it. Reviewers in different roles (`judges/playtest_roles.toml`: game director, game and level designer, interface designer, and one that looks for signs of fun) look at the same runs. It works for any game with an adapter and `[renderer] frames`.
 
 ```bash
-PLAYTRACE=target/release/playtrace OPENROUTER_API_KEY=... python3 judges/playtest.py brogue.toml out/
+GRUESIGHT=target/release/gruesight OPENROUTER_API_KEY=... python3 judges/playtest.py brogue.toml out/
 ```
 
 The output is `review.html` (read this), `review.json`, `runs.md` (what the reviewers read) and `pictures/`. The head of `judges/playtest.py` lists every setting:
@@ -50,4 +50,4 @@ Use runs of the same start, with a person and with models. What happens to every
 - A finished game may do on purpose what a reviewer calls a problem. Each finding says how it may be deliberate.
 - The pictures are sent to the model's provider.
 
-`playtrace judge` is something else: it scores one run on one aspect from 1 to 5.
+`gruesight judge` is something else: it scores one run on one aspect from 1 to 5.

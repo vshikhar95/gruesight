@@ -7,7 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-const BIN: &str = env!("CARGO_BIN_EXE_playtrace");
+const BIN: &str = env!("CARGO_BIN_EXE_gruesight");
 const LEX: &str = "forbid = [\"mock\", \"armsecret\"]\n\
 [[map]]\nfrom = \"guard\"\nto = \"sentry\"\nplural = \"guards:sentries\"\n\
 [[map]]\nfrom = \"hero\"\nto = \"pilgrim\"\n\
@@ -23,7 +23,7 @@ fn setup(name: &str, adapter_flags: &str) -> PathBuf {
     fs::create_dir_all(dir.join("runs")).unwrap();
     let mock = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/mock_adapter.py");
     fs::write(
-        dir.join("playtrace.toml"),
+        dir.join("gruesight.toml"),
         format!(
             "adapter = [\"python3\", {:?}{adapter_flags}]\nhash_interval = 30\n",
             mock.to_str().unwrap()
@@ -221,7 +221,7 @@ fn a_leak_is_counted_and_exits_1_and_extra_files_are_scanned() {
     let stub = g.join("argv.log");
     fs::write(
         &stub,
-        "playtrace act run wait 5\nthe MOCK game in armsecret-game\n",
+        "gruesight act run wait 5\nthe MOCK game in armsecret-game\n",
     )
     .unwrap();
     let o = pt(
@@ -392,7 +392,7 @@ fn under_a_role_no_path_reaches_the_player_and_adapter_stderr_goes_to_a_file() {
     let g = setup("lex_role", ", \"--noisy\"");
     let gd = g.to_str().unwrap();
     let run = new_run(&g, &[]);
-    let role = [("PLAYTRACE_ROLE", "player")];
+    let role = [("GRUESIGHT_ROLE", "player")];
     let tmp = env!("CARGO_TARGET_TMPDIR");
     let assert_pathfree = |what: &str, o: &Output| {
         let all = format!(
@@ -431,13 +431,13 @@ fn under_a_role_no_path_reaches_the_player_and_adapter_stderr_goes_to_a_file() {
         &role,
     );
     assert_pathfree("bad game", &o);
-    // an explicit PLAYTRACE_ADAPTER_STDERR is respected
+    // an explicit GRUESIGHT_ADAPTER_STDERR is respected
     let mine = g.join("mine.log");
     pt(
         &["act", &run, "wait 1"],
         &[
-            ("PLAYTRACE_ROLE", "player"),
-            ("PLAYTRACE_ADAPTER_STDERR", mine.to_str().unwrap()),
+            ("GRUESIGHT_ROLE", "player"),
+            ("GRUESIGHT_ADAPTER_STDERR", mine.to_str().unwrap()),
         ],
     );
     assert!(fs::read_to_string(&mine).unwrap().contains("NOISE"));
@@ -524,7 +524,7 @@ fn a_command_that_refuses_a_directory_writes_nothing_into_it() {
         vec!["close", &run, "--reason", "closed_by_harness", "--game", gd],
     ] {
         let e = err(&args);
-        assert!(e.contains("playtrace import"), "{args:?}: {e}");
+        assert!(e.contains("gruesight import"), "{args:?}: {e}");
         assert_eq!(
             tree(Path::new(&run)),
             before,
@@ -537,7 +537,7 @@ fn a_command_that_refuses_a_directory_writes_nothing_into_it() {
     let b2 = tree(Path::new(&r2));
     let o = pt(
         &["act", &r2, "look"],
-        &[("PLAYTRACE_WORKSPACE", other.path().to_str().unwrap())],
+        &[("GRUESIGHT_WORKSPACE", other.path().to_str().unwrap())],
     );
     assert!(!o.status.success());
     assert_eq!(

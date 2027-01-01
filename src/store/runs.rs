@@ -313,7 +313,7 @@ pub(super) fn create_run_in(tx: &rusqlite::Transaction, r: &NewRun) -> Result<St
 
 /// A new, open run holding `parent` up to tick `at`, in one write transaction.
 ///
-/// Mirrors what `playtrace fork` cuts today (`fork.rs`):
+/// Mirrors what `gruesight fork` cuts today (`fork.rs`):
 /// - inputs are cut at `at`; an input straddling it is shortened to end there;
 /// - game events keep ticks up to and including `at`; the core rows `act`, `decision` and `goal` keep
 ///   ticks strictly before `at`; an `act` that runs past `at` has its `frames` cut to `at - tick` and loses
@@ -555,12 +555,12 @@ impl std::fmt::Display for RunRefusal {
         match self {
             RunRefusal::Legacy { dir } => write!(
                 f,
-                "{} has no run.id: it is a run from before the run store, and only read-only commands work on it. Bring it into the store with `playtrace import`",
+                "{} has no run.id: it is a run from before the run store, and only read-only commands work on it. Bring it into the store with `gruesight import`",
                 dir.display()
             ),
             RunRefusal::NotInWorkspace { dir, id, workspace } => write!(
                 f,
-                "run {id} ({}) is not in the database in {}; set PLAYTRACE_WORKSPACE to the workspace the run was created in",
+                "run {id} ({}) is not in the database in {}; set GRUESIGHT_WORKSPACE to the workspace the run was created in",
                 dir.display(),
                 workspace.display()
             ),
@@ -851,7 +851,7 @@ mod tests {
         let dir = d.path().join("run");
         std::fs::create_dir(&dir).unwrap();
 
-        // No file: a legacy directory, which require_run refuses with a typed error that names `playtrace import`.
+        // No file: a legacy directory, which require_run refuses with a typed error that names `gruesight import`.
         assert_eq!(read_run_id(&dir).unwrap(), None);
         let e = require_run(&c, &dir).unwrap_err();
         assert!(
@@ -861,7 +861,7 @@ mod tests {
             ),
             "{e:#}"
         );
-        assert!(e.to_string().contains("playtrace import"), "{e}");
+        assert!(e.to_string().contains("gruesight import"), "{e}");
 
         // A file naming a run this database lacks: typed, names the workspace searched and the variable.
         write_run_id(&dir, &"ab".repeat(16)).unwrap();
@@ -879,7 +879,7 @@ mod tests {
         assert_eq!(got, &"ab".repeat(16));
         assert_eq!(workspace, &d.path().canonicalize().unwrap());
         assert!(
-            e.to_string().contains("PLAYTRACE_WORKSPACE")
+            e.to_string().contains("GRUESIGHT_WORKSPACE")
                 && e.to_string()
                     .contains(d.path().canonicalize().unwrap().to_str().unwrap()),
             "{e}"
@@ -923,7 +923,7 @@ mod tests {
         assert_eq!(read_run_id(&dir).unwrap().as_deref(), Some(id.as_str()));
     }
 
-    /// The fork rows, checked against what today's `playtrace fork` writes for the same parent and tick:
+    /// The fork rows, checked against what today's `gruesight fork` writes for the same parent and tick:
     /// at the start, inside an input, on an input boundary, on a step boundary, inside a step and at the end.
     #[test]
     fn fork_copies_up_to_the_checkpoint() {

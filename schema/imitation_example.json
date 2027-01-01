@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "ImitationExample",
-  "description": "One (observation, goal, action) training pair from `playtrace export-imitation`.\n\nFor an autoplay example, `tick`, `t_s`, `observation` (tick, text, ui), `goal`, `summary`,\n`deltas`, `actions` and `last_action` are exactly the fields of the policy input the policy was\ngiven at that decision (`autoplay/policy-input.json`).",
+  "description": "One (observation, goal, action) training pair from `gruesight export-imitation`.\n\nFor an autoplay example, `tick`, `t_s`, `observation` (tick, text, ui), `goal`, `summary`,\n`deltas`, `actions` and `last_action` are exactly the fields of the policy input the policy was\ngiven at that decision (`autoplay/policy-input.json`).",
   "type": "object",
   "properties": {
     "action": {

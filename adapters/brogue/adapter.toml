@@ -1,13 +1,13 @@
-# `playtrace adapter fetch brogue`: Brogue CE at this commit, plus the files beside this one.
+# `gruesight adapter fetch brogue`: Brogue CE at this commit, plus the files beside this one.
 upstream = "https://github.com/tmewett/BrogueCE"
 commit = "6a28a1e045ffc50e74ed68bbecb75144208bbb42"
-tree = "a74f319d5195a11971b92fa2da6c1f08c15c9f13"
+tree = "6b006d75c8e3b9f6ee5e73aff2ae74654b0b5a69"
 
-[needs]   # on the machine that builds and plays it; `playtrace doctor` checks this
+[needs]   # on the machine that builds and plays it; `gruesight doctor` checks this
 programs = ["cc", "pkg-config", "python3"]
 libraries = ["sdl2", "SDL2_image"]
 brew = "pkg-config sdl2 sdl2_image"
 apt = "build-essential pkg-config libsdl2-dev libsdl2-image-dev python3"
 
 [sdk]
-"c/playtrace.h" = "playtrace/playtrace.h"
+"c/gruesight.h" = "gruesight/gruesight.h"

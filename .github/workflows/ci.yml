@@ -58,7 +58,7 @@ jobs:
           if grep -iE '(^|/)(prince|cavestory-data)/|\.dat$|(^|/)doukutsu\.exe$' <<<"$files"; then
             echo "::error::game data is tracked (listed above); games' data is supplied by the user, never committed"; exit 1
           fi
-      # luajit: the tests of sdk/lua, the kit for games written in Lua. ffmpeg: the tests of `playtrace bundle`.
+      # luajit: the tests of sdk/lua, the kit for games written in Lua. ffmpeg: the tests of `gruesight bundle`.
       - if: steps.scope.outputs.rust == 'all' && runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y luajit ffmpeg
       - if: steps.scope.outputs.rust == 'all' && runner.os == 'macOS'

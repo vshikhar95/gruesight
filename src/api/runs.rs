@@ -657,9 +657,9 @@ pub fn show(ctx: &Ctx, req: ShowReq) -> Result<Show, ApiError> {
         human: b.human.clone(),
         children,
         copy_commands: CopyCommands {
-            fork: format!("playtrace fork {at} --at T"),
-            bundle: format!("playtrace bundle {at} A-B --frames-every N"),
-            replay: format!("playtrace replay {at}"),
+            fork: format!("gruesight fork {at} --at T"),
+            bundle: format!("gruesight bundle {at} A-B --frames-every N"),
+            replay: format!("gruesight replay {at}"),
             end_tick: b.stats.end_tick,
             fork_tick: rules::fork_tick(h),
         },
@@ -1040,7 +1040,7 @@ mod tests {
         assert_eq!(d["children"], json!([]));
         assert_eq!(
             d["copy_commands"],
-            json!({"fork": "playtrace fork runs/probe-ckB-p01 --at T", "bundle": "playtrace bundle runs/probe-ckB-p01 A-B --frames-every N", "replay": "playtrace replay runs/probe-ckB-p01", "end_tick": 4197, "fork_tick": 1885})
+            json!({"fork": "gruesight fork runs/probe-ckB-p01 --at T", "bundle": "gruesight bundle runs/probe-ckB-p01 A-B --frames-every N", "replay": "gruesight replay runs/probe-ckB-p01", "end_tick": 4197, "fork_tick": 1885})
         );
         let s = &d["stats"];
         assert!((s["cost"].as_f64().unwrap() - 0.02750828).abs() < 1e-9);
@@ -1113,7 +1113,7 @@ mod tests {
         std::fs::create_dir_all(&run).unwrap();
         std::fs::copy(
             super::super::tests::fixtures().join("mari0/playtrace.toml"),
-            game.join("playtrace.toml"),
+            game.join("gruesight.toml"),
         )
         .unwrap();
         let cfg = "mode = \"blind\"\n[memory]\nwrite = \"off\"\nshown = 3\n";
@@ -1174,15 +1174,15 @@ mod tests {
     }
 
     /// The probe study's 56 runs against the real run dirs: deaths, steps and end tick against the study's own
-    /// rows and ledger. Set PLAYTRACE_MARI0_DIR (the mari0 game dir) and PLAYTRACE_PROBE_DIR
+    /// rows and ledger. Set GRUESIGHT_MARI0_DIR (the mari0 game dir) and GRUESIGHT_PROBE_DIR
     /// (the notes probe's run folder, with probe-rows.json and ledger.jsonl).
     #[test]
     #[ignore = "needs a local mari0 checkout with its run dirs, which CI does not have"]
     fn real_probe_deaths() {
-        let game = std::env::var_os("PLAYTRACE_MARI0_DIR")
-            .expect("set PLAYTRACE_MARI0_DIR to the mari0 game dir");
-        let dir = std::env::var_os("PLAYTRACE_PROBE_DIR")
-            .expect("set PLAYTRACE_PROBE_DIR to the notes probe's run folder");
+        let game = std::env::var_os("GRUESIGHT_MARI0_DIR")
+            .expect("set GRUESIGHT_MARI0_DIR to the mari0 game dir");
+        let dir = std::env::var_os("GRUESIGHT_PROBE_DIR")
+            .expect("set GRUESIGHT_PROBE_DIR to the notes probe's run folder");
         let roots = Roots::new(&[game.into()]);
         let dir = std::path::PathBuf::from(dir);
         let rows: Vec<Value> =
@@ -1245,7 +1245,7 @@ mod tests {
             "pt-api-scratch-{}/ws-files/runs",
             std::process::id()
         ));
-        for f in ["playtrace.db", "playtrace.db-wal", "playtrace.db-shm"] {
+        for f in ["gruesight.db", "gruesight.db-wal", "gruesight.db-shm"] {
             std::fs::write(runs.join(f), b"SQLite format 3\0").unwrap();
         }
         std::fs::create_dir_all(runs.join("locks")).unwrap();

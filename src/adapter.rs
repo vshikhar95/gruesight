@@ -73,7 +73,7 @@ impl Adapter {
 
     pub fn spawn_raw(argv: &[String], cwd: &Path) -> Result<Adapter> {
         let (prog, args) = argv.split_first().context("adapter command is empty")?;
-        let stderr = match std::env::var_os("PLAYTRACE_ADAPTER_STDERR")
+        let stderr = match std::env::var_os("GRUESIGHT_ADAPTER_STDERR")
             .filter(|p| !p.is_empty())
             .map(PathBuf::from)
             .or_else(crate::lexicon::adapter_stderr_default)
@@ -330,7 +330,7 @@ fn op_name(op: &Op) -> &'static str {
 }
 
 pub fn validate_hello(h: &Hello) -> Result<()> {
-    if h.protocol != PROTOCOL && h.protocol != PROTOCOL_ALIAS {
+    if !is_supported_protocol(&h.protocol) {
         bail!("adapter speaks {:?}, core speaks {PROTOCOL:?}", h.protocol);
     }
     if h.tick_rate == 0 {
@@ -405,8 +405,10 @@ mod tests {
 
     #[test]
     fn protocol_one_and_its_zero_alias_are_accepted() {
+        assert!(validate_hello(&hello("gruesight/1")).is_ok());
         assert!(validate_hello(&hello("playtrace/1")).is_ok());
         assert!(validate_hello(&hello("playtrace/0")).is_ok());
+        assert!(validate_hello(&hello("gruesight/2")).is_err());
         assert!(validate_hello(&hello("playtrace/2")).is_err());
     }
 }

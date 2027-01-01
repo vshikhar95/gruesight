@@ -17,7 +17,7 @@ RULES = [  # the first pattern that matches the start of the path decides
     (r"docs/|\.claude/|\.github/ISSUE_TEMPLATE/|LICENSES/|(AGENTS\.md|judges/README\.md|LICENSE|NOTICE|CONTRIBUTING\.md|about\.toml|GLOSSARY\.md|PROTOCOL\.md|REUSE\.toml|\.gitignore|\.git-blame-ignore-revs)$", set()),
     (r"rustfmt\.toml$", {"rust"}),
     (r"scripts/(test_)?(ci_scope|agent_post_check)\.py$|judges/(test_)?playtest\.py$", {"scripts"}),
-    (r"README\.md$|skills/|commands/|\.claude-plugin/|\.agents/|bin/playtrace$", {"texts"}),
+    (r"README\.md$|skills/|commands/|\.claude-plugin/|\.agents/|bin/gruesight$", {"texts"}),
     (r"adapters/", {"texts", "pins"}),
 ]
 

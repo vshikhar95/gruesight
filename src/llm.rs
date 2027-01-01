@@ -1,4 +1,4 @@
-//! The model behind `playtrace play`: Rig (`rig-core`) speaks each provider's wire format and reads its replies;
+//! The model behind `gruesight play`: Rig (`rig-core`) speaks each provider's wire format and reads its replies;
 //! this file picks the provider, repeats a busy or failed request, and names the errors the player acts on.
 //! Keys come only from env vars, by name, and never appear in errors.
 
@@ -558,14 +558,14 @@ pub(crate) mod tests {
     #[test]
     fn a_refused_request_is_not_repeated_and_its_error_is_short_and_without_the_key() {
         // SAFETY: no other test reads or writes this variable
-        unsafe { std::env::set_var("PLAYTRACE_TEST_KEY", "sk-123") };
+        unsafe { std::env::set_var("GRUESIGHT_TEST_KEY", "sk-123") };
         let (base, seen) = mock(vec![http(
             "401 Unauthorized",
             "",
             &format!("bad key sk-123 {}", "x".repeat(1000)),
         )]);
         let e = ask(Endpoint {
-            key_env: Some("PLAYTRACE_TEST_KEY".into()),
+            key_env: Some("GRUESIGHT_TEST_KEY".into()),
             ..Endpoint::local(&base)
         })
         .unwrap_err();

@@ -1,4 +1,4 @@
-# Builds the binaries that bin/playtrace (the plugin's launcher) downloads. Pushing a tag vX.Y.Z builds them and makes a DRAFT release;
+# Builds the binaries that bin/gruesight (the plugin's launcher) downloads. Pushing a tag vX.Y.Z builds them and makes a DRAFT release;
 # nothing is public until a person publishes the draft. A manual run builds and tries them, and releases nothing.
 # While the repository is private each run uses paid or included minutes, and a Mac minute counts as ten.
 name: release
@@ -40,7 +40,7 @@ jobs:
       - run: scripts/release_pack.sh ${{ matrix.target }} dist
       - uses: actions/upload-artifact@v7
         with:
-          name: playtrace-${{ matrix.target }}
+          name: gruesight-${{ matrix.target }}
           path: dist/*.tar.gz
           if-no-files-found: error
 

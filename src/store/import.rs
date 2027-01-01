@@ -2,7 +2,7 @@
 //!
 //! The legacy directory is only read, never changed. `read_legacy` parses its files (the one reader of legacy
 //! files for the store; `real_run` in the tests uses it too) and `insert_legacy` inserts the run and all its steps in ONE
-//! write transaction. The CLI side (`playtrace import`: the verifying replay and the new run directory) is `crate::import`.
+//! write transaction. The CLI side (`gruesight import`: the verifying replay and the new run directory) is `crate::import`.
 //!
 //! **A legacy input is a step** (`step_grain = 'input'`): one step per line of `inputs.jsonl`, action text
 //! `hold <buttons> <ticks>` or `wait <ticks>`. A record goes to the step whose ticks hold it:

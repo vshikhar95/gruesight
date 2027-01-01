@@ -1,12 +1,12 @@
-# `playtrace adapter fetch hawkthorne`: Journey to the Center of Hawkthorne at this commit, plus the files beside this one.
+# `gruesight adapter fetch hawkthorne`: Journey to the Center of Hawkthorne at this commit, plus the files beside this one.
 upstream = "https://github.com/hawkthorne/hawkthorne-journey"
 commit = "158021f53198dbbb0b7363970ab198057a982229"
-tree = "be92b3cd342771e50d120e9ccc8a87c24f0cde04"
+tree = "728bf79d9502f1492a235cc1ec7c08ec20373217"
 
 [sdk]
-"lua/playtrace/canonical.lua" = "playtrace/canonical.lua"
+"lua/gruesight/canonical.lua" = "gruesight/canonical.lua"
 
-[needs]   # on the machine that builds and plays it; `playtrace doctor` checks this
+[needs]   # on the machine that builds and plays it; `gruesight doctor` checks this
 programs = ["luajit", "python3"]
 brew = "luajit python3"
 apt = "luajit python3"

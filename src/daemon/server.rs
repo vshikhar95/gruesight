@@ -103,7 +103,7 @@ pub(super) fn serve(
         Ok(h) => h,
         Err(e) if crate::outcome::code_of(&e) == Some("run_busy") => {
             eprintln!(
-                "run {} is already served: another process holds its lock (`playtrace daemon stop {}` stops its daemon)",
+                "run {} is already served: another process holds its lock (`gruesight daemon stop {}` stops its daemon)",
                 dir.display(),
                 dir.display()
             );

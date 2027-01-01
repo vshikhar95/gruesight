@@ -86,10 +86,10 @@ impl G {
     }
 }
 
-/// The token after the playtrace binary in an argv.
+/// The token after the gruesight (or legacy playtrace) binary in an argv.
 fn subcommand(argv: &str) -> Option<&str> {
     let mut it = argv.split_whitespace();
-    it.find(|t| t.rsplit('/').next() == Some("playtrace"))?;
+    it.find(|t| matches!(t.rsplit('/').next(), Some("gruesight" | "playtrace")))?;
     it.next()
 }
 
@@ -108,7 +108,7 @@ fn is_path(t: &str) -> bool {
 fn is_batch(c: &str) -> bool {
     let mut it = c.split_whitespace();
     if it
-        .find(|t| t.rsplit('/').next() == Some("playtrace"))
+        .find(|t| matches!(t.rsplit('/').next(), Some("gruesight" | "playtrace")))
         .is_none()
         || it.next() != Some("act")
     {
@@ -442,7 +442,7 @@ impl Built {
             Author::Unknown
         } else if self.human && self.models.is_empty() {
             // Human and harness labels only for runs with no model on record: a planted human.json, or a
-            // model-typed `playtrace session` argv, must not relabel a model's text.
+            // model-typed `gruesight session` argv, must not relabel a model's text.
             Author::Human
         } else if self.models.is_empty() && matches!(sub, Some("session" | "autoplay")) {
             Author::Harness
@@ -1595,13 +1595,13 @@ mod tests {
 
     #[test]
     fn rule_two_merges_batches() {
-        let batch = "playtrace act r hold right 3; wait 4";
+        let batch = "gruesight act r hold right 3; wait 4";
         let wall = vec![
             stamp(0, 3, 0, batch),
             stamp(3, 4, 30, batch),
             stamp(7, 2, 200, batch),
-            stamp(9, 1, 210, "playtrace act r wait 1"),
-            stamp(10, 1, 215, "playtrace act r wait 1"),
+            stamp(9, 1, 210, "gruesight act r wait 1"),
+            stamp(10, 1, 215, "gruesight act r wait 1"),
         ];
         let g = group_lines(&wall, &[]);
         assert_eq!(
@@ -1610,11 +1610,11 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![(0, 7, 2), (7, 9, 1), (9, 10, 1), (10, 11, 1)]
         );
-        let until = "playtrace act r wait-until retry --until x";
+        let until = "gruesight act r wait-until retry --until x";
         let w = vec![
             stamp(0, 1, 0, until),
             stamp(1, 1, 10, until),
-            stamp(2, 1, 20, "playtrace act r look"),
+            stamp(2, 1, 20, "gruesight act r look"),
         ];
         assert_eq!(
             group_lines(&w, &[])
@@ -1624,10 +1624,10 @@ mod tests {
             vec![2, 1]
         );
         // A `;` inside a notebook path is not a batch, a negative gap never merges, `--until=` and `a;b` tokens are.
-        let nb = "playtrace act r wait 3 --notebook /a/b;c.jsonl";
+        let nb = "gruesight act r wait 3 --notebook /a/b;c.jsonl";
         let w = vec![stamp(0, 3, 0, nb), stamp(3, 3, 30, nb)];
         assert_eq!(group_lines(&w, &[]).len(), 2);
-        let fwd = "playtrace act r hold right 30;wait 2";
+        let fwd = "gruesight act r hold right 30;wait 2";
         let w = vec![stamp(0, 3, 40, fwd), stamp(3, 3, 30, fwd)];
         assert_eq!(
             group_lines(&w, &[]).len(),
@@ -1636,19 +1636,19 @@ mod tests {
         );
         assert!(
             is_batch(fwd)
-                && is_batch("playtrace act r wait-until x --until=y")
-                && !is_batch("playtrace act r wait 3 --notebook …/a;b.jsonl")
-                && !is_batch("playtrace act r wait 3 --notebook=/a;b")
-                && !is_batch("playtrace act r step --untilx")
+                && is_batch("gruesight act r wait-until x --until=y")
+                && !is_batch("gruesight act r wait 3 --notebook …/a;b.jsonl")
+                && !is_batch("gruesight act r wait 3 --notebook=/a;b")
+                && !is_batch("gruesight act r step --untilx")
         );
         assert_eq!(
-            subcommand("/a/b/playtrace session /g --seed 1"),
+            subcommand("/a/b/gruesight session /g --seed 1"),
             Some("session")
         );
         assert!(
             !reconstructible(None)
-                && !reconstructible(Some("x/playtrace autoplay g"))
-                && reconstructible(Some("playtrace act r"))
+                && !reconstructible(Some("x/gruesight autoplay g"))
+                && reconstructible(Some("gruesight act r"))
         );
     }
 
@@ -1879,7 +1879,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&game);
         let run = game.join("runs/probe-ckB-p01");
         std::fs::create_dir_all(&run).unwrap();
-        std::fs::copy(fx.join("mari0/playtrace.toml"), game.join("playtrace.toml")).unwrap();
+        std::fs::copy(fx.join("mari0/playtrace.toml"), game.join("gruesight.toml")).unwrap();
         let src = fx.join("mari0/runs/probe-ckB-p01");
         for f in ["trace.jsonl", "inputs.jsonl", "agent.jsonl"] {
             std::fs::copy(src.join(f), run.join(f)).unwrap();
@@ -2228,7 +2228,7 @@ mod tests {
         let w = t["store_warning"].as_str().unwrap();
         assert!(
             w.contains(&"0".repeat(32))
-                && w.contains("PLAYTRACE_WORKSPACE")
+                && w.contains("GRUESIGHT_WORKSPACE")
                 && !w.contains("/var/")
                 && !w.contains("/tmp/"),
             "{w}"
@@ -2239,7 +2239,7 @@ mod tests {
             1,
             "the file-derived timeline (the wall decoy), not the database's steps"
         );
-        assert_eq!(g[0]["command"]["text"], "…/playtrace mcp"); // path-stripped
+        assert_eq!(g[0]["command"]["text"], "…/gruesight mcp"); // path-stripped
     }
 
     #[test]
@@ -2279,7 +2279,7 @@ mod tests {
         // An action that reads like a harness command must not become a `harness` author or a reconstructible group.
         let (ctx, _db) = stored_run(
             "tl-typed",
-            &[Ev::Step("/x/playtrace session /y --mode blind", 4, "obs")],
+            &[Ev::Step("/x/gruesight session /y --mode blind", 4, "obs")],
         );
         let page = run_page(&ctx, "tl-typed/r1").unwrap();
         let s = &page.timeline.groups[0];

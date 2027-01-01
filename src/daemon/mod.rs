@@ -149,7 +149,7 @@ enum Request {
 
 /// The run's socket, inside a private directory: `<workspace>/sockets` (only the workspace's owner can create things in it, so no other
 /// local user can plant a fake socket or squat the name), or, when that socket path would be over 100 bytes (macOS `sun_path` is 104),
-/// `/tmp/playtrace-sockets-<uid>`. No environment variable is consulted: the relay, the connector and a player's scrubbed environment
+/// `/tmp/gruesight-sockets-<uid>`. No environment variable is consulted: the relay, the connector and a player's scrubbed environment
 /// must all name the same directory. The directory is created 0700; an existing one that is a symlink, not ours, or open to
 /// group/others is refused (in the `/tmp` fallback a squatted directory therefore fails closed: the daemon will not start). The name is
 /// `pt-<first 16 hex of sha256(realpath(workspace) + run id)>.sock`: stable across builds, and independent of the run directory's path.
@@ -164,7 +164,7 @@ fn socket_path(workspace: &Path, run_id: &str) -> Result<PathBuf> {
     let canon = std::fs::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
     let mut base = canon.join("sockets");
     if base.join(&name).as_os_str().len() > 100 {
-        base = Path::new("/tmp").join(format!("playtrace-sockets-{uid}"));
+        base = Path::new("/tmp").join(format!("gruesight-sockets-{uid}"));
     }
     if base.join(&name).as_os_str().len() > 100 {
         bail!(

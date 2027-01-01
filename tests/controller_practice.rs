@@ -4,7 +4,7 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 fn pt(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_playtrace"))
+    Command::new(env!("CARGO_BIN_EXE_gruesight"))
         .args(args)
         .output()
         .unwrap()
@@ -39,7 +39,7 @@ fn init_preflights_conflicts_and_retries_without_overwriting_game_code() {
     fs::write(path.join("game.mjs"), "existing game").unwrap();
     let game = path.to_str().unwrap();
     assert!(!pt(&["init-js", game, "--example"]).status.success());
-    assert!(!path.join("playtrace.toml").exists());
+    assert!(!path.join("gruesight.toml").exists());
     for _ in 0..2 {
         ok(&["init-js", game]);
     }
@@ -168,9 +168,9 @@ fn planner_can_choose_its_next_review_and_account_for_controller_instructions() 
         Path::new(run).file_name().unwrap().to_str().unwrap()
     );
     let id = fs::read_to_string(away.join("run.id")).unwrap();
-    let counts = Command::new(env!("CARGO_BIN_EXE_playtrace"))
+    let counts = Command::new(env!("CARGO_BIN_EXE_gruesight"))
         .args(["run-counts", id.trim()])
-        .env("PLAYTRACE_WORKSPACE", tmp.path().join("runs"))
+        .env("GRUESIGHT_WORKSPACE", tmp.path().join("runs"))
         .output()
         .unwrap();
     // refused only because the run is still open: the parent's workspace knows the id
@@ -208,7 +208,7 @@ fn score_refuses_a_run_closed_by_adapter_failure() {
     let tmp = tempfile::tempdir().unwrap();
     let mock = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/mock_adapter.py");
     fs::write(
-        tmp.path().join("playtrace.toml"),
+        tmp.path().join("gruesight.toml"),
         format!("adapter = [\"python3\", {mock:?}, \"--crash-at\", \"5\"]\nhash_interval = 30\n"),
     )
     .unwrap();

@@ -19,7 +19,7 @@ local function unhex(h) return (h:gsub("%x%x", function(x) return string.char(to
 
 ---------------------------------------------------------------------------------------------------
 -- png
-local png = require("playtrace.png")
+local png = require("gruesight.png")
 local FIXTURES = {
   [6] = "89504e470d0a1a0a0000000d494844520000001800000014080600000097b5fd83000001724944415478dabdd1bd8f125114c6e1c3c7cc0233c02cb07e14d2d850b80d8516dec68618b7a1d0421a1ba21275a24bd413b5304491b810568210ac686ca86f4d4c6ca8a9696ca8fd0f8eefc06e7672130b63b2c52f73e64d369be12122aaa788a4808aa884ca440d85670555510dd5897c1f4f462dd44523a2e614cf19d2688e1644bcc47385d628422e498a2214aa81c6c6e6a381b13551cfd81875c25b14ff80c88da0288a3d26373e26d7c26da31d9478466e72402ebed37510fec04d1f929be9919bc5eda15d947b4d6ebe432e7e0b770f5d4017dfc5e812bdb7ec285976ec119a58769cb659414f2ddb1e22dc3b27255ea0be6527695b2ae895653b9f116ef7a4f45bf431bef9028a3c248a7e238ae18e9ff6047d0dbd073d47c7c6f6121d19db1bd4dede0ac8ca92824a495165a5a40a5256971b4a15a5a2ae4a5595a4a6f6a5aecabeaf6e082b252d754bbaaa222375d09caaaaccd43dd1aa2673f54016aace4bd59095f265ad9a40be1d20db140ac8f6d8d89e7bfb4e0000017349444154806c0f8c0dc876cfd8806c77c2db39205f0f9037a040b62706289013430314c84edf0005721ac819da960d02b2f737647c01d940de01720277f23420278f43ef41404e1e191b9093ededcd40e69414b820452e4a894b52e67243b1920a57a4ca55a9714dea5cf77df68599a5c52de97257463c6a4e792a339e89662d739ecb8217bce4a5ac78256b5e03f94380ec5028203b636303b2333036203b3d6303b2d3096fe7807c3740de80023931314081ec0c0d5020a7fb0628903d207bb877d117940372ee5f90f105e400d905721a77e63420678ecede0bc113c899f6f65d035967a5a08b52d4fb52d24acafaa0a1744d2aba2155cd52d39fa4ae47beafbf0b6b2d2dfd53ba7a2923fdab39d5bf65a645b4cec85c5f9185bec64b7d5356fa8eacf57d20ff08903d0a05646f6c6c40f606c60664af676c40f63ae1ed1c900f03e40d28909d89010ae4f4d00005b2d73f030dca013907e43c6d2b040179ef7f91f3c803f22e907327ef9b809c6f07f71fbaab297cddcc48c80000000049454e44ae426082",
   [2] = "89504e470d0a1a0a0000000d494844520000001800000014080200000018d76ad4000000dd4944415478daadd4ab8f13511480f1af8f99b6d3dbf72c0fc118cc08d68c00c1319886b0a602046330356b468039ba21c1d460aa6b30d547379b60aa47d760aaf90f60f622205941ba6df213474ccebdf3890b10410c09a49081c0146690c31c0a5058c01256b0860d186c610725ece100355cb5a876ba7ab50857adab8606ae890b7021ae856be33ab808d7c5395c0fd7c70d7043dc0837c64d7031ee02f700f7b0c12382b01e840dafe9055ee8b5bcb6d7f122afeb39af5769dedea8fa41ead080e60984488258a24406a9c4993c1649a6f27426692e9773c90a79a1220b79b5420e7d66000000de4944415494e94aaed632dbc83b937c2b1f76322fe57a2fc5413ed5785dc50e4f77c6d8cfb95fdd20ec7b036f7837760021b4a00d9d63289146b1c68926a9a69966a232d5e94c67b9e6739d175aa8ea42174b5dae74b5d6f54637a6b6d5ed4e77a5967bdd1ff450e37315bb7bba33c67ecbfdea7aa320fc1a84e3ca7f63574f4397db8f7ad0bf23fe6736221bc4962476999a647625964fed7a669adb97b9ad0afba6660bfbbeb472653fd6f67363bfccfa5b7bb2b367a5bddcdb9b83bdaf71531d3a3cdd19637fe4c8baa33f758370e2c5dec5b1b1273084118cfdfcd76f78558545f50cd5fe0000000049454e44ae426082",
@@ -142,7 +142,7 @@ do
   local path = dir and dir .. "/graphics/portaltiles.png"
   if path and io.open(path, "rb") then
     local a, b = png.load(path), png.load(path, { pure = true })
-    local Stub = require("playtrace.love.stub")
+    local Stub = require("gruesight.love.stub")
     local sw, sh = Stub.png_size(path)
     eq(a.width, sw, "real png width"); eq(a.height, sh, "real png height")
     local diff = 0
@@ -161,7 +161,7 @@ end
 
 ---------------------------------------------------------------------------------------------------
 -- det
-local det = require("playtrace.det")
+local det = require("gruesight.det")
 local builtin = pairs
 local function keys_of(t) local out = {} for k in pairs(t) do out[#out + 1] = k end return out end
 local function join(list) local s = {} for i, v in ipairs(list) do s[i] = tostring(v) end return table.concat(s, ",") end
@@ -216,7 +216,7 @@ eq(pairs, builtin, "double uninstall")
 
 ---------------------------------------------------------------------------------------------------
 -- input
-local input = require("playtrace.input")
+local input = require("gruesight.input")
 local i1 = input.new()
 eq(i1:down("a"), false, "nothing held")
 i1:set({ "a", "b" })
@@ -238,7 +238,7 @@ input.reset(); eq(input.down("x"), false, "reset")
 
 ---------------------------------------------------------------------------------------------------
 -- stub top-ups
-local Stub = require("playtrace.love.stub")
+local Stub = require("gruesight.love.stub")
 Stub.install{ root = here .. "examples/love_minimal", width = 160, height = 90 }
 local l = love
 eq(l._version_major, 11, "love._version_major")
@@ -331,7 +331,7 @@ end
 
 ---------------------------------------------------------------------------------------------------
 -- capture: glyph text, draw items, batches, rng freezing
-local Capture = require("playtrace.love.capture")
+local Capture = require("gruesight.love.capture")
 do
   local font = l.graphics.newImage("font.png")
   local CH = "abcdefghijklmnopqrstuvwxyz0123456789: "
@@ -395,8 +395,8 @@ end
 
 ---------------------------------------------------------------------------------------------------
 -- boot, driving the love_minimal example game
-local boot = require("playtrace.love.boot")
-local Input = require("playtrace.input")
+local boot = require("gruesight.love.boot")
+local Input = require("gruesight.input")
 local game_dir = here .. "examples/love_minimal"
 do
   boot.load(game_dir, { width = 160, height = 90, pairs = true })
@@ -420,7 +420,7 @@ do
   eq(s1.player.x, 20 + 3 - 4, "held keys move the player via love.keyboard.isDown")
   eq(s1.trail, "cgko", "pairs order in the game is sorted")
   local _, s2 = run(42, plan)
-  local c1 = require("playtrace.canonical")
+  local c1 = require("gruesight.canonical")
   eq(c1.hash(c1.dump(s1)), c1.hash(c1.dump(s2)), "same seed, same plan: same state")
   -- split invariance: the same inputs in different step sizes
   local _, s3 = run(42, { { 1, { "right" } }, { 2, { "right" } }, { 1, {} }, { 1, { "jump" } }, { 1, { "jump" } }, { 1, {} }, { 4, { "jump" } }, { 4, { "left" } } })

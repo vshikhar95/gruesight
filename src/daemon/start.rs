@@ -135,7 +135,7 @@ pub(super) fn join_holder(dir: &Path, game: Option<&Path>, wait: Duration) -> Re
         }
         if t.elapsed() >= wait {
             bail!(
-                "the run is held by another process that did not answer as a daemon on {} within {}s. Find the holder with `playtrace daemon status {}`; if it is a daemon of this run, `playtrace daemon stop {}` stops it",
+                "the run is held by another process that did not answer as a daemon on {} within {}s. Find the holder with `gruesight daemon status {}`; if it is a daemon of this run, `gruesight daemon stop {}` stops it",
                 super::socket_for(dir, game)
                     .map(|p| p.display().to_string())
                     .unwrap_or_default(),

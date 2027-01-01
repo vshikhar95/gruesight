@@ -1,4 +1,4 @@
-//! `playtrace doctor`: what this machine has and lacks for each thing playtrace does, with the command that fixes each gap.
+//! `gruesight doctor`: what this machine has and lacks for each thing gruesight does, with the command that fixes each gap.
 //! It only looks: it creates no database, starts no player and never prints a key. A missing optional part is not a failure.
 
 use crate::overlay::{self, Needs};
@@ -116,7 +116,7 @@ fn checks() -> Vec<Check> {
         });
     };
 
-    add(PLAY, "playtrace", Ok(env!("CARGO_PKG_VERSION").into()));
+    add(PLAY, "gruesight", Ok(env!("CARGO_PKG_VERSION").into()));
     add(
         PLAY,
         "git",
@@ -213,10 +213,10 @@ fn clone_root() -> Option<PathBuf> {
 
 /// Read-only: a workspace with no database is reported, not made.
 fn workspace() -> Found {
-    if std::env::var_os("PLAYTRACE_WORKSPACE").is_none_or(|v| v.is_empty()) {
+    if std::env::var_os("GRUESIGHT_WORKSPACE").is_none_or(|v| v.is_empty()) {
         return missing(
-            "PLAYTRACE_WORKSPACE is not set: a single run is kept in its game's runs folder; set it to share one workspace across games",
-            "export PLAYTRACE_WORKSPACE=~/playtrace-ws",
+            "GRUESIGHT_WORKSPACE is not set: a single run is kept in its game's runs folder; set it to share one workspace across games",
+            "export GRUESIGHT_WORKSPACE=~/gruesight-ws",
         );
     }
     let dir = match store::workspace_for(Path::new("")) {
@@ -224,14 +224,14 @@ fn workspace() -> Found {
         Err(e) => {
             return failed(
                 format!("{e:#}"),
-                "set PLAYTRACE_WORKSPACE to another folder",
+                "set GRUESIGHT_WORKSPACE to another folder",
             );
         }
     };
     if !dir.join(store::DB_FILE).exists() {
         return missing(
             format!("{} has no database yet", dir.display()),
-            "playtrace workspace init",
+            "gruesight workspace init",
         );
     }
     match store::open_ro(&dir) {
@@ -242,7 +242,7 @@ fn workspace() -> Found {
         )),
         Err(e) => failed(
             format!("{}: {e:#}", dir.display()),
-            "follow the message, or set PLAYTRACE_WORKSPACE to another folder",
+            "follow the message, or set GRUESIGHT_WORKSPACE to another folder",
         ),
     }
 }

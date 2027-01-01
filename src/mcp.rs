@@ -1,4 +1,4 @@
-//! `playtrace mcp`: the player tools of one run as a stdio MCP server. stdout is the protocol channel.
+//! `gruesight mcp`: the player tools of one run as a stdio MCP server. stdout is the protocol channel.
 
 use crate::player::{BindArgs, Pinned};
 use crate::surface;
@@ -23,7 +23,7 @@ pub struct McpArgs {
     /// Recorded only (surface.json): the client's full flag set, as the launcher passes it.
     #[arg(long)]
     pub client_flags: Option<String>,
-    /// Recorded only (surface.json): the output of `playtrace prompt --json`.
+    /// Recorded only (surface.json): the output of `gruesight prompt --json`.
     #[arg(long)]
     pub prompt_json: Option<PathBuf>,
 }
@@ -94,8 +94,8 @@ impl Server {
         let (p, m) = (self.0.clone(), self.1.clone());
         match tokio::task::spawn_blocking(move || write_surface(&p, &m, client)).await {
             Ok(Ok(_)) => {}
-            Ok(Err(e)) => eprintln!("playtrace mcp: surface.json not written: {e:#}"),
-            Err(e) => eprintln!("playtrace mcp: surface.json not written: {e}"),
+            Ok(Err(e)) => eprintln!("gruesight mcp: surface.json not written: {e:#}"),
+            Err(e) => eprintln!("gruesight mcp: surface.json not written: {e}"),
         }
     }
 }
@@ -104,7 +104,7 @@ impl ServerHandler for Server {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(rmcp::model::Implementation::new(
-                "playtrace",
+                "gruesight",
                 env!("CARGO_PKG_VERSION"),
             ))
             .with_instructions(self.0.instructions())
@@ -187,7 +187,7 @@ impl ServerHandler for Server {
         let out = tokio::task::spawn_blocking(move || p.call_with(&req.name, &args, &call))
             .await
             .map_err(|e| {
-                eprintln!("playtrace mcp: tool call failed: {e}");
+                eprintln!("gruesight mcp: tool call failed: {e}");
                 ErrorData::internal_error(crate::player_text::TOOL_CALL_FAILED.as_str(), None)
             })?;
         let content = vec![ContentBlock::text(out.text.into_string())];
@@ -197,7 +197,7 @@ impl ServerHandler for Server {
             CallToolResult::success(content)
         };
         let mut meta = rmcp::model::JsonObject::new();
-        meta.insert("playtrace/envelope".into(), out.envelope);
+        meta.insert("gruesight/envelope".into(), out.envelope);
         r.meta = Some(MetaObject(meta));
         Ok(r.into())
     }
@@ -212,7 +212,7 @@ fn runtime() -> std::io::Result<tokio::runtime::Runtime> {
         .build()
 }
 
-/// `playtrace mcp-timeouts RUN`: the client's tool timeout for this run, from the one place that computes it.
+/// `gruesight mcp-timeouts RUN`: the client's tool timeout for this run, from the one place that computes it.
 pub fn print_timeouts(run: &std::path::Path, json: bool) -> Result<()> {
     let run = run
         .canonicalize()
@@ -251,7 +251,7 @@ pub fn serve(bin: PathBuf, a: McpArgs) -> Result<()> {
     };
     anyhow::ensure!(
         !crate::settings::play_settings(&a.bind.run)?.picture,
-        "this run shows the player pictures (`[store] sees`), and only `playtrace play` can send them"
+        "this run shows the player pictures (`[store] sees`), and only `gruesight play` can send them"
     );
     let p = Pinned::new(bin, a.bind)?;
     let rt = runtime()?;

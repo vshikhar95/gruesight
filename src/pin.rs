@@ -13,10 +13,10 @@ use std::time::{Duration, SystemTime};
 
 const SNAPSHOT: &str = "snapshot";
 /// Written into a snapshot root once `prepare` has run there.
-const PREPARED: &str = ".playtrace-prepared";
+const PREPARED: &str = ".gruesight-prepared";
 /// Touched whenever a snapshot is used; its mtime is the snapshot's "last used".
-const LAST_USED: &str = ".playtrace-last-used";
-const FULL_ROOT: &str = ".playtrace-full-root";
+const LAST_USED: &str = ".gruesight-last-used";
+const FULL_ROOT: &str = ".gruesight-full-root";
 const SCRIPT_EXTS: [&str; 7] = [".lua", ".py", ".js", ".mjs", ".cjs", ".sh", ".rb"];
 
 fn git(dir: &Path, args: &[&str]) -> Result<Vec<u8>> {
@@ -69,15 +69,15 @@ fn cache_dir() -> Result<PathBuf> {
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
     };
-    if let Some(c) = env("PLAYTRACE_CACHE") {
+    if let Some(c) = env("GRUESIGHT_CACHE") {
         return Ok(c);
     }
     if let Some(c) = env("XDG_CACHE_HOME") {
-        return Ok(c.join("playtrace"));
+        return Ok(c.join("gruesight"));
     }
     Ok(env("HOME")
-        .context("no PLAYTRACE_CACHE, XDG_CACHE_HOME or HOME for the snapshot cache")?
-        .join(".cache/playtrace"))
+        .context("no GRUESIGHT_CACHE, XDG_CACHE_HOME or HOME for the snapshot cache")?
+        .join(".cache/gruesight"))
 }
 
 /// `<cache>/<repo dir name>`: all snapshots of one repo. The repo name stands in for the game
@@ -335,7 +335,10 @@ fn hardlink_unchanged(old: &Path, new: &Path, rel: &Path) -> Result<()> {
     for e in std::fs::read_dir(new.join(rel))? {
         let e = e?;
         let name = e.file_name();
-        if rel.as_os_str().is_empty() && name.to_string_lossy().starts_with(".playtrace-") {
+        let s = name.to_string_lossy();
+        if rel.as_os_str().is_empty()
+            && (s.starts_with(".gruesight-") || s.starts_with(".playtrace-"))
+        {
             continue; // per-snapshot markers
         }
         let r = rel.join(&name);
@@ -676,6 +679,37 @@ pub fn copy_dir(from: &Path, to: &Path) -> Result<()> {
 }
 
 /// The root a run's code lives in, from its header's build record; creates the cache entry if missing.
+/// Read the game config (`gruesight.toml` or legacy `playtrace.toml`) stored at `commit` in the game repo, if any.
+pub fn config_at_commit(game_dir: &Path, commit: &str) -> Option<String> {
+    let repo = repo_root(game_dir)?;
+    let rel = game_dir
+        .canonicalize()
+        .ok()
+        .and_then(|g| {
+            repo.canonicalize()
+                .ok()
+                .and_then(|r| g.strip_prefix(r).ok().map(PathBuf::from))
+        })
+        .unwrap_or_default();
+    for name in [crate::config::FILE, crate::config::LEGACY_FILE] {
+        let spec_path = if rel.as_os_str().is_empty() {
+            name.to_string()
+        } else {
+            format!("{}/{name}", rel.to_string_lossy())
+        };
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(&repo)
+            .args(["show", &format!("{commit}:{spec_path}")])
+            .output()
+            .ok()?;
+        if out.status.success() {
+            return String::from_utf8(out.stdout).ok();
+        }
+    }
+    None
+}
+
 pub fn resolve(
     run_dir: &Path,
     live_workdir: &Path,
@@ -869,11 +903,11 @@ mod tests {
     #[test]
     fn argv_dirs_outside_the_workdir() {
         assert_eq!(
-            super::argv_dirs("src/", &["../playtrace/adapter.lua"]),
-            ["playtrace/"]
+            super::argv_dirs("src/", &["../gruesight/adapter.lua"]),
+            ["gruesight/"]
         );
         assert!(
-            super::argv_dirs("", &["tools/playtrace/adapter.lua"]).is_empty(),
+            super::argv_dirs("", &["tools/gruesight/adapter.lua"]).is_empty(),
             "inside the workdir"
         );
         assert!(
@@ -883,6 +917,30 @@ mod tests {
         assert!(
             super::argv_dirs("", &["../../elsewhere/x.lua"]).is_empty(),
             "outside the repo: not snapshotable"
+        );
+    }
+
+    #[test]
+    fn hardlink_unchanged_skips_gruesight_and_legacy_playtrace_markers() {
+        use std::os::unix::fs::MetadataExt;
+        let d = tempfile::tempdir().unwrap();
+        let (old, new) = (d.path().join("old"), d.path().join("new"));
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::create_dir_all(&new).unwrap();
+        for name in ["same.txt", ".gruesight-prepared", ".playtrace-prepared"] {
+            std::fs::write(old.join(name), "x").unwrap();
+            std::fs::write(new.join(name), "x").unwrap();
+        }
+        super::hardlink_unchanged(&old, &new, std::path::Path::new("")).unwrap();
+        let ino = |p: std::path::PathBuf| std::fs::metadata(p).unwrap().ino();
+        assert_eq!(ino(old.join("same.txt")), ino(new.join("same.txt")));
+        assert_ne!(
+            ino(old.join(".gruesight-prepared")),
+            ino(new.join(".gruesight-prepared"))
+        );
+        assert_ne!(
+            ino(old.join(".playtrace-prepared")),
+            ino(new.join(".playtrace-prepared"))
         );
     }
 }

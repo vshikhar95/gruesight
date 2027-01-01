@@ -5,7 +5,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-const BIN: &str = env!("CARGO_BIN_EXE_playtrace");
+const BIN: &str = env!("CARGO_BIN_EXE_gruesight");
 
 fn git(dir: &Path, args: &[&str]) {
     let out = Command::new("git")
@@ -51,7 +51,7 @@ fn repo(name: &str) -> (PathBuf, PathBuf) {
     )
     .unwrap();
     fs::write(
-        dir.join("playtrace.toml"),
+        dir.join("gruesight.toml"),
         "adapter = [\"python3\", \"adapter.py\"]\nhash_interval = 30\n",
     )
     .unwrap();
@@ -65,7 +65,7 @@ fn repo(name: &str) -> (PathBuf, PathBuf) {
 fn pt(cache: &Path, args: &[&str]) -> Output {
     let mut child = Command::new(BIN)
         .args(args)
-        .env("PLAYTRACE_CACHE", cache)
+        .env("GRUESIGHT_CACHE", cache)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -211,7 +211,7 @@ fn pinned_run_keeps_its_recorded_adapter_prepare_and_renderer_argv() {
     )
     .unwrap();
     let toml = "adapter = [\"python3\", \"adapter.py\"]\nhash_interval = 30\nprepare = [\"true\"]\n\n[renderer]\nframes = [\"python3\", \"render.py\", \"--frames\"]\n";
-    fs::write(dir.join("playtrace.toml"), toml).unwrap();
+    fs::write(dir.join("gruesight.toml"), toml).unwrap();
     git(&dir, &["add", "."]);
     git(&dir, &["commit", "-q", "-m", "renderer"]);
     let run = new_run(&cache, &dir, &[]);
@@ -226,7 +226,7 @@ fn pinned_run_keeps_its_recorded_adapter_prepare_and_renderer_argv() {
 
     // break all three in the live config (uncommitted): the old run must not notice
     let broken = "adapter = [\"false\"]\nhash_interval = 30\nprepare = [\"false\"]\n\n[renderer]\nframes = [\"python3\", \"render.py\", \"--broken\"]\n";
-    fs::write(dir.join("playtrace.toml"), broken).unwrap();
+    fs::write(dir.join("gruesight.toml"), broken).unwrap();
     let (out, _) = ok(&cache, &["replay", &run]);
     assert!(out.starts_with("ok: replayed"), "{out}");
     ok(&cache, &["act", &run, "hold", "right", "20"]);
@@ -241,7 +241,7 @@ fn header_carries_protocol_one_and_core_stamp_and_old_headers_still_replay() {
     let run = new_run(&cache, &dir, &[]);
     ok(&cache, &["act", &run, "hold", "right", "40"]);
     let h = header(&run);
-    assert_eq!(h["protocol"], "playtrace/1");
+    assert_eq!(h["protocol"], "gruesight/1");
     assert_eq!(h["core"]["version"], env!("CARGO_PKG_VERSION"));
     let sha = h["core"]["sha"]
         .as_str()
@@ -262,4 +262,50 @@ fn header_carries_protocol_one_and_core_stamp_and_old_headers_still_replay() {
     let (out, _) = ok(&cache, &["replay", &run]);
     assert!(out.starts_with("ok: replayed"), "{out}");
     ok(&cache, &["act", &run, "hold", "right", "10"]);
+}
+
+#[test]
+fn old_pinned_run_without_recorded_argv_uses_its_commits_playtrace_toml_after_rename() {
+    let (dir, cache) = repo("pin_legacy_rename");
+    // Move the initial commit onto legacy playtrace.toml + playtrace_adapter.py
+    let mock = fs::read_to_string(dir.join("adapter.py")).unwrap();
+    fs::write(dir.join("playtrace_adapter.py"), &mock).unwrap();
+    fs::remove_file(dir.join("adapter.py")).unwrap();
+    fs::remove_file(dir.join("gruesight.toml")).unwrap();
+    fs::write(
+        dir.join("playtrace.toml"),
+        "adapter = [\"python3\", \"playtrace_adapter.py\"]\nhash_interval = 30\n",
+    )
+    .unwrap();
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-q", "-m", "legacy playtrace layout"]);
+
+    let run = new_run(&cache, &dir, &[]);
+    ok(&cache, &["act", &run, "hold", "right", "30"]);
+    // Simulate a pre-argv-pinning header (no `build.adapter`)
+    let trace = Path::new(&run).join("trace.jsonl");
+    let text = fs::read_to_string(&trace).unwrap();
+    let (first, rest) = text.split_once('\n').unwrap();
+    let mut old: serde_json::Value = serde_json::from_str(first).unwrap();
+    old["build"].as_object_mut().unwrap().remove("adapter");
+    fs::write(&trace, format!("{old}\n{rest}")).unwrap();
+
+    // Rename checkout to gruesight.toml + gruesight_adapter.py
+    fs::rename(
+        dir.join("playtrace_adapter.py"),
+        dir.join("gruesight_adapter.py"),
+    )
+    .unwrap();
+    fs::remove_file(dir.join("playtrace.toml")).unwrap();
+    fs::write(
+        dir.join("gruesight.toml"),
+        "adapter = [\"python3\", \"gruesight_adapter.py\"]\nhash_interval = 30\n",
+    )
+    .unwrap();
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-q", "-m", "rename to gruesight layout"]);
+
+    // Replay must recover playtrace_adapter.py from the pinned commit's playtrace.toml
+    let (out, _) = ok(&cache, &["replay", &run]);
+    assert!(out.starts_with("ok: replayed"), "{out}");
 }

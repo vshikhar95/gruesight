@@ -479,7 +479,7 @@ pub(crate) fn tap_loop(run: &mut Run, spec: &TapSpec) -> Result<TapOut> {
 fn observe(run: &mut Run, show: &Show) -> Result<String> {
     let mut p = run.perceive()?;
     if crate::settings::play_settings(&run.dir)?.picture {
-        (p.text, p.lines) = (crate::player_text::PICTURE_BELOW.as_str().into(), None); // `playtrace play` adds the picture
+        (p.text, p.lines) = (crate::player_text::PICTURE_BELOW.as_str().into(), None); // `gruesight play` adds the picture
     }
     let exp = experience::lines_since(
         &run.dir,
@@ -498,7 +498,7 @@ fn observe(run: &mut Run, show: &Show) -> Result<String> {
 }
 
 /// The note lines of `help`, shown only when the run shows notes. The shell commands and the tools have the same three names; an agent under
-/// `PLAYTRACE_ROLE` reads no run directory (the session's run is filled in for it).
+/// `GRUESIGHT_ROLE` reads no run directory (the session's run is filled in for it).
 fn notes_help(h: &protocol::Header) -> String {
     const TAIL: &str =
         "Notes are hypotheses, shown below the observation; they never override what you see.";
@@ -507,7 +507,7 @@ fn notes_help(h: &protocol::Header) -> String {
     let write = if st.fresh {
         st.write == protocol::MemWrite::Free
     } else {
-        outcome::tool_transport() && std::env::var("PLAYTRACE_MEMORY_WRITE").as_deref() != Ok("off")
+        outcome::tool_transport() && std::env::var("GRUESIGHT_MEMORY_WRITE").as_deref() != Ok("off")
     };
     let run = if outcome::role() {
         ""
@@ -522,10 +522,10 @@ fn notes_help(h: &protocol::Header) -> String {
             format!("The `list_notes` tool lists the notes kept for this game. {TAIL}")
         }
         (false, true) => format!(
-            "To keep a fact for later runs: `playtrace save-note{run} \"<what you learned>\"` (any time during play); `playtrace replace-note{run} <id> \"<text>\"` corrects a note and `playtrace list-notes{run}` lists them. {TAIL}"
+            "To keep a fact for later runs: `gruesight save-note{run} \"<what you learned>\"` (any time during play); `gruesight replace-note{run} <id> \"<text>\"` corrects a note and `gruesight list-notes{run}` lists them. {TAIL}"
         ),
         (false, false) => {
-            format!("`playtrace list-notes{run}` lists the notes kept for this game. {TAIL}")
+            format!("`gruesight list-notes{run}` lists the notes kept for this game. {TAIL}")
         }
     }
 }
@@ -1083,7 +1083,7 @@ mod tests {
     #[test]
     fn told_controls_2_examples_parse() {
         let hello: Hello = serde_json::from_value(serde_json::json!({
-            "protocol": "playtrace/0", "game": "sdlpop", "game_version": "1", "tick_rate": 12, "screen": {"w": 320, "h": 200},
+            "protocol": "gruesight/1", "game": "sdlpop", "game_version": "1", "tick_rate": 12, "screen": {"w": 320, "h": 200},
             "buttons": ["left", "right", "up", "down", "shift"], "starts": ["1"]
         }))
         .unwrap();

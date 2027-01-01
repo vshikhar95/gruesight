@@ -42,7 +42,7 @@ class PlaytestTests(unittest.TestCase):
         run.mkdir()
         (game / "src/adapter.py").write_text(ADAPTER)
         (game / "src/render.py").write_text(RENDER)
-        (game / "playtrace.toml").write_text(
+        (game / "gruesight.toml").write_text(
             f'workdir = "src"\nadapter = ["{sys.executable}", "adapter.py"]\n'
             f'[renderer]\nframes = ["{sys.executable}", "{{workdir}}/render.py"]\n'
         )
@@ -101,7 +101,7 @@ class PlaytestTests(unittest.TestCase):
         self.srv.server_close()
         self._tmp.cleanup()
 
-    def go(self, playtrace="true", model="m", reviewer=None):
+    def go(self, gruesight="true", model="m", reviewer=None):
         reviewer = reviewer or f'url = "http://127.0.0.1:{self.srv.server_port}"'
         (self.tmp / "p.toml").write_text(
             f'game = "game"\ngoal = "g"\nroles = ["designer"]\n'
@@ -112,7 +112,7 @@ class PlaytestTests(unittest.TestCase):
             [sys.executable, str(HERE / "playtest.py"), str(self.tmp / "p.toml"), str(self.tmp / "out")],
             capture_output=True,
             text=True,
-            env={"PLAYTRACE": playtrace, "PATH": "/usr/bin:/bin"},
+            env={"GRUESIGHT": gruesight, "PATH": "/usr/bin:/bin"},
         )
 
     def test_findings_need_a_picture_and_pass_a_check(self):
@@ -151,7 +151,7 @@ class PlaytestTests(unittest.TestCase):
         self.assertTrue(all("[A9] right x1 | at 9" in t and "text-only player at A9:\nat 9\nour words" in t for t in checks))
 
     def test_a_run_that_does_not_replay_stops_the_review(self):
-        p = self.go(playtrace="false")
+        p = self.go(gruesight="false")
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("does not replay as recorded", p.stderr)
         self.assertFalse(self.asked)

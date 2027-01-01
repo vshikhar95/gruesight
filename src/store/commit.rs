@@ -1239,7 +1239,7 @@ mod tests {
             sources: None,
         });
         let inv = Invocation {
-            command: Some("playtrace act r".into()),
+            command: Some("gruesight act r".into()),
             agent_session: Some("s".into()),
             tool_use_id: None,
         };
@@ -1266,7 +1266,7 @@ mod tests {
         let inv: String = c
             .query_row("SELECT invocation_json FROM steps", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(inv, r#"{"command":"playtrace act r","agent_session":"s"}"#);
+        assert_eq!(inv, r#"{"command":"gruesight act r","agent_session":"s"}"#);
         // No invocation is NULL, not "{}".
         commit(&mut c, &run, 1, "hold right 1", out(2, &[1])).unwrap();
         let none: Option<String> = c

@@ -1,6 +1,6 @@
 //! Agent telemetry next to the game trace: `agent-ingest` (OTLP JSON logs -> agent.jsonl, metadata only)
 //! and the `agent-timeline` projection. Allowlist only: prompt text, reply text (unless opted in),
-//! thinking, request/response bodies and tool output are never read into a playtrace file.
+//! thinking, request/response bodies and tool output are never read into a gruesight file.
 
 use crate::protocol::*;
 use crate::run::{WALL, read_jsonl};
@@ -136,7 +136,7 @@ fn bash_command(params: &str) -> Option<String> {
         .collect();
     let kept: Vec<String> = cmds
         .iter()
-        .filter(|w| base(w[0]) == "playtrace")
+        .filter(|w| matches!(base(w[0]).as_str(), "gruesight" | "playtrace"))
         .map(|w| w.join(" "))
         .collect();
     if !kept.is_empty() {
@@ -474,6 +474,20 @@ pub fn ingest(
     Ok(())
 }
 
+fn is_cli_command(cmd: &str) -> bool {
+    cmd.split([';', '&', '|', '\n']).any(|seg| {
+        seg.split_whitespace()
+            .find(|w| {
+                let base = w.rsplit('/').next().unwrap_or(w);
+                let assign = w.split_once('=').is_some_and(|(k, _)| {
+                    !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                });
+                !assign && base != "env"
+            })
+            .is_some_and(|w| matches!(w.rsplit('/').next().unwrap_or(w), "gruesight" | "playtrace"))
+    })
+}
+
 /// Store on each tool_call the ticks of the acts inside its window; returns (matched, unmatched) act counts.
 fn join_acts(wall: &[WallStamp], events: &mut [AgentEvent]) -> Result<(usize, usize)> {
     // Verified on a real capture: event.timestamp marks the END of the tool call: window [t - duration_ms, t].
@@ -499,10 +513,7 @@ fn join_acts(wall: &[WallStamp], events: &mut [AgentEvent]) -> Result<(usize, us
             .filter(|(i, lo, hi)| events[*i].session == sess && *lo <= s && e <= *hi)
             .min_by_key(|(i, lo, hi)| {
                 (
-                    !events[*i]
-                        .command
-                        .as_deref()
-                        .is_some_and(|c| c.contains("playtrace")),
+                    !events[*i].command.as_deref().is_some_and(is_cli_command),
                     hi - lo,
                 )
             })
@@ -626,7 +637,7 @@ pub fn timeline(dir: &Path) -> Result<String> {
     if agent.is_empty() {
         let _ = writeln!(
             doc,
-            "- acts: {n_acts}\n- no {AGENT}: run `playtrace agent-ingest <run> --otel <file>` to add the agent's prompts, model requests and tool calls"
+            "- acts: {n_acts}\n- no {AGENT}: run `gruesight agent-ingest <run> --otel <file>` to add the agent's prompts, model requests and tool calls"
         );
     } else {
         let reqs: Vec<&AgentEvent> = of(AgentKind::ModelRequest).collect();
@@ -787,9 +798,9 @@ mod tests {
     fn short_keeps_last_component_of_absolute_paths() {
         assert_eq!(
             short(
-                "/Users/x/dev/playtrace/target/release/playtrace act /Users/x/dev/mygame/runs/20260101T000000Z-s0/ hold right 30"
+                "/Users/x/dev/gruesight/target/release/gruesight act /Users/x/dev/mygame/runs/20260101T000000Z-s0/ hold right 30"
             ),
-            "playtrace act 20260101T000000Z-s0 hold right 30"
+            "gruesight act 20260101T000000Z-s0 hold right 30"
         );
         assert_eq!(short("ls rel/path /"), "ls rel/path /");
     }
@@ -827,13 +838,13 @@ mod tests {
     }
 
     #[test]
-    fn bash_command_keeps_only_playtrace_commands() {
+    fn bash_command_keeps_only_gruesight_commands() {
         let j = |c: &str| {
             format!(r#"{{"full_command":"{c}","bash_command":"x","description":"SECRETDESC"}}"#)
         };
         assert_eq!(
-            bash_command(&j("./target/debug/playtrace act r hold right 1")).as_deref(),
-            Some("./target/debug/playtrace act r hold right 1")
+            bash_command(&j("./target/debug/gruesight act r hold right 1")).as_deref(),
+            Some("./target/debug/gruesight act r hold right 1")
         );
         assert_eq!(
             bash_command(&j("curl -H Authorization:abc123 u")).as_deref(),
@@ -849,23 +860,63 @@ mod tests {
         );
         assert_eq!(
             bash_command(&j(
-                "export T=abc123; cd /x && T=abc123 playtrace act r hold right 1 | cat"
+                "export T=abc123; cd /x && T=abc123 gruesight act r hold right 1 | cat"
             ))
             .as_deref(),
-            Some("playtrace act r hold right 1")
+            Some("gruesight act r hold right 1")
         );
         assert_eq!(
             bash_command(r#"{"command":"$(echo abc123)"}"#).as_deref(),
             Some("<redacted>")
         );
         assert_eq!(
-            bash_command(&j(&format!("playtrace {}", "x".repeat(600))))
+            bash_command(&j(&format!("gruesight {}", "x".repeat(600))))
                 .unwrap()
                 .chars()
                 .count(),
             501
         );
         assert_eq!(bash_command("not json"), None);
+        assert_eq!(
+            bash_command(&j("echo hi && /opt/playtrace act r1 step 5")),
+            Some("/opt/playtrace act r1 step 5".into())
+        );
+    }
+
+    #[test]
+    fn join_acts_prioritizes_legacy_playtrace_command_over_other_shell_call() {
+        let wall: Vec<WallStamp> = vec![
+            serde_json::from_value(serde_json::json!({
+                "tick": 12,
+                "frames": 12,
+                "wall_start": "2026-12-01T00:00:01.000Z",
+                "wall_end": "2026-12-01T00:00:01.100Z",
+                "agent_session": "s1"
+            }))
+            .unwrap(),
+        ];
+        let mk = |t_wall: &str, duration_ms: u64, command: &str| -> AgentEvent {
+            serde_json::from_value(serde_json::json!({
+                "t_wall": t_wall,
+                "agent": "claude",
+                "source": "agent",
+                "session": "s1",
+                "seq": 1,
+                "kind": "tool_call",
+                "duration_ms": duration_ms,
+                "tool_name": "Bash",
+                "command": command,
+                "success": true
+            }))
+            .unwrap()
+        };
+        let mut events = vec![
+            mk("2026-12-01T00:00:01.200Z", 300, "gruesight-helper"),
+            mk("2026-12-01T00:00:01.500Z", 1000, "playtrace act r1 step 12"),
+        ];
+        assert_eq!(join_acts(&wall, &mut events).unwrap(), (1, 0));
+        assert!(events[0].acts.is_empty());
+        assert_eq!(events[1].acts, vec![12]);
     }
 
     #[test]

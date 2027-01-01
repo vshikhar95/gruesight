@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
-const SKILL: &str = "skills/write-playtrace-adapter";
+const SKILL: &str = "skills/write-gruesight-adapter";
 
 fn markdown(dir: &str) -> Vec<PathBuf> {
     let dir = Path::new(ROOT).join(dir);
@@ -44,7 +44,7 @@ fn assert_text(map: &serde_yaml_ng::Mapping, key: &str, path: &Path) {
 fn manifest_is_valid() {
     let text = fs::read_to_string(Path::new(ROOT).join(".claude-plugin/plugin.json")).unwrap();
     let manifest: serde_json::Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(manifest["name"], "playtrace");
+    assert_eq!(manifest["name"], "gruesight");
     assert_eq!(manifest["license"], "Apache-2.0");
     assert_eq!(manifest["version"], env!("CARGO_PKG_VERSION"));
     assert!(
@@ -60,7 +60,7 @@ fn marketplace_lists_the_plugin() {
     let market: serde_json::Value = serde_json::from_str(&text).unwrap();
     assert_eq!(
         market["plugins"],
-        serde_json::json!([{ "name": "playtrace", "source": "./" }])
+        serde_json::json!([{ "name": "gruesight", "source": "./" }])
     );
 }
 
@@ -69,7 +69,7 @@ fn marketplace_lists_the_plugin() {
 fn codex_finds_the_skills() {
     let link = Path::new(ROOT).join(".agents/skills");
     assert_eq!(fs::read_link(&link).unwrap(), Path::new("../skills"));
-    assert!(link.join("write-playtrace-adapter/SKILL.md").is_file());
+    assert!(link.join("write-gruesight-adapter/SKILL.md").is_file());
 }
 
 #[test]
@@ -119,7 +119,7 @@ fn relative_links_resolve() {
     assert!(broken.is_empty(), "{broken:#?}");
 }
 
-/// The help of every subcommand, asked once each: the words after `playtrace` to its help text.
+/// The help of every subcommand, asked once each: the words after `gruesight` to its help text.
 struct Help(HashMap<Vec<String>, Option<String>>);
 
 impl Help {
@@ -127,7 +127,7 @@ impl Help {
         self.0
             .entry(path.to_vec())
             .or_insert_with(|| {
-                let out = Command::new(env!("CARGO_BIN_EXE_playtrace"))
+                let out = Command::new(env!("CARGO_BIN_EXE_gruesight"))
                     .args(path)
                     .arg("--help")
                     .output()
@@ -187,14 +187,14 @@ fn flags(text: &str) -> BTreeSet<String> {
     out
 }
 
-/// The playtrace commands in one line of code: (subcommand path, flags). A line may start at the subcommand (`lint --stress`).
+/// The gruesight commands in one line of code: (subcommand path, flags). A line may start at the subcommand (`lint --stress`).
 fn commands(line: &str, help: &mut Help) -> Vec<(Vec<String>, BTreeSet<String>)> {
     let mut found = vec![];
     for part in line.split(['|', ';', '&', '#']) {
         let words: Vec<&str> = part.split_whitespace().collect();
         let named = words
             .iter()
-            .position(|w| *w == "playtrace" || w.ends_with("/playtrace"));
+            .position(|w| *w == "gruesight" || w.ends_with("/gruesight"));
         let rest = &words[named.map_or(0, |i| i + 1)..];
         let mut path: Vec<String> = vec![];
         for word in rest {
@@ -271,7 +271,7 @@ fn every_flag_the_texts_name_exists() {
                     checked += 1;
                     if !known.contains(&flag) {
                         bad.push(format!(
-                            "{}: `playtrace {}` has no {flag} in `{line}`",
+                            "{}: `gruesight {}` has no {flag} in `{line}`",
                             file.display(),
                             path.join(" ")
                         ));
@@ -296,14 +296,14 @@ fn launcher_installs_the_pinned_release() {
     for d in ["bin", ".claude-plugin"] {
         fs::create_dir_all(plugin.join(d)).unwrap();
     }
-    for f in ["bin/playtrace", ".claude-plugin/plugin.json"] {
+    for f in ["bin/gruesight", ".claude-plugin/plugin.json"] {
         fs::copy(Path::new(ROOT).join(f), plugin.join(f)).unwrap();
     }
     let run = || -> Output {
-        Command::new(plugin.join("bin/playtrace"))
+        Command::new(plugin.join("bin/gruesight"))
             .args(["say", "two words"])
             .env(
-                "PLAYTRACE_RELEASES",
+                "GRUESIGHT_RELEASES",
                 format!("file://{}", releases.display()),
             )
             .env("XDG_CACHE_HOME", &cache)
@@ -341,12 +341,12 @@ fn launcher_installs_the_pinned_release() {
         )
     };
     fs::write(
-        version.join("playtrace"),
+        version.join("gruesight"),
         "#!/bin/sh\nprintf 'stand-in:%s:%s' \"$1\" \"$2\"\n",
     )
     .unwrap();
     sh(&format!(
-        "chmod +x playtrace; for t in {}; do tar -czf playtrace-$t.tar.gz playtrace; done",
+        "chmod +x gruesight; for t in {}; do tar -czf gruesight-$t.tar.gz gruesight; done",
         targets.join(" ")
     ));
 
@@ -375,7 +375,7 @@ fn launcher_installs_the_pinned_release() {
         err(&second)
     );
     assert!(second.stderr.is_empty(), "{}", err(&second));
-    let left: Vec<_> = fs::read_dir(cache.join("playtrace-bin"))
+    let left: Vec<_> = fs::read_dir(cache.join("gruesight-bin"))
         .unwrap()
         .map(|e| e.unwrap().file_name())
         .collect();

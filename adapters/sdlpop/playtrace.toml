@@ -1,9 +1,0 @@
-adapter = ["sh", "playtrace/run.sh"]
-hash_interval = 60
-
-[checks]
-# a falling Prince covers up to ~33 world units per 12 Hz tick, so 10 ticks can be ~330
-teleport_px = 400
-
-[renderer]
-frames = ["python3", "playtrace/render.py"]

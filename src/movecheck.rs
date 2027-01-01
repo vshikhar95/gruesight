@@ -40,14 +40,14 @@ fn cli(args: &[&std::ffi::OsStr]) -> Result<String> {
     let mut c = Command::new(std::env::current_exe()?);
     c.args(args);
     for (k, _) in std::env::vars_os() {
-        if k.to_string_lossy().starts_with("PLAYTRACE_") && k != "PLAYTRACE_CACHE" {
+        if k.to_string_lossy().starts_with("GRUESIGHT_") && k != "GRUESIGHT_CACHE" {
             c.env_remove(k);
         }
     }
-    let o = c.output().context("running playtrace")?;
+    let o = c.output().context("running gruesight")?;
     ensure!(
         o.status.success(),
-        "playtrace {} failed: {}{}",
+        "gruesight {} failed: {}{}",
         args[0].to_string_lossy(),
         String::from_utf8_lossy(&o.stdout),
         String::from_utf8_lossy(&o.stderr).trim()
@@ -117,7 +117,8 @@ pub fn run(game: &Game) -> Result<Option<Report>> {
 
     // A config of our own pointing at the game's code, so the check runs leave nothing in the game's runs folder.
     let scratch = tempfile::tempdir()?;
-    let toml_path = game.dir.join(crate::config::FILE);
+    let toml_path =
+        crate::config::config_path(&game.dir).unwrap_or_else(|| game.dir.join(crate::config::FILE));
     let mut cfg: toml::Table = toml::from_str(&std::fs::read_to_string(&toml_path)?)?;
     let workdir = game.live_workdir().canonicalize()?;
     cfg.insert(

@@ -214,8 +214,8 @@ fn autoplay_interval_comes_from_the_toml_and_the_flag_wins() {
     let c = cfg(&go(&["--interval", "0.5s"]));
     assert_eq!(c["interval_ticks"].as_u64(), Some(30));
     fs::write(
-        g.join("playtrace.toml"),
-        fs::read_to_string(g.join("playtrace.toml"))
+        g.join("gruesight.toml"),
+        fs::read_to_string(g.join("gruesight.toml"))
             .unwrap()
             .replace("0.1s", "fast"),
     )

@@ -62,10 +62,10 @@ pub fn run(run: &RunRef) -> Option<Result<StoredRun, String>> {
     };
     let name = run.name.clone();
     let missing =
-        |ws: &str| format!("run {id} not found in workspace {ws}; set PLAYTRACE_WORKSPACE");
+        |ws: &str| format!("run {id} not found in workspace {ws}; set GRUESIGHT_WORKSPACE");
     Some(match open(&run.game.runs_dir) {
         Err(e) => Err(format!(
-            "run {id}: workspace database unavailable ({e}); set PLAYTRACE_WORKSPACE"
+            "run {id}: workspace database unavailable ({e}); set GRUESIGHT_WORKSPACE"
         )),
         Ok((c, ws)) => match rows(&c, &id) {
             Ok(Some(_)) if label(&c, &id).as_deref() != Some(name.as_str()) => Err(format!(

@@ -170,10 +170,10 @@ impl Roots {
             ApiError::new(
                 Code::ConfigInvalid,
                 format!(
-                    "{id}/playtrace.toml: {}",
+                    "{id}/gruesight.toml: {}",
                     crate::api::envelope::strip_paths(&format!("{e:#}"))
                 ),
-                "fix the game's playtrace.toml",
+                "fix the game's gruesight.toml",
             )
         })?;
         let runs_dir = g.runs_dir().canonicalize().map_err(|_| {

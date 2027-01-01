@@ -1,4 +1,4 @@
-//! `playtrace lint <game>`: adapter bring-up without a run. Two fresh processes run the same
+//! `gruesight lint <game>`: adapter bring-up without a run. Two fresh processes run the same
 //! scripted session; every payload is checked against the protocol types and rules, and the two
 //! processes' hashes are compared tick by tick. `--probes` (bottom of this file) runs fixed edge cases instead.
 

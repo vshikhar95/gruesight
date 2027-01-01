@@ -1,4 +1,4 @@
-//! `playtrace adapter fetch <game>`: upstream at a pinned commit, plus our add-on files from
+//! `gruesight adapter fetch <game>`: upstream at a pinned commit, plus our add-on files from
 //! `adapters/<game>/` and the SDK from `sdk/`, committed on top so the usual build pinning applies.
 //! The commit has a fixed author and date, so the same manifest gives the same hashes everywhere.
 
@@ -63,7 +63,7 @@ struct Manifest {
     needs: Option<Needs>,
 }
 
-/// `[needs]`: what a machine must have to build and play the game. `playtrace doctor` checks it.
+/// `[needs]`: what a machine must have to build and play the game. `gruesight doctor` checks it.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Needs {
@@ -134,8 +134,8 @@ fn sealed(mut c: Command) -> Command {
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_ATTR_NOSYSTEM", "1");
     for who in ["AUTHOR", "COMMITTER"] {
-        c.env(format!("GIT_{who}_NAME"), "playtrace")
-            .env(format!("GIT_{who}_EMAIL"), "playtrace@localhost")
+        c.env(format!("GIT_{who}_NAME"), "gruesight")
+            .env(format!("GIT_{who}_EMAIL"), "gruesight@localhost")
             .env(format!("GIT_{who}_DATE"), "2000-01-01T00:00:00+0000");
     }
     c
@@ -277,7 +277,7 @@ fn combine(tree: &Path, overlay: &Path, sdk_root: &Path, m: &Manifest) -> Result
             "--no-verify",
             "--no-gpg-sign",
             "-m",
-            "playtrace overlay",
+            "gruesight overlay",
         ],
     )))?;
     out(sealed(git(tree, &["rev-parse", "HEAD^{tree}"])))
@@ -381,7 +381,7 @@ fn fetch(a: Fetch) -> Result<()> {
         })?;
     adapter.quit()?;
     println!(
-        "ready: {} ({} {})\ncheck it with: playtrace lint {}",
+        "ready: {} ({} {})\ncheck it with: gruesight lint {}",
         dest.display(),
         hello.game,
         hello.game_version,
@@ -459,7 +459,7 @@ fn check(a: Check) -> Result<()> {
             Ok((got, want)) => {
                 bad += 1;
                 println!(
-                    "STALE: {g}: the files make {got}, {MANIFEST} says {want}\n  if the change is intended: playtrace adapter fetch {g} --repin --out <new folder>, then playtrace lint <new folder>"
+                    "STALE: {g}: the files make {got}, {MANIFEST} says {want}\n  if the change is intended: gruesight adapter fetch {g} --repin --out <new folder>, then gruesight lint <new folder>"
                 );
             }
             Err(e) => {

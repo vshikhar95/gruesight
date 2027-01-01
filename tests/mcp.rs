@@ -1,4 +1,4 @@
-//! `playtrace mcp` end to end: an rmcp client in this process against the binary as a child server.
+//! `gruesight mcp` end to end: an rmcp client in this process against the binary as a child server.
 
 use rmcp::model::{CallToolRequestParams, CallToolResult};
 use rmcp::service::RunningService;
@@ -8,7 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command as Std;
 
-const BIN: &str = env!("CARGO_BIN_EXE_playtrace");
+const BIN: &str = env!("CARGO_BIN_EXE_gruesight");
 
 fn game(name: &str) -> PathBuf {
     game_with(name, &[])
@@ -31,7 +31,7 @@ fn set_flags(dir: &Path, flags: &[&str]) {
     ];
     argv.extend(flags.iter().map(|f| format!("{f:?}")));
     fs::write(
-        dir.join("playtrace.toml"),
+        dir.join("gruesight.toml"),
         format!(
             "adapter = [{}]\nhash_interval = 30\n\n[settings]\nspeed = 2\n",
             argv.join(", ")
@@ -55,7 +55,7 @@ impl Drop for Stop {
 
 /// Rows of `steps` in the run's workspace database.
 fn n_steps(g: &Path) -> i64 {
-    rusqlite::Connection::open(g.join("runs/playtrace.db"))
+    rusqlite::Connection::open(g.join("runs/gruesight.db"))
         .unwrap()
         .query_row("SELECT count(*) FROM steps", [], |r| r.get(0))
         .unwrap()
@@ -63,7 +63,7 @@ fn n_steps(g: &Path) -> i64 {
 
 /// `(head_seq, closed, end_reason)` of the only run in the workspace.
 fn run_row(g: &Path) -> (u64, bool, Option<String>) {
-    rusqlite::Connection::open(g.join("runs/playtrace.db"))
+    rusqlite::Connection::open(g.join("runs/gruesight.db"))
         .unwrap()
         .query_row("SELECT head_seq, closed, end_reason FROM runs", [], |r| {
             Ok((r.get(0)?, r.get(1)?, r.get(2)?))
@@ -136,7 +136,7 @@ fn text(r: &CallToolResult) -> String {
 }
 
 fn envelope(r: &CallToolResult) -> Value {
-    r.meta.as_ref().unwrap().0["playtrace/envelope"].clone()
+    r.meta.as_ref().unwrap().0["gruesight/envelope"].clone()
 }
 
 fn inputs(run: &str) -> String {
@@ -171,7 +171,7 @@ use std::process::Stdio;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-/// `playtrace mcp` over plain stdio: the test decides which bytes go out in which write, and sees every message back.
+/// `gruesight mcp` over plain stdio: the test decides which bytes go out in which write, and sees every message back.
 struct Raw {
     child: std::process::Child,
     stdin: std::process::ChildStdin,
@@ -185,9 +185,9 @@ impl Raw {
     fn start(run: &str, g: &Path, env: &[(&str, &str)]) -> Raw {
         let mut child = Std::new(BIN)
             .arg("mcp")
-            .env("PLAYTRACE_ROLE", "player")
-            .env("PLAYTRACE_RUN", run)
-            .env("PLAYTRACE_GAME", g)
+            .env("GRUESIGHT_ROLE", "player")
+            .env("GRUESIGHT_RUN", run)
+            .env("GRUESIGHT_GAME", g)
             .envs(env.iter().copied())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -705,8 +705,8 @@ fn cli_error(run: &str, game: &Path, cmd: &[&str]) -> String {
     let mut c = Std::new(BIN);
     c.args(["act", run, "--game", game.to_str().unwrap(), "--"])
         .args(cmd)
-        .env("PLAYTRACE_ROLE", "player")
-        .env("PLAYTRACE_TRANSPORT", "mcp");
+        .env("GRUESIGHT_ROLE", "player")
+        .env("GRUESIGHT_TRANSPORT", "mcp");
     let e = String::from_utf8(c.output().unwrap().stderr).unwrap();
     e[e.find("error[").unwrap()..].trim_end().to_string()
 }
@@ -822,7 +822,7 @@ fn a_step_keeps_the_clients_id_of_its_call_out_of_every_file() {
     s.write(&[json!({"jsonrpc": "2.0", "id": 77, "method": "tools/call", "params": {"name": "step", "arguments": {"action": "hold right 6"}, "_meta": {"claudecode/toolUseId": "toolu_test_1"}}}).to_string()]);
     assert!(!s.result(77).0);
     assert!(!s.step("hold right 4").0);
-    let c = rusqlite::Connection::open(g.join("runs/playtrace.db")).unwrap();
+    let c = rusqlite::Connection::open(g.join("runs/gruesight.db")).unwrap();
     let ids: Vec<Option<String>> = c
         .prepare("SELECT json_extract(invocation_json, '$.tool_use_id') FROM steps ORDER BY seq")
         .unwrap()
@@ -1244,7 +1244,7 @@ fn lost_reply_with_the_daemon_gone_applies_once() {
     // the daemon commits the step and dies before it can reply
     let o = Std::new(BIN)
         .args(["daemon", "start", &run])
-        .env("PLAYTRACE_FAILPOINT", "abort_after_commit")
+        .env("GRUESIGHT_FAILPOINT", "abort_after_commit")
         .output()
         .unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
@@ -1269,7 +1269,7 @@ fn daemon_unreachable_loses_nothing() {
     // no daemon, and none can start: the adapter is gone
     assert!(pt(&["daemon", "stop", &run]).status.success());
     fs::write(
-        g.join("playtrace.toml"),
+        g.join("gruesight.toml"),
         "adapter = [\"/nonexistent/adapter\"]\n",
     )
     .unwrap();
@@ -1384,10 +1384,10 @@ async fn binding_comes_from_env_and_flags_win() {
     let nb = g.join("nb.jsonl");
     let mut c = tokio::process::Command::new(BIN);
     c.arg("mcp")
-        .env("PLAYTRACE_RUN", &run)
-        .env("PLAYTRACE_GAME", &g)
-        .env("PLAYTRACE_NOTEBOOK", &nb)
-        .env("PLAYTRACE_ROLE", "reflect");
+        .env("GRUESIGHT_RUN", &run)
+        .env("GRUESIGHT_GAME", &g)
+        .env("GRUESIGHT_NOTEBOOK", &nb)
+        .env("GRUESIGHT_ROLE", "reflect");
     let s = ().serve(TokioChildProcess::new(c).unwrap()).await.unwrap();
     let tools = s.list_all_tools().await.unwrap();
     assert_eq!(
@@ -1399,11 +1399,11 @@ async fn binding_comes_from_env_and_flags_win() {
     let mut c = tokio::process::Command::new(BIN);
     // launchers export booleans as 1 (relay style); clap's default bool parser accepts only true/false
     c.args(["mcp", "--role", "player"])
-        .env("PLAYTRACE_RUN", &run)
-        .env("PLAYTRACE_GAME", &g)
-        .env("PLAYTRACE_ROLE", "reflect");
-    c.env("PLAYTRACE_EXPERIENCE_SINCE_FORK", "1")
-        .env("PLAYTRACE_STRICT", "0");
+        .env("GRUESIGHT_RUN", &run)
+        .env("GRUESIGHT_GAME", &g)
+        .env("GRUESIGHT_ROLE", "reflect");
+    c.env("GRUESIGHT_EXPERIENCE_SINCE_FORK", "1")
+        .env("GRUESIGHT_STRICT", "0");
     let s = ().serve(TokioChildProcess::new(c).unwrap()).await.unwrap();
     let tools = s.list_all_tools().await.unwrap();
     assert_eq!(
@@ -1414,7 +1414,7 @@ async fn binding_comes_from_env_and_flags_win() {
 
     let help = Std::new(BIN)
         .args(["mcp", "--help"])
-        .env("PLAYTRACE_RUN", "/secret/run")
+        .env("GRUESIGHT_RUN", "/secret/run")
         .output()
         .unwrap();
     assert!(!String::from_utf8_lossy(&help.stdout).contains("/secret/run"));
@@ -1476,7 +1476,7 @@ fn mcp_timeouts_follow_the_run_config() {
 }
 
 /// Claude Code 2.x opens with a `server/discover` probe (protocol 2026-07-28) and rmcp-style clients may name a future
-/// version in `initialize`; the server must answer both, and take PLAYTRACE_EXPERIENCE_SINCE_FORK=1 from the environment
+/// version in `initialize`; the server must answer both, and take GRUESIGHT_EXPERIENCE_SINCE_FORK=1 from the environment
 /// (an unparsed "1" once made `mcp` exit before any handshake, which Claude reported as a pre-init hard close).
 #[test]
 fn answers_discover_and_future_initialize_with_env_binding() {
@@ -1490,10 +1490,10 @@ fn answers_discover_and_future_initialize_with_env_binding() {
     ];
     let mut child = Std::new(BIN)
         .arg("mcp")
-        .env("PLAYTRACE_ROLE", "player")
-        .env("PLAYTRACE_RUN", &run)
-        .env("PLAYTRACE_GAME", &g)
-        .env("PLAYTRACE_EXPERIENCE_SINCE_FORK", "1")
+        .env("GRUESIGHT_ROLE", "player")
+        .env("GRUESIGHT_RUN", &run)
+        .env("GRUESIGHT_GAME", &g)
+        .env("GRUESIGHT_EXPERIENCE_SINCE_FORK", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -1532,9 +1532,9 @@ fn stateless_lifecycle_tool_call_does_not_hang() {
     ];
     let mut child = Std::new(BIN)
         .arg("mcp")
-        .env("PLAYTRACE_ROLE", "player")
-        .env("PLAYTRACE_RUN", &run)
-        .env("PLAYTRACE_GAME", &g)
+        .env("GRUESIGHT_ROLE", "player")
+        .env("GRUESIGHT_RUN", &run)
+        .env("GRUESIGHT_GAME", &g)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -1769,7 +1769,7 @@ async fn budget_shown_modes() {
                 );
                 assert!(results[2].ends_with("closed\n"), "{results:?}");
                 // the line is rendered, never stored: the stored text has none
-                let stored: String = rusqlite::Connection::open(g.join("runs/playtrace.db"))
+                let stored: String = rusqlite::Connection::open(g.join("runs/gruesight.db"))
                     .unwrap()
                     .query_row("SELECT group_concat(result_text, '') FROM steps", [], |r| {
                         r.get(0)
@@ -2440,7 +2440,7 @@ fn new_connector_on_a_forked_run_has_no_pending_result() {
         .to_string();
     let _stop_child = Stop::new(&child);
     let played = |g: &Path| {
-        rusqlite::Connection::open(g.join("runs/playtrace.db")).unwrap().query_row("SELECT count(*) FROM steps WHERE run_id = (SELECT id FROM runs WHERE parent_run IS NOT NULL)", [], |r| r.get::<_, i64>(0)).unwrap()
+        rusqlite::Connection::open(g.join("runs/gruesight.db")).unwrap().query_row("SELECT count(*) FROM steps WHERE run_id = (SELECT id FROM runs WHERE parent_run IS NOT NULL)", [], |r| r.get::<_, i64>(0)).unwrap()
     };
     let inherited = played(&g);
     // the child holds the parent's first step; its player has played nothing, so its first step runs
@@ -2560,7 +2560,7 @@ async fn notes_show_status_tags_only_when_claims_are_told() {
         // the Bash-transport player reads the same rule: `act` and `notes` under the role
         let act = pt_env(
             &["act", &run, "--game", g.to_str().unwrap(), "hold right 2"],
-            &[("PLAYTRACE_ROLE", "player")],
+            &[("GRUESIGHT_ROLE", "player")],
         );
         assert_eq!(
             String::from_utf8_lossy(&act.stdout).contains(&tag),
@@ -2576,7 +2576,7 @@ async fn notes_show_status_tags_only_when_claims_are_told() {
                 &run,
                 "--json",
             ],
-            &[("PLAYTRACE_ROLE", "player")],
+            &[("GRUESIGHT_ROLE", "player")],
         );
         let line: Value =
             serde_json::from_slice(json_out.stdout.split(|b| *b == b'\n').next().unwrap()).unwrap();
@@ -2602,7 +2602,7 @@ async fn notes_show_status_tags_only_when_claims_are_told() {
                 &run,
                 "--check",
             ],
-            &[("PLAYTRACE_ROLE", "player")],
+            &[("GRUESIGHT_ROLE", "player")],
         );
         let (o, e) = (
             String::from_utf8_lossy(&chk.stdout),
@@ -2635,7 +2635,7 @@ async fn notes_show_status_tags_only_when_claims_are_told() {
     }
 }
 
-/// `PLAYTRACE_NOTE_SOURCE` set for the connector stamps a note written through the `note` tool (the flag is refused for a player).
+/// `GRUESIGHT_NOTE_SOURCE` set for the connector stamps a note written through the `note` tool (the flag is refused for a player).
 #[tokio::test]
 async fn a_connector_started_with_a_note_source_stamps_its_notes() {
     let (g, run) = run_cfg_with("mcp_note_source", "", &["--preset", "learn-free"]);
@@ -2645,7 +2645,7 @@ async fn a_connector_started_with_a_note_source_stamps_its_notes() {
         &g,
         None,
         &[],
-        &[("PLAYTRACE_NOTE_SOURCE", "method-x")],
+        &[("GRUESIGHT_NOTE_SOURCE", "method-x")],
     )
     .await;
     assert!(!is_err(
@@ -2678,8 +2678,8 @@ async fn a_connector_started_with_a_note_source_stamps_its_notes() {
             "shell player note",
         ],
         &[
-            ("PLAYTRACE_ROLE", "player"),
-            ("PLAYTRACE_NOTE_SOURCE", "forged"),
+            ("GRUESIGHT_ROLE", "player"),
+            ("GRUESIGHT_NOTE_SOURCE", "forged"),
         ],
     );
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
@@ -2701,7 +2701,7 @@ async fn a_connector_started_with_a_note_source_stamps_its_notes() {
             "forged",
             "again",
         ],
-        &[("PLAYTRACE_ROLE", "player")],
+        &[("GRUESIGHT_ROLE", "player")],
     );
     assert!(
         !o.status.success() && String::from_utf8_lossy(&o.stderr).contains("set by the harness"),
@@ -2718,7 +2718,7 @@ async fn a_connector_started_with_a_note_source_stamps_its_notes() {
             g.to_str().unwrap(),
             "operator note",
         ],
-        &[("PLAYTRACE_NOTE_SOURCE", "method-y")],
+        &[("GRUESIGHT_NOTE_SOURCE", "method-y")],
     );
     assert!(o.status.success());
     let nb = fs::read_to_string(g.join("runs/notebook.jsonl")).unwrap();
@@ -2792,7 +2792,7 @@ fn a_database_error_reading_the_note_limit_refuses_the_note() {
         .status
         .success()
     );
-    fs::write(g.join("runs/playtrace.db"), b"this is not a database").unwrap();
+    fs::write(g.join("runs/gruesight.db"), b"this is not a database").unwrap();
     let o = pt(&[
         "save-note",
         "--run",
@@ -2848,7 +2848,7 @@ fn every_step_on_a_forked_run_ignores_inherited_steps() {
 }
 
 /// A new connector holds the run's last result unseen, unless the launcher says the player's thread was resumed
-/// (`PLAYTRACE_RESUMED=1`, `codex exec resume`). A resync in that session still marks it unseen.
+/// (`GRUESIGHT_RESUMED=1`, `codex exec resume`). A resync in that session still marks it unseen.
 #[tokio::test]
 async fn a_resumed_connector_does_not_hold_the_last_result_unseen() {
     let (g, run) = new_run("mcp_resumed");
@@ -2861,7 +2861,7 @@ async fn a_resumed_connector_does_not_hold_the_last_result_unseen() {
     let c = connect(&run, &g, None).await;
     assert!(text(&call(&c, "step", json!({"action": "hold right 3"})).await).starts_with(UNSEEN));
     c.cancel().await.unwrap();
-    let c = connect_env(&run, &g, None, &[], &[("PLAYTRACE_RESUMED", "1")]).await;
+    let c = connect_env(&run, &g, None, &[], &[("GRUESIGHT_RESUMED", "1")]).await;
     let r = call(&c, "step", json!({"action": "hold right 3"})).await;
     assert!(!is_err(&r), "{}", text(&r));
     assert!(
@@ -2875,4 +2875,21 @@ async fn a_resumed_connector_does_not_hold_the_last_result_unseen() {
     );
     assert!(text(&call(&c, "step", json!({"action": "hold left 1"})).await).starts_with(UNSEEN));
     c.cancel().await.unwrap();
+}
+
+#[test]
+fn stale_playtrace_role_is_refused_before_pinning_default_player_role() {
+    let (g, run) = new_run("mcp_stale_role");
+    let out = std::process::Command::new(BIN)
+        .args(["mcp", "--run", &run, "--game", g.to_str().unwrap()])
+        .env_remove("GRUESIGHT_ROLE")
+        .env("PLAYTRACE_ROLE", "reflect")
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("PLAYTRACE_ROLE") && err.contains("GRUESIGHT_ROLE"),
+        "{err}"
+    );
 }

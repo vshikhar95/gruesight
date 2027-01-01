@@ -1,8 +1,8 @@
-//! `playtrace prompt`: relay-0 stays byte for byte what the old Bash relay built; player-1 slots.
+//! `gruesight prompt`: relay-0 stays byte for byte what the old Bash relay built; player-1 slots.
 
 use std::process::Command;
 
-const BIN: &str = env!("CARGO_BIN_EXE_playtrace");
+const BIN: &str = env!("CARGO_BIN_EXE_gruesight");
 
 fn prompt(args: &[&str]) -> Vec<u8> {
     let o = Command::new(BIN).arg("prompt").args(args).output().unwrap();
@@ -11,7 +11,7 @@ fn prompt(args: &[&str]) -> Vec<u8> {
 }
 
 /// relay-0 is the old Bash relay's prompt, kept byte for byte (an earlier experiment's relay prompt is part of its record). The relay itself no longer builds it (it asks
-/// `playtrace prompt --run` for the step/look/help wording); these are the old relay.sh's printf results for 40 acts, from before it was rewired.
+/// `gruesight prompt --run` for the step/look/help wording); these are the old relay.sh's printf results for 40 acts, from before it was rewired.
 #[test]
 fn relay0_stays_byte_exact() {
     let want: [(bool, bool, bool, &str); 5] = [
@@ -19,31 +19,31 @@ fn relay0_stays_byte_exact() {
             false,
             false,
             false,
-            "The playtrace CLI is `playtrace`, already set to this session's run: write `playtrace act <command>`, with no run directory.\nStart with: playtrace act look\nPlay about 40 act commands; the session ends after the last one.",
+            "The gruesight CLI is `gruesight`, already set to this session's run: write `gruesight act <command>`, with no run directory.\nStart with: gruesight act look\nPlay about 40 act commands; the session ends after the last one.",
         ),
         (
             true,
             false,
             false,
-            "The playtrace CLI is `playtrace`, already set to this session's run: write `playtrace act <command>`, with no run directory.\nThe run is already in progress; it continues from wherever the previous session stopped.\nStart with: playtrace act look\nPlay about 40 act commands; the session ends after the last one.",
+            "The gruesight CLI is `gruesight`, already set to this session's run: write `gruesight act <command>`, with no run directory.\nThe run is already in progress; it continues from wherever the previous session stopped.\nStart with: gruesight act look\nPlay about 40 act commands; the session ends after the last one.",
         ),
         (
             true,
             true,
             false,
-            "The playtrace CLI is `playtrace`, already set to this session's run: write `playtrace act <command>`, with no run directory.\nThe run is already in progress; it continues from wherever the previous session stopped.\nStart with: playtrace act look\nA notebook for this game persists across runs; read it or add to it if you want.\nPlay about 40 act commands; the session ends after the last one.",
+            "The gruesight CLI is `gruesight`, already set to this session's run: write `gruesight act <command>`, with no run directory.\nThe run is already in progress; it continues from wherever the previous session stopped.\nStart with: gruesight act look\nA notebook for this game persists across runs; read it or add to it if you want.\nPlay about 40 act commands; the session ends after the last one.",
         ),
         (
             false,
             true,
             false,
-            "The playtrace CLI is `playtrace`, already set to this session's run: write `playtrace act <command>`, with no run directory.\nStart with: playtrace act look\nA notebook for this game persists across runs; read it or add to it if you want.\nPlay about 40 act commands; the session ends after the last one.",
+            "The gruesight CLI is `gruesight`, already set to this session's run: write `gruesight act <command>`, with no run directory.\nStart with: gruesight act look\nA notebook for this game persists across runs; read it or add to it if you want.\nPlay about 40 act commands; the session ends after the last one.",
         ),
         (
             true,
             true,
             true,
-            "The playtrace CLI is `playtrace`, already set to this session's run: write `playtrace act <command>`, with no run directory.\nThe run is already in progress; it continues from wherever the previous session stopped.\nStart with: playtrace act look\nA notebook for this game persists across runs; read it or add to it if you want.\nPlay about 40 act commands.",
+            "The gruesight CLI is `gruesight`, already set to this session's run: write `gruesight act <command>`, with no run directory.\nThe run is already in progress; it continues from wherever the previous session stopped.\nStart with: gruesight act look\nA notebook for this game persists across runs; read it or add to it if you want.\nPlay about 40 act commands.",
         ),
     ];
     for (cont, nbf, refl, text) in want {
@@ -97,7 +97,7 @@ fn sys(extra: &[&str], transport: &str) -> String {
 #[test]
 fn player1_slots() {
     let bash = sys(&[], "bash");
-    assert!(bash.contains("shows what you see now. Write every command as `playtrace act <command>`, one per call, with nothing before `playtrace`; the session's run is filled in for you.\nStart with `act look`"), "{bash}");
+    assert!(bash.contains("shows what you see now. Write every command as `gruesight act <command>`, one per call, with nothing before `gruesight`; the session's run is filled in for you.\nStart with `act look`"), "{bash}");
     assert!(
         bash.ends_with(
             "choosing the next command.\nWhen done, reply with one sentence on how far you got."

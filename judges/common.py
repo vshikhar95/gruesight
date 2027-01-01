@@ -1,4 +1,4 @@
-"""Shared helpers for playtrace judge plugins (stdlib only).
+"""Shared helpers for gruesight judge plugins (stdlib only).
 
 Contract: `<plugin> <input-dir> <review-out-path>`; write one Review JSON, exit 0.
 """
@@ -60,7 +60,7 @@ def fill_and_order(review, ctx, fallback_model):
     cj = ctx.get("judge") or {}
     j.setdefault("name", cj.get("name"))
     if not j.get("model"):
-        j["model"] = os.environ.get("PLAYTRACE_JUDGE_MODEL") or cj.get("model") or fallback_model
+        j["model"] = os.environ.get("GRUESIGHT_JUDGE_MODEL") or cj.get("model") or fallback_model
     r["judge"] = j
     r.setdefault("defects", [])
     # Models paraphrase item fields: map summary/note/text to description, keep only schema keys.
@@ -95,7 +95,7 @@ def finish(text, indir, out, fallback_model):
 
 def unwrap_cli_json(stdout, kind, model):
     """`claude -p --output-format json` prints one JSON object: reply in `result`, price in `total_cost_usd`.
-    Returns the reply text (stdout unchanged if it is not that shape) and, when env PLAYTRACE_COST_FILE is
+    Returns the reply text (stdout unchanged if it is not that shape) and, when env GRUESIGHT_COST_FILE is
     set, appends {kind, model, cost_usd} to that file. Cost is never recorded when the CLI did not report it."""
     try:
         o = json.loads(stdout)
@@ -103,7 +103,7 @@ def unwrap_cli_json(stdout, kind, model):
         return stdout
     if not isinstance(o, dict) or not isinstance(o.get("result"), str):
         return stdout
-    path, cost = os.environ.get("PLAYTRACE_COST_FILE"), o.get("total_cost_usd")
+    path, cost = os.environ.get("GRUESIGHT_COST_FILE"), o.get("total_cost_usd")
     if path and isinstance(cost, (int, float)):
         with open(path, "a", encoding="utf-8") as f:
             f.write(json.dumps({"kind": kind, "model": model, "cost_usd": cost}) + "\n")
@@ -132,12 +132,12 @@ def _self_test():
     assert out["aspect"] == "mine" and out["range"] == [0, 9] and out["judge"]["name"] == "n"
     import tempfile
     cf = tempfile.mktemp()
-    os.environ["PLAYTRACE_COST_FILE"] = cf
+    os.environ["GRUESIGHT_COST_FILE"] = cf
     assert unwrap_cli_json('{"result": "hi", "total_cost_usd": 0.5}', "judge", "m") == "hi"
     assert unwrap_cli_json("plain text", "judge", "m") == "plain text"
     assert json.loads(open(cf).read()) == {"kind": "judge", "model": "m", "cost_usd": 0.5}
     os.remove(cf)
-    del os.environ["PLAYTRACE_COST_FILE"]
+    del os.environ["GRUESIGHT_COST_FILE"]
     print("ok")
 
 

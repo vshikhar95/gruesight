@@ -1,7 +1,7 @@
 # The test suites, in the order a change should meet them. `make test` stops at the first failure.
 #   test-rust     cargo test
 #   test-scripts  stdlib unittest for the repo's helper and judge scripts (scripts/, judges/)
-#   test-pins     the recorded tree hash of every adapter in adapters/ (`playtrace adapter check`): about 10 seconds, needs the network, builds no game
+#   test-pins     the recorded tree hash of every adapter in adapters/ (`gruesight adapter check`): about 10 seconds, needs the network, builds no game
 #   lint          cargo fmt --check && cargo clippy --all-targets -- -D warnings (not part of `make test`)
 #   clean         removes target/. The tests leave read-only snapshot caches under target/tmp, which a plain `rm -rf` or `cargo clean` cannot delete, so they are made writable first.
 
@@ -19,7 +19,7 @@ test-scripts:
 
 test-pins:
 	cargo build --release -q
-	target/release/playtrace adapter check
+	target/release/gruesight adapter check
 
 lint:
 	cargo fmt --check

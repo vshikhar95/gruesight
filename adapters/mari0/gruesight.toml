@@ -1,0 +1,2 @@
+adapter = ["luajit", "tools/gruesight/adapter.lua"]
+runs_dir = "runs"

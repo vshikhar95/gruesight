@@ -7,23 +7,23 @@ cargo build --release
 ```
 
 ```bash
-target/release/playtrace adapter fetch sdlpop
+target/release/gruesight adapter fetch sdlpop
 ```
 
 ```bash
-target/release/playtrace lint games/sdlpop
+target/release/gruesight lint games/sdlpop
 ```
 
 `adapter fetch` clones upstream at the pinned commit into `games/<game>` (or `--out DIR`), adds our files and the SDK, checks the combined tree hash and builds. `lint` then checks the protocol, determinism and the game's move checks. See PROTOCOL.md, "Fetched games".
 
-`playtrace doctor` tells you whether your machine has what each game needs. It reads that from the `[needs]` table in the game's `adapter.toml`, so a new adapter is checked as soon as it has one.
+`gruesight doctor` tells you whether your machine has what each game needs. It reads that from the `[needs]` table in the game's `adapter.toml`, so a new adapter is checked as soon as it has one.
 
 | Game | Needs | Game data | Licence of our files |
 |---|---|---|---|
-| `sdlpop` (SDLPoP, a Prince of Persia port) | a C compiler, `pkg-config`, SDL2, SDL2_image | the upstream repository ships `data/`; nothing to add. The Prince of Persia data in it is not ours and not covered by the code's licence. | Apache-2.0, except `playtrace/adapter.c`: GPL-3.0-or-later |
+| `sdlpop` (SDLPoP, a Prince of Persia port) | a C compiler, `pkg-config`, SDL2, SDL2_image | the upstream repository ships `data/`; nothing to add. The Prince of Persia data in it is not ours and not covered by the code's licence. | Apache-2.0, except `gruesight/adapter.c`: GPL-3.0-or-later |
 | `mari0` (Mari0 AE) | `luajit`, zlib | in the upstream repository | Apache-2.0 |
-| `hawkthorne` (Journey to the Center of Hawkthorne) | `luajit`, `python3` | in the upstream repository; art and audio are CC BY-NC, so frames from it never go into this repository | Apache-2.0, except `playtrace/adapter.lua` (also carries the notices of the libraries it re-implements parts of: MIT-style and BSD-3-Clause) and `playtrace/json.lua` (rxi, MIT) |
-| `nxengine` (NXEngine-evo, a Cave Story engine) | `cmake`, a C++ compiler, SDL2, SDL2_mixer, SDL2_image, libpng, libjpeg | yours to supply: set `NXENGINE_DATA` to the folder holding `data/stage.dat` (default `~/.local/share/nxengine-data`) before `lint` or play; never commit it | Apache-2.0, except `playtrace/adapter.cpp`: GPL-3.0-only |
+| `hawkthorne` (Journey to the Center of Hawkthorne) | `luajit`, `python3` | in the upstream repository; art and audio are CC BY-NC, so frames from it never go into this repository | Apache-2.0, except `gruesight/adapter.lua` (also carries the notices of the libraries it re-implements parts of: MIT-style and BSD-3-Clause) and `gruesight/json.lua` (rxi, MIT) |
+| `nxengine` (NXEngine-evo, a Cave Story engine) | `cmake`, a C++ compiler, SDL2, SDL2_mixer, SDL2_image, libpng, libjpeg | yours to supply: set `NXENGINE_DATA` to the folder holding `data/stage.dat` (default `~/.local/share/nxengine-data`) before `lint` or play; never commit it | Apache-2.0, except `gruesight/adapter.cpp`: GPL-3.0-only |
 | `brogue` (Brogue CE, turn-based) | a C compiler, `pkg-config`, SDL2, SDL2_image, `python3` | in the upstream repository; the tiles are CC BY-SA 4.0 | Apache-2.0 |
 | `slaytheweb` (Slay the Web, turn-based deck builder) | Node 20.6 or later, `npm`; pictures also Node 22.12 and Chrome | in the upstream repository | Apache-2.0 |
 

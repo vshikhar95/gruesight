@@ -239,7 +239,7 @@ impl Stored {
             };
             let new = raw.strip_prefix(archived.as_bytes()).unwrap_or(&raw);
             if !have.as_bytes().starts_with(new) {
-                let more = new.strip_prefix(have.as_bytes()).with_context(|| format!("{} was changed outside playtrace: its lines are not the ones the database holds. Put them back, or keep them under another name", shown_path(path)))?;
+                let more = new.strip_prefix(have.as_bytes()).with_context(|| format!("{} was changed outside gruesight: its lines are not the ones the database holds. Put them back, or keep them under another name", shown_path(path)))?;
                 let more = String::from_utf8_lossy(more);
                 let lines = match clean_lines(&more) {
                     Ok(l) => l,
@@ -310,7 +310,7 @@ pub enum NotebookCmd {
     },
 }
 
-/// `playtrace notebook ...`. The workspace is `PLAYTRACE_WORKSPACE`, else the file's own folder (a game's runs folder).
+/// `gruesight notebook ...`. The workspace is `GRUESIGHT_WORKSPACE`, else the file's own folder (a game's runs folder).
 pub fn notebook_command(cmd: NotebookCmd) -> Result<()> {
     let workspace = |f: &Path| {
         crate::store::workspace_for(
@@ -524,7 +524,7 @@ fn has_email(s: &str) -> bool {
 /// Build the entry the tool writes for a plain-text note on the run in `dir`.
 /// `source` and `model` come from the run's settings, never
 /// from the caller: a run without the new header fields writes neither. `limit` is the run's `note_limit` in Unicode scalar values.
-/// `source` is a harness-set stamp (`--source`, `PLAYTRACE_NOTE_SOURCE`) that replaces the one derived from `memory.write`.
+/// `source` is a harness-set stamp (`--source`, `GRUESIGHT_NOTE_SOURCE`) that replaces the one derived from `memory.write`.
 pub fn build_entry(
     dir: &Path,
     fact: &str,
@@ -914,7 +914,7 @@ pub struct NoteArgs<'a> {
     pub by: &'a str,
     pub game: Option<&'a Path>,
     pub notebook: Option<&'a Path>,
-    /// A harness-set source for the entry (`--source`, else `PLAYTRACE_NOTE_SOURCE`); `None` derives it from `memory.write`.
+    /// A harness-set source for the entry (`--source`, else `GRUESIGHT_NOTE_SOURCE`); `None` derives it from `memory.write`.
     pub source: Option<&'a str>,
 }
 
@@ -968,7 +968,7 @@ pub fn valid_source(s: &str) -> Result<&str> {
     Ok(s)
 }
 
-/// `playtrace save-note "text"` and `replace-note ID "text"`: append and echo the note as the reader will see it.
+/// `gruesight save-note "text"` and `replace-note ID "text"`: append and echo the note as the reader will see it.
 pub fn note(a: &NoteArgs) -> Result<()> {
     let game = Game::for_run_live(a.run, a.game)?;
     let path = path_for(
@@ -1020,7 +1020,7 @@ pub fn note(a: &NoteArgs) -> Result<()> {
     Ok(())
 }
 
-/// A path for messages: hidden under `PLAYTRACE_ROLE` (the agent is told no paths).
+/// A path for messages: hidden under `GRUESIGHT_ROLE` (the agent is told no paths).
 fn shown_path(p: &Path) -> String {
     if crate::settings::role().is_some() {
         "the notebook".into()
@@ -1029,7 +1029,7 @@ fn shown_path(p: &Path) -> String {
     }
 }
 
-/// `playtrace list-notes`: list the notebook; `--check` verifies the claims of older notes. The game is `game_dir`, else the run's.
+/// `gruesight list-notes`: list the notebook; `--check` verifies the claims of older notes. The game is `game_dir`, else the run's.
 pub fn notes(
     game_dir: Option<&Path>,
     run: Option<&Path>,
@@ -1041,7 +1041,7 @@ pub fn notes(
     let game = match (run, game_dir) {
         (_, Some(g)) => Game::load(g)?,
         (Some(r), None) => Game::for_run_live(r, None)?,
-        (None, None) => bail!("no game: give --game or --run, or set PLAYTRACE_RUN"),
+        (None, None) => bail!("no game: give --game or --run, or set GRUESIGHT_RUN"),
     };
     let nb = crate::settings::notebook_for(
         run.and_then(crate::settings::header_of).as_ref(),
@@ -1239,7 +1239,7 @@ mod tests {
     #[test]
     fn append_is_whole_lines_dedups_and_survives_a_torn_tail() {
         let dir =
-            std::env::temp_dir().join(format!("playtrace-notebook-unit-{}", std::process::id()));
+            std::env::temp_dir().join(format!("gruesight-notebook-unit-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join(FILE);
         assert!(append(&path, &entry("aaaaaaaa", "one")).unwrap());
@@ -1304,7 +1304,7 @@ mod tests {
         for bad in ["", "..", ".", "../x", "a/b", "/abs", "a\\b", "x/.."] {
             assert!(!valid_run_id(bad), "{bad}");
         }
-        let dir = std::env::temp_dir().join(format!("playtrace-sha-unit-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gruesight-sha-unit-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("autoplay/notes")).unwrap();
         std::fs::write(dir.join("secret.jsonl"), "x\n").unwrap();
         assert!(snapshot_lines(&dir, "../../secret", 1).is_none());

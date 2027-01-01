@@ -1,0 +1,6 @@
+# gruesight adapter for Brogue CE (turn-based). See GRUESIGHT_NOTES.md.
+adapter = ["sh", "gruesight/run.sh"]
+hash_interval = 10
+
+[renderer]
+frames = ["python3", "gruesight/render.py"]

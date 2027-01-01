@@ -5,15 +5,15 @@ use sha2::{Digest, Sha256};
 use std::path::Path;
 use std::process::{Command, Output};
 
-const BIN: &str = env!("CARGO_BIN_EXE_playtrace");
-const HEADER: &str = r#"{"protocol":"playtrace/1","game":"g","game_version":"1","git":null,"seed":7,"start":"s","settings":{},"tick_rate":60,"screen":{"w":1,"h":1},"mode":"assisted","hash_interval":30,"created":"2026-11-30T10:00:00Z"}"#;
+const BIN: &str = env!("CARGO_BIN_EXE_gruesight");
+const HEADER: &str = r#"{"protocol":"gruesight/1","game":"g","game_version":"1","git":null,"seed":7,"start":"s","settings":{},"tick_rate":60,"screen":{"w":1,"h":1},"mode":"assisted","hash_interval":30,"created":"2026-11-30T10:00:00Z"}"#;
 const CLOSED: &str = "0000000000000000000000000000000a";
 const OPEN: &str = "0000000000000000000000000000000b";
 
 fn cli(ws: &Path, args: &[&str]) -> Output {
     Command::new(BIN)
         .args(args)
-        .env("PLAYTRACE_WORKSPACE", ws)
+        .env("GRUESIGHT_WORKSPACE", ws)
         .output()
         .unwrap()
 }
@@ -21,7 +21,7 @@ fn cli(ws: &Path, args: &[&str]) -> Output {
 fn workspace() -> tempfile::TempDir {
     let ws = tempfile::tempdir().unwrap();
     assert!(cli(ws.path(), &["workspace", "init"]).status.success());
-    let c = Connection::open(ws.path().join("playtrace.db")).unwrap();
+    let c = Connection::open(ws.path().join("gruesight.db")).unwrap();
     c.execute_batch(&format!(
         "INSERT INTO games VALUES ('g', 'G'); INSERT INTO game_builds VALUES ('b', 'g', '{{}}');
          INSERT INTO runs (id, build_id, header_json, clock, transport, step_grain, step_budget)
@@ -167,20 +167,20 @@ fn run_counts_and_export_refuse_what_they_must() {
     let empty = tempfile::tempdir().unwrap();
     let out = cli(empty.path(), &["run-counts", CLOSED]);
     assert!(!out.status.success());
-    assert!(!empty.path().join("playtrace.db").exists());
+    assert!(!empty.path().join("gruesight.db").exists());
 }
 
 /// A player-role command that meets a foreign database says so without the database's path or the operator's advice (a role reads the full error chain).
 #[test]
 fn a_foreign_database_refusal_shows_a_player_no_path_and_no_advice() {
     let ws = tempfile::tempdir().unwrap();
-    let c = Connection::open(ws.path().join("playtrace.db")).unwrap();
+    let c = Connection::open(ws.path().join("gruesight.db")).unwrap();
     c.pragma_update(None, "application_id", 12345).unwrap();
     drop(c);
     let o = Command::new(BIN)
         .args(["run-counts", CLOSED])
-        .env("PLAYTRACE_WORKSPACE", ws.path())
-        .env("PLAYTRACE_ROLE", "player")
+        .env("GRUESIGHT_WORKSPACE", ws.path())
+        .env("GRUESIGHT_ROLE", "player")
         .output()
         .unwrap();
     assert!(!o.status.success());
@@ -190,13 +190,13 @@ fn a_foreign_database_refusal_shows_a_player_no_path_and_no_advice() {
         String::from_utf8_lossy(&o.stderr)
     );
     assert!(
-        text.contains("not a Playtrace workspace database"),
+        text.contains("not a Gruesight workspace database"),
         "{text}"
     );
     assert!(
         !text.contains(ws.path().to_str().unwrap())
-            && !text.contains("playtrace.db")
-            && !text.contains("PLAYTRACE_WORKSPACE"),
+            && !text.contains("gruesight.db")
+            && !text.contains("GRUESIGHT_WORKSPACE"),
         "{text}"
     );
 }
@@ -205,7 +205,7 @@ fn a_foreign_database_refusal_shows_a_player_no_path_and_no_advice() {
 #[test]
 fn an_older_workspace_is_migrated_by_command_only() {
     let ws = workspace();
-    let db = ws.path().join("playtrace.db");
+    let db = ws.path().join("gruesight.db");
     // this build's database under the older number is enough here: the store's unit tests migrate the real old schemas
     Connection::open(&db)
         .unwrap()
@@ -234,7 +234,7 @@ fn an_older_workspace_is_migrated_by_command_only() {
     );
     let out = cli(ws.path(), &["workspace", "migrate", "--allow-unsealed"]);
     assert!(out.status.success(), "{}", err(&out));
-    let old = Connection::open(ws.path().join("playtrace.v2.db")).unwrap();
+    let old = Connection::open(ws.path().join("gruesight.v2.db")).unwrap();
     assert_eq!(
         old.query_row("SELECT count(*) FROM steps", [], |r| r.get::<_, i64>(0))
             .unwrap(),
@@ -252,7 +252,7 @@ fn an_older_workspace_is_migrated_by_command_only() {
 #[test]
 fn workspace_migrate_works_without_experiment_tables() {
     let ws = workspace();
-    let db = ws.path().join("playtrace.db");
+    let db = ws.path().join("gruesight.db");
     Connection::open(&db)
         .unwrap()
         .execute_batch(
@@ -265,7 +265,7 @@ fn workspace_migrate_works_without_experiment_tables() {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    assert!(ws.path().join("playtrace.v2.db").is_file());
+    assert!(ws.path().join("gruesight.v2.db").is_file());
     assert!(
         cli(ws.path(), &["run-counts", CLOSED, "--json"])
             .status
@@ -385,7 +385,7 @@ fn config_check_validates_and_prints_effective_store_defaults() {
     // Player role cannot inspect config files (would expose hidden step_budget).
     let out = Command::new(BIN)
         .args(["config", "check", minimal.to_str().unwrap(), "--json"])
-        .env("PLAYTRACE_ROLE", "player")
+        .env("GRUESIGHT_ROLE", "player")
         .output()
         .unwrap();
     assert_eq!(out.status.code(), Some(2));
@@ -452,7 +452,7 @@ fn version_command_reports_version_and_schema_identity() {
     assert!(plain.status.success());
     let plain_text = String::from_utf8(plain.stdout).unwrap();
     assert!(
-        plain_text.starts_with(&format!("playtrace {}", env!("CARGO_PKG_VERSION"))),
+        plain_text.starts_with(&format!("gruesight {}", env!("CARGO_PKG_VERSION"))),
         "{plain_text}"
     );
 
@@ -467,7 +467,7 @@ fn version_command_reports_version_and_schema_identity() {
     );
     let ws = tempfile::tempdir().unwrap();
     assert!(cli(ws.path(), &["workspace", "init"]).status.success());
-    let expected_schema_version = Connection::open(ws.path().join("playtrace.db"))
+    let expected_schema_version = Connection::open(ws.path().join("gruesight.db"))
         .unwrap()
         .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
         .unwrap();

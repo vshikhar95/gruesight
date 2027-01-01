@@ -22,11 +22,11 @@ pub fn game(root: &Path) -> Game {
         "adapter = [\"python3\", {:?}]\nhash_interval = 30\n\n[settings]\nspeed = 2\n",
         mock.to_str().unwrap()
     );
-    std::fs::write(root.join("playtrace.toml"), toml).unwrap();
+    std::fs::write(root.join("gruesight.toml"), toml).unwrap();
     Game::load(root).unwrap()
 }
 
-/// What `playtrace new` does: a fresh run, its adapter stopped, its directory returned.
+/// What `gruesight new` does: a fresh run, its adapter stopped, its directory returned.
 pub fn fresh(game: &Game) -> PathBuf {
     // The "story0" start opens with scene, music and objective events, so the opening rows are not empty.
     let run = Run::create(
@@ -59,7 +59,7 @@ pub fn played(game: &Game) -> PathBuf {
     .unwrap();
     let b = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
     run.invocation = Invocation {
-        command: Some("playtrace act one".into()),
+        command: Some("gruesight act one".into()),
         agent_session: Some("session-1".into()),
         tool_use_id: Some("toolu_1".into()),
     };
@@ -71,7 +71,7 @@ pub fn played(game: &Game) -> PathBuf {
     )
     .unwrap();
     run.invocation = Invocation {
-        command: Some("playtrace act two".into()),
+        command: Some("gruesight act two".into()),
         agent_session: None,
         tool_use_id: None,
     };

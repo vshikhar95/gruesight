@@ -6,7 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-const BIN: &str = env!("CARGO_BIN_EXE_playtrace");
+const BIN: &str = env!("CARGO_BIN_EXE_gruesight");
 
 /// A game dir: the mock adapter with `flags`, a recording mock policy and the mock planner.
 fn setup(name: &str, flags: &[&str]) -> PathBuf {
@@ -28,7 +28,7 @@ fn setup(name: &str, flags: &[&str]) -> PathBuf {
         cmd("mock_policy.py", &["--record"]),
         cmd("mock_planner.py", &[]),
     );
-    fs::write(dir.join("playtrace.toml"), toml).unwrap();
+    fs::write(dir.join("gruesight.toml"), toml).unwrap();
     dir
 }
 
@@ -254,10 +254,10 @@ fn a_game_without_the_flight_kinds_shows_no_primer_and_no_experience() {
     assert!(header(&run_of(&o)).get("profile").is_none());
     // an explicit profile key turns the primer on without the flight kinds
     fs::write(
-        g.join("playtrace.toml"),
+        g.join("gruesight.toml"),
         format!(
             "profile = \"platformer/0\"\n{}",
-            fs::read_to_string(g.join("playtrace.toml")).unwrap()
+            fs::read_to_string(g.join("gruesight.toml")).unwrap()
         ),
     )
     .unwrap();
@@ -477,10 +477,10 @@ fn replay_against_head_counts_new_flight_events_as_added() {
     let run = run_of(&ok(&["new", g.to_str().unwrap(), "--start", "level1"]));
     ok(&["act", &run, "hold jump 1; wait 30"]);
     // HEAD's adapter now emits the experimental events; the recording does not declare them
-    let toml = fs::read_to_string(g.join("playtrace.toml"))
+    let toml = fs::read_to_string(g.join("gruesight.toml"))
         .unwrap()
         .replace("mock_adapter.py\"", "mock_adapter.py\", \"--flights\"");
-    fs::write(g.join("playtrace.toml"), toml).unwrap();
+    fs::write(g.join("gruesight.toml"), toml).unwrap();
     let o = ok(&["replay", &run, "--against-head"]);
     assert!(
         o.contains("ok (against HEAD")
@@ -701,7 +701,7 @@ fn adapter_stderr_goes_to_the_file_named_by_the_env_var() {
     let log = Path::new(env!("CARGO_TARGET_TMPDIR")).join("facts_stderr.log");
     let _ = fs::remove_file(&log);
     let quiet = Command::new(BIN)
-        .env("PLAYTRACE_ADAPTER_STDERR", &log)
+        .env("GRUESIGHT_ADAPTER_STDERR", &log)
         .args(["new", g, "--start", "level1"])
         .output()
         .unwrap();

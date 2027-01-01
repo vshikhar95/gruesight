@@ -21,7 +21,7 @@
 //! header in `trace.jsonl`, and the export keeps a file of its own for it as well.
 //!
 //! **The projection.** `project_run` rewrites a run directory's `inputs.jsonl`, `trace.jsonl` and
-//! `hashes.jsonl` from the same `RunExport` (the same bytes as `playtrace export`), and `wall.jsonl` from the
+//! `hashes.jsonl` from the same `RunExport` (the same bytes as `gruesight export`), and `wall.jsonl` from the
 //! steps' wall times. `wall.jsonl` is not part of the export or the sha: one line per input, stamped with
 //! its step's wall interval and invocation, for the steps that have wall times (a fork's inherited steps
 //! have none). Nothing else in the directory is touched.
@@ -109,7 +109,7 @@ impl RunExport {
     }
 }
 
-/// `playtrace export`: write the run's export into `out` and return `run_sha256`.
+/// `gruesight export`: write the run's export into `out` and return `run_sha256`.
 /// Refuses a target inside a git work tree (a run export is data, not something to commit by accident).
 pub fn export_run(c: &Connection, run: &str, out: &Path) -> Result<String> {
     if let Some(root) = git_work_tree_of(out)? {
@@ -294,7 +294,7 @@ pub(super) fn read_export_in(c: &Connection, run: &str) -> Result<RunExport> {
 /// Rewrite `dir`'s `inputs.jsonl`, `trace.jsonl`, `hashes.jsonl` and `wall.jsonl` whole from the database.
 /// Each file is written to a temporary file in `dir` and renamed over the old one, so a reader sees the whole
 /// old file or the whole new one; all temporary files are written before the first rename. The three export
-/// files are byte-identical to `playtrace export`'s. A run with no wall times has no `wall.jsonl`: an old
+/// files are byte-identical to `gruesight export`'s. A run with no wall times has no `wall.jsonl`: an old
 /// one is removed. Every other file in `dir` is left alone.
 pub fn project_run(c: &Connection, run: &str, dir: &Path) -> Result<()> {
     let tx = c.unchecked_transaction()?;
@@ -509,7 +509,7 @@ mod tests {
         let lines: Vec<&str> = trace.lines().collect();
         assert_eq!(lines.len(), 6, "header, four events, the derived run_end");
         assert!(
-            lines[0].starts_with(r#"{"type":"header","protocol":"playtrace/1""#),
+            lines[0].starts_with(r#"{"type":"header","protocol":"gruesight/1""#),
             "{}",
             lines[0]
         );
@@ -990,7 +990,7 @@ mod tests {
         assert!(dir.join("agent.jsonl").exists());
     }
 
-    /// A run with zero steps projects to exactly what `playtrace new` writes today, on the mock game. The
+    /// A run with zero steps projects to exactly what `gruesight new` writes today, on the mock game. The
     /// reference files come from the real writers (`Run::create`); the rows are read back from them.
     #[test]
     fn fresh_run_projection_equals_new() {
@@ -1061,7 +1061,7 @@ mod tests {
         assert!(
             std::fs::read_to_string(made.join(WALL))
                 .unwrap()
-                .contains("playtrace act two")
+                .contains("gruesight act two")
         );
     }
 

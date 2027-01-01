@@ -1,4 +1,4 @@
-//! `playtrace doctor` with a controlled PATH, HOME and workspace: what fails, what is only missing, and that it changes nothing.
+//! `gruesight doctor` with a controlled PATH, HOME and workspace: what fails, what is only missing, and that it changes nothing.
 
 use serde_json::Value;
 use std::fs;
@@ -6,7 +6,7 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
 use std::process::{Command, Output};
 
-const BIN: &str = env!("CARGO_BIN_EXE_playtrace");
+const BIN: &str = env!("CARGO_BIN_EXE_gruesight");
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 
 /// A machine with nothing but the stub programs named, run from `cwd`.
@@ -110,34 +110,34 @@ fn the_workspace_is_read_and_never_made() {
             d.path(),
             d.path(),
             &["git"],
-            &[("PLAYTRACE_WORKSPACE", path)],
+            &[("GRUESIGHT_WORKSPACE", path)],
             &["--json"],
         ))
     };
     assert_eq!(
         check(&look(), "workspace")["fix"],
-        "playtrace workspace init"
+        "gruesight workspace init"
     );
     assert!(!ws.exists());
     assert!(
         Command::new(BIN)
             .args(["workspace", "init"])
-            .env("PLAYTRACE_WORKSPACE", path)
+            .env("GRUESIGHT_WORKSPACE", path)
             .status()
             .unwrap()
             .success()
     );
-    let db = fs::read(ws.join("playtrace.db")).unwrap();
+    let db = fs::read(ws.join("gruesight.db")).unwrap();
     assert_eq!(check(&look(), "workspace")["status"], "ok");
-    assert_eq!(fs::read(ws.join("playtrace.db")).unwrap(), db);
-    fs::write(ws.join("playtrace.db"), "not a database").unwrap();
+    assert_eq!(fs::read(ws.join("gruesight.db")).unwrap(), db);
+    fs::write(ws.join("gruesight.db"), "not a database").unwrap();
     assert_eq!(check(&look(), "workspace")["status"], "failed");
     // the home folder is refused as a workspace
     let v = checks(&doctor(
         d.path(),
         d.path(),
         &["git"],
-        &[("PLAYTRACE_WORKSPACE", d.path().to_str().unwrap())],
+        &[("GRUESIGHT_WORKSPACE", d.path().to_str().unwrap())],
         &["--json"],
     ));
     assert_eq!(check(&v, "workspace")["status"], "failed");
@@ -147,7 +147,7 @@ fn the_workspace_is_read_and_never_made() {
 #[test]
 fn outside_a_clone_only_git_is_required() {
     let d = tempfile::tempdir().unwrap();
-    let copy = d.path().join("playtrace");
+    let copy = d.path().join("gruesight");
     fs::copy(BIN, &copy).unwrap();
     let bin = d.path().join("bin");
     fs::create_dir(&bin).unwrap();
@@ -197,7 +197,7 @@ fn each_adapter_says_what_it_needs() {
     fs::create_dir_all(clone.join("adapters")).unwrap();
     fs::write(
         clone.join("Cargo.toml"),
-        "[package]\nname = \"playtrace\"\n",
+        "[package]\nname = \"gruesight\"\n",
     )
     .unwrap();
     let adapter = |name: &str, needs: &str| {

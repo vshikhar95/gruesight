@@ -1,4 +1,4 @@
-//! `playtrace judge` and `review-report` against the mock adapter, renderer and judge.
+//! `gruesight judge` and `review-report` against the mock adapter, renderer and judge.
 
 use serde_json::Value;
 use std::fs;
@@ -6,7 +6,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-const BIN: &str = env!("CARGO_BIN_EXE_playtrace");
+const BIN: &str = env!("CARGO_BIN_EXE_gruesight");
 const STORY: &str = "hold right 25\nhold jump right 1\nhold right 40\nwait 60\nquit\n";
 
 /// A game dir with the mock adapter, renderer and a `[judges.mock]` judge; returns it with a recorded story run.
@@ -25,7 +25,7 @@ fn setup(name: &str, flags: &[&str], judge_flags: &[&str]) -> (PathBuf, String) 
         q("mock_judge.py"),
         list(judge_flags),
     );
-    fs::write(dir.join("playtrace.toml"), toml).unwrap();
+    fs::write(dir.join("gruesight.toml"), toml).unwrap();
     let out = pt(
         &[
             "session",
@@ -154,10 +154,10 @@ fn not_assessable_and_report() {
     let (g, run) = setup("judge_report", &[], &["--score", "4"]);
     ok(&judge(&run, "story-dialogue", &["--k", "2"]));
     // a second judged aspect that comes back not assessable
-    let na_cfg = fs::read_to_string(g.join("playtrace.toml"))
+    let na_cfg = fs::read_to_string(g.join("gruesight.toml"))
         .unwrap()
         .replace("\"4\"", "\"not_assessable\"");
-    fs::write(g.join("playtrace.toml"), na_cfg).unwrap();
+    fs::write(g.join("gruesight.toml"), na_cfg).unwrap();
     ok(&judge(&run, "pacing", &[]));
     let s = json(&reviews(&run, "pacing").join("mock-summary.json"));
     assert_eq!(

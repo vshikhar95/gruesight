@@ -1,46 +1,46 @@
-# playtrace Lua SDK
+# gruesight Lua SDK
 
 Everything a Lua game adapter needs and shouldn't hand-roll: JSON that follows the protocol's encoding rules, a canonical state hash, the stdio loop, and a headless LÖVE kit. LuaJIT 2.1 (plain Lua 5.1 should work too; the hash falls back to pure Lua). No C modules. Self-tests: `luajit sdk/lua/test.lua`.
 
 | module | what |
 |---|---|
-| `playtrace` | `run`, `fail`, `json`, `canonical` in one table |
-| `playtrace.json` | `encode`, `decode`, `array`, `object`, `null` |
-| `playtrace.canonical` | `dump`, `lines`, `hash`, `hash_of` |
-| `playtrace.run` | the stdio loop |
-| `playtrace.love.stub` | headless `love` table |
-| `playtrace.love.capture` | screen text and draw calls from `love.draw`; `words` rebuilds bitmap-font text |
-| `playtrace.love.boot` | `load` (stub, sorted pairs, main.lua, love.load), `seed`, `step` |
-| `playtrace.input` | button edges: `set`, `down`, `pressed`, `released`, `dispatch` to love.keypressed |
-| `playtrace.det` | `install_pairs`: deterministic `pairs` |
-| `playtrace.png` | PNG decoder (`ImageData` pixels for the stub) |
-| `playtrace.stdio` | `redirect_print` (also `playtrace.redirect_print()`) |
+| `gruesight` | `run`, `fail`, `json`, `canonical` in one table |
+| `gruesight.json` | `encode`, `decode`, `array`, `object`, `null` |
+| `gruesight.canonical` | `dump`, `lines`, `hash`, `hash_of` |
+| `gruesight.run` | the stdio loop |
+| `gruesight.love.stub` | headless `love` table |
+| `gruesight.love.capture` | screen text and draw calls from `love.draw`; `words` rebuilds bitmap-font text |
+| `gruesight.love.boot` | `load` (stub, sorted pairs, main.lua, love.load), `seed`, `step` |
+| `gruesight.input` | button edges: `set`, `down`, `pressed`, `released`, `dispatch` to love.keypressed |
+| `gruesight.det` | `install_pairs`: deterministic `pairs` |
+| `gruesight.png` | PNG decoder (`ImageData` pixels for the stub) |
+| `gruesight.stdio` | `redirect_print` (also `gruesight.redirect_print()`) |
 
 ## A minimal adapter
 
 `examples/counter.lua` is a complete one (about 60 lines). Its shape:
 
 ```lua
-local sdk = "path/to/playtrace/sdk/lua/"           -- or derive it from debug.getinfo(1, "S").source
+local sdk = "path/to/gruesight/sdk/lua/"           -- or derive it from debug.getinfo(1, "S").source
 package.path = sdk .. "?.lua;" .. sdk .. "?/init.lua;" .. package.path
-local playtrace = require("playtrace")
+local gruesight = require("gruesight")
 
 local ops = {}
-function ops.hello() return { protocol = "playtrace/1", game = "mygame", ... } end
+function ops.hello() return { protocol = "gruesight/1", game = "mygame", ... } end
 function ops.reset(req) ... return { tick = 0 } end          -- req.seed, req.start, req.settings
-function ops.step(req)  ... return { tick = t, events = playtrace.json.array(events) } end
+function ops.step(req)  ... return { tick = t, events = gruesight.json.array(events) } end
 function ops.perceive(req) ... return { tick = t, t_ms = ..., mode = req.mode, text = "..." } end
 function ops.state_table() return { ... } end                -- state_hash and state_dump derived from this
-playtrace.run(ops)
+gruesight.run(ops)
 ```
 
-Point `playtrace.toml` at it: `adapter = ["luajit", "tools/playtrace/adapter.lua"]`.
+Point `gruesight.toml` at it: `adapter = ["luajit", "tools/gruesight/adapter.lua"]`.
 
 What `run` does for you:
 
 - reads a line, decodes it, calls `ops[op](req)`, writes `{"id":..,"ok":payload}`, flushes after every line;
 - a handler returns the `ok` payload (`nil` means `{}`);
-- `playtrace.fail("bad_request", "message")` (or `error({code=..., message=...})`) becomes an error response; any other Lua error becomes `internal`, with the traceback on stderr;
+- `gruesight.fail("bad_request", "message")` (or `error({code=..., message=...})`) becomes an error response; any other Lua error becomes `internal`, with the traceback on stderr;
 - an unknown op gives `unknown_op`; an unparseable line (or one without `id`/`op`) gives `{"id":null,"error":{"code":"bad_request",...}}`;
 - `quit` answers `{}` and `run` returns, so let the script end (exit status 0); an `ops.quit` is called first for cleanup;
 - `print` and `io.write` are redirected to stderr (turn off with `opts.redirect_print = false`), so game logging cannot corrupt the protocol;
@@ -55,8 +55,8 @@ Making the adapter replay-safe is on you: read PROTOCOL.md, "Common causes of re
 For a LÖVE game whose update loop can run without a window: run it under `luajit` with a fake `love`.
 
 ```lua
-local Stub = require("playtrace.love.stub")
-local Capture = require("playtrace.love.capture")
+local Stub = require("gruesight.love.stub")
+local Capture = require("gruesight.love.capture")
 Stub.install{ root = "src", width = 1056, height = 672, tick_rate = 60 }  -- defines global `love`
 dofile("main.lua"); love.load({})                    -- the game's own entry points
 -- per tick:
@@ -75,7 +75,7 @@ local frame = Capture.draw()                         -- runs love.draw, returns 
 - **timer**: derived from an integer tick (`Stub.set_tick`), never accumulated.
 - **audio**: sources are no-op objects, but `play()` appends `{path, tick}` to `Stub.played`. Sources never finish by themselves, so code that waits for a sound to end needs handling in the adapter.
 - **math**: `love.math.random` and `newRandomGenerator` are deterministic; seed with `love.math.setRandomSeed`. Plain `math.random` is the game's business: seed it in `reset`.
-- everything else is a no-op via metatables, and unknown `new*` functions return a no-op object. Set `PLAYTRACE_STUB_DEBUG=1` to see which functions are hit. `Stub.quit` becomes true on `love.event.quit`.
+- everything else is a no-op via metatables, and unknown `new*` functions return a no-op object. Set `GRUESIGHT_STUB_DEBUG=1` to see which functions are hit. `Stub.quit` becomes true on `love.event.quit`.
 
 `capture`: `Capture.draw(fn)` (default `love.draw`) wraps `love.graphics.print/printf/draw/rectangle` and tracks `push/pop/translate/scale/rotate/shear/origin`, then returns `{items, texts, draws, rects}` in paint order, with positions in screen pixels. A text is `{text, x, y, w, h, size, color, limit?, align?}`; a draw is `{image?, x, y, w, h}` (image is the file path); a rect is `{mode, x, y, w, h, color}`. `Capture.reading_order(texts)` sorts texts top to bottom, then left to right. A menu then becomes blind-readable with no per-screen code: join the texts, and treat the text next to a cursor image as the selection. Limits: a game that cached `love.graphics.print` in a local before the capture is not seen; canvases, stencils and shaders are ignored; text colour is the colour at the time of the call.
 
@@ -83,13 +83,13 @@ local frame = Capture.draw()                         -- runs love.draw, returns 
 
 Self-tests: `luajit sdk/lua/test_love2.lua`. A complete adapter that uses all of it is `examples/love_minimal/adapter.lua` (about 65 lines) with a fake game next to it; the core drives it in `tests/sdk.rs` through `session`, `replay` and `lint`.
 
-**`playtrace.love.boot`** is the boot sequence and the tick loop.
+**`gruesight.love.boot`** is the boot sequence and the tick loop.
 
 ```lua
-local boot = require("playtrace.love.boot")
+local boot = require("gruesight.love.boot")
 boot.load("/path/to/game", { width = 800, height = 600, pairs = true })  -- package.path, print to stderr, sorted pairs, stub, main.lua, love.load({})
 boot.keys({ left = "a", jump = "space" })        -- logical button -> key (or function(is_down, button) for mouse clicks)
--- ops.reset:  boot.seed(req.seed); boot.tick = 0; require("playtrace.input").reset()
+-- ops.reset:  boot.seed(req.seed); boot.tick = 0; require("gruesight.input").reset()
 -- ops.step:   local ticks = boot.step(req.frames, req.buttons)          -- dt = 1 / tick_rate; returns ticks run
 --             boot.step(n, buttons, nil, { draw = "every", after_tick = observe })   -- draw each tick, hook per tick
 -- ops.perceive: local frame = Capture.draw(nil, { freeze_rng = true })
@@ -97,11 +97,11 @@ boot.keys({ left = "a", jump = "space" })        -- logical button -> key (or fu
 
 `opts.before_main(love)` runs between the stub and `main.lua` (replace functions the game captures at load, such as `love.mouse.getX`). `boot.seed(seed)` seeds `math.random` and the stub's `love.math` generator, makes unseeded `newRandomGenerator()` calls deterministic (seed + 1, + 2, ...), and makes `love.math.getRandomSeed` return the seed. `boot.step` stops early on `love.event.quit`; `opts.draw = "every" | "last"` and `opts.capture = true` (returns the frame second) cover games whose update reads state their draw writes.
 
-**`playtrace.input`** tracks held buttons per tick. `input.set({ "left", "jump" })` each tick, then `input.down(b)`, `input.pressed(b)` (held now, not last tick), `input.released(b)`; `input.dispatch({ left = "a" })` updates the stub's `held[key]` and calls `love.keypressed(key, key, false)` / `love.keyreleased(key, key)` on the edges (releases first, sorted by button, so the order is deterministic). The state persists between calls, so splitting a step changes nothing. `input.new()` gives an independent instance; `input.reset()` forgets the state.
+**`gruesight.input`** tracks held buttons per tick. `input.set({ "left", "jump" })` each tick, then `input.down(b)`, `input.pressed(b)` (held now, not last tick), `input.released(b)`; `input.dispatch({ left = "a" })` updates the stub's `held[key]` and calls `love.keypressed(key, key, false)` / `love.keyreleased(key, key)` on the edges (releases first, sorted by button, so the order is deterministic). The state persists between calls, so splitting a step changes nothing. `input.new()` gives an independent instance; `input.reset()` forgets the state.
 
-**`playtrace.det`**: `local uninstall = det.install_pairs()` replaces the global `pairs` with one that visits keys in a fixed order (numbers ascending, strings ascending, `false`, `true`, then other objects by an id assigned on first sight, never by address). Install it before the game's modules load; a module that did `local pairs = pairs` first keeps the builtin. Cost: O(n log n) per `pairs` call (arrays skip the sort), nothing cached. Caveat: several never-seen tables used as keys of one table get ids in raw `next` order on the first call, which can differ between processes; key such tables by number or string. `det.sorted(t)` is the same iterator, explicitly. `boot.load{ pairs = true }` does the install.
+**`gruesight.det`**: `local uninstall = det.install_pairs()` replaces the global `pairs` with one that visits keys in a fixed order (numbers ascending, strings ascending, `false`, `true`, then other objects by an id assigned on first sight, never by address). Install it before the game's modules load; a module that did `local pairs = pairs` first keeps the builtin. Cost: O(n log n) per `pairs` call (arrays skip the sort), nothing cached. Caveat: several never-seen tables used as keys of one table get ids in raw `next` order on the first call, which can differ between processes; key such tables by number or string. `det.sorted(t)` is the same iterator, explicitly. `boot.load{ pairs = true }` does the install.
 
-**`playtrace.png`**: `png.load(path)` / `png.decode(bytes)` give `{ width, height, getPixel(x, y) -> r, g, b, a in 0..1, getBytes(x, y), rgba }` (0-based). 8-bit, non-interlaced, colour types 0, 2, 3 (PLTE and tRNS), 4 and 6, filters 0-4. Inflate uses libz through LuaJIT's ffi when it loads and falls back to pure Lua (`{ pure = true }` forces it). The stub uses it: `love.image.newImageData(path)` and `love.graphics.newImage(path):getData()` return an `ImageData` with `getPixel`/`setPixel`/`mapPixel`/`clone`/`getFFIPointer`, registered on `debug.getregistry().ImageData`, decoded on first pixel access.
+**`gruesight.png`**: `png.load(path)` / `png.decode(bytes)` give `{ width, height, getPixel(x, y) -> r, g, b, a in 0..1, getBytes(x, y), rgba }` (0-based). 8-bit, non-interlaced, colour types 0, 2, 3 (PLTE and tRNS), 4 and 6, filters 0-4. Inflate uses libz through LuaJIT's ffi when it loads and falls back to pure Lua (`{ pure = true }` forces it). The stub uses it: `love.image.newImageData(path)` and `love.graphics.newImage(path):getData()` return an `ImageData` with `getPixel`/`setPixel`/`mapPixel`/`clone`/`getFFIPointer`, registered on `debug.getregistry().ImageData`, decoded on first pixel access.
 
 **Stub top-ups** (all additive): `love.math.colorFromBytes/colorToBytes/gammaToLinear/linearToGamma`; `love.graphics.get/setBackgroundColor` (remembered, like `get/setColor`); `obj:type()` and `obj:typeOf("Image")` for Image, Canvas, Quad, Font, SpriteBatch, Source, ImageData, RandomGenerator; `Stub.mouse = { x, y, down }` read by `love.mouse.getX/getY/getPosition/isDown`; `newFont("x.fnt", "x.png")` (BMFont form) no longer breaks font arithmetic; `love._version_major` (11); registry classes `Text` and `SpriteBatch` next to `ImageData`; `package.preload` entries for `love.system`, `socket`, `socket.http` and a `utf8` module (LuaJIT has none). Stub sprite batches remember what was added (`batch.sprites`). Still the game's business: games that test `type(x) == "table"` to mean "a list of images or quads" misfire on stub objects (they are tables, LÖVE's are userdata); patch the test where the game is loaded, as Mari0's adapter does at `require` time.
 
@@ -121,7 +121,7 @@ Mari0's adapter was 628 lines, about 246 of them generic. With the modules above
 
 | part | who | size |
 |---|---|---|
-| JSON, stdio loop, `state_hash` / `state_dump` from `ops.state_table`, print redirect | SDK (`playtrace.run`) | 0 |
+| JSON, stdio loop, `state_hash` / `state_dump` from `ops.state_table`, print redirect | SDK (`gruesight.run`) | 0 |
 | path, stub, sorted `pairs`, `main.lua`, `love.load` | SDK (`boot.load`) | 1 call |
 | seeding, fixed-dt loop, button edges to `love.keypressed`, held keys | SDK (`boot.seed`, `boot.step`, `input`) | 3 calls |
 | PNG pixels, colour helpers, mouse, types, preloads, BMFont | SDK (`png`, stub) | 0 |
@@ -129,7 +129,7 @@ Mari0's adapter was 628 lines, about 246 of them generic. With the modules above
 | `hello`: buttons, starts, event kinds, hints | game | ~60 |
 | start / reset: which function begins a level, skipping menus | game | ~30 |
 | event hooks (`instrument.wrap` on the game's `die`, `startlevel`...) and the per-tick diff that emits events | game | ~120 |
-| blind view: the grid, nearby things, status lines, `playtrace.game` / `derived` provenance | game | ~100 |
+| blind view: the grid, nearby things, status lines, `gruesight.game` / `derived` provenance | game | ~100 |
 | `state_table` whitelist, `entities` for layout | game | ~50 |
 | source patches for stub-vs-userdata tests, game-specific quirks (draw writes the camera) | game | ~20 |
 
@@ -137,10 +137,10 @@ The order in `ops.reset` matters: `boot.seed(req.seed)`, `boot.tick = 0`, `input
 
 ## Instrumenting existing games
 
-`playtrace.instrument` (self-tests: `luajit sdk/lua/test_instrument.lua`) lets an adapter observe a game without editing its source. All hook errors are logged to stderr and never reach the game.
+`gruesight.instrument` (self-tests: `luajit sdk/lua/test_instrument.lua`) lets an adapter observe a game without editing its source. All hook errors are logged to stderr and never reach the game.
 
 ```lua
-local I = require("playtrace.instrument")
+local I = require("gruesight.instrument")
 local unwrap = I.wrap(Player, "die", function(args, results) emit("death", { fall = args[1].falling }) end)
 ```
 
@@ -169,21 +169,21 @@ Nothing is built for these; the pointers are for when a non-Lua game comes up.
 
 ## Provenance
 
-Say where each perceived line comes from, so a reader (and `--strict`) can tell the game's words from yours. `playtrace.game(text)` is read from the running game, `playtrace.derived(text, rule)` is computed from game state by a rule you state (`"distance = |x_you - x_it|"`), `playtrace.authored(text)` is your own judgement (place names the game lacks, hints), and `playtrace.line(source, text, rule)` is the general form. `playtrace.perception{tick=..., t_ms=..., mode=..., lines={...}}` fills `text` with the lines joined by `"\n"`. Entities take `source` / `sources = {name = "authored"}`, ui takes `sources`, events take `sources = {place = "authored"}`. Never restate game data, only read or derive it: the `provenance` check flags a game-sourced position that drifts from the drawn sprite. See PROTOCOL.md, "Provenance"; `examples/counter.lua` uses the helpers; self-tests: `luajit sdk/lua/test_provenance.lua`.
+Say where each perceived line comes from, so a reader (and `--strict`) can tell the game's words from yours. `gruesight.game(text)` is read from the running game, `gruesight.derived(text, rule)` is computed from game state by a rule you state (`"distance = |x_you - x_it|"`), `gruesight.authored(text)` is your own judgement (place names the game lacks, hints), and `gruesight.line(source, text, rule)` is the general form. `gruesight.perception{tick=..., t_ms=..., mode=..., lines={...}}` fills `text` with the lines joined by `"\n"`. Entities take `source` / `sources = {name = "authored"}`, ui takes `sources`, events take `sources = {place = "authored"}`. Never restate game data, only read or derive it: the `provenance` check flags a game-sourced position that drifts from the drawn sprite. See PROTOCOL.md, "Provenance"; `examples/counter.lua` uses the helpers; self-tests: `luajit sdk/lua/test_provenance.lua`.
 
 ## Porting existing adapters
 
 The hawkthorne adapter is not ported yet; it is part of the SDK's source material. What it hand-rolls and what replaces it:
 
-### hawkthorne (`playtrace/`)
+### hawkthorne (`gruesight/`)
 
 | hand-rolled | SDK |
 |---|---|
-| `json.lua`, `canonical.lua` | `playtrace.json`, `playtrace.canonical` (`serialize` is `dump`, `hash` is the same FNV-1a); delete both copies. |
-| the bottom `for line in io.lines()` loop (xpcall, encode fallback, null id, `ok = {}`) and the `print` redirect to stderr | `playtrace.run(ops)` (it redirects `print`). |
-| `love_stub.lua` | `playtrace.love.stub`: `require("love_stub")` becomes `Stub.install{ root = ".", width = 1056, height = 672 }`. `Stub.time = tick * DT` becomes `Stub.set_tick(tick)`, and `Stub.dt` replaces `DT`. `Stub.held`, `Stub.saves` and `Stub.quit` keep their names. |
+| `json.lua`, `canonical.lua` | `gruesight.json`, `gruesight.canonical` (`serialize` is `dump`, `hash` is the same FNV-1a); delete both copies. |
+| the bottom `for line in io.lines()` loop (xpcall, encode fallback, null id, `ok = {}`) and the `print` redirect to stderr | `gruesight.run(ops)` (it redirects `print`). |
+| `love_stub.lua` | `gruesight.love.stub`: `require("love_stub")` becomes `Stub.install{ root = ".", width = 1056, height = 672 }`. `Stub.time = tick * DT` becomes `Stub.set_tick(tick)`, and `Stub.dt` replaces `DT`. `Stub.held`, `Stub.saves` and `Stub.quit` keep their names. |
 | the `tmx_to_lua.py` hook in the stub's `filesystem` (`mapSource`) | the one game-specific piece. Keep it: after `Stub.install`, wrap `love.filesystem.read/getInfo/load` to serve `maps/<name>.lua` from the converter. |
 | `Stub.capture = {}`, then `love.draw()`, then `Stub.capture = nil`, with `{ text, x, y }` items | `local frame = Capture.draw()`. `frame.texts` now carries `limit`, `align`, `w`, `h`, `size` and transformed x/y; `frame.draws[i].image` is the same file path, so the "arrow" cursor test becomes `d.image and d.image:find("arrow")`. `Capture.reading_order` replaces the adapter's sort. |
 | sfx log via a `TEsound.playSfx` wrapper | `Stub.played` records every `source:play()` with its tick; keep the TEsound wrapper if you want sfx names. |
-| the `pairs()` order fixes (HardonCollider, hump Timer, tween) | `playtrace.det.install_pairs()` makes every `pairs` in the game sorted, installed before the game loads; see PROTOCOL.md, "Common causes of replay divergence" for what else can diverge. |
+| the `pairs()` order fixes (HardonCollider, hump Timer, tween) | `gruesight.det.install_pairs()` makes every `pairs` in the game sorted, installed before the game loads; see PROTOCOL.md, "Common causes of replay divergence" for what else can diverge. |
 | `Canonical.serialize(dump)` and `stateHash` | `ops.state_table` (plus `skip` for the cycle roots), or `canonical.hash(canonical.dump(...))` to keep old hashes. |

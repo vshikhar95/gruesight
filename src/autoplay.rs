@@ -1,4 +1,4 @@
-//! `playtrace autoplay`: a fixed-cadence decision loop in game time. A policy plugin picks one
+//! `gruesight autoplay`: a fixed-cadence decision loop in game time. A policy plugin picks one
 //! action from a closed enum every interval (seeing the observation from `reaction` ago); an
 //! optional planner plugin sets the goal. The world is frozen while plugins run.
 
@@ -114,7 +114,7 @@ pub fn plugins(game: &Game, o: &Opts) -> Result<(JudgeConfig, Option<JudgeConfig
         |kind: &str, map: &BTreeMap<String, JudgeConfig>, name: &str| -> Result<JudgeConfig> {
             let jc = map.get(name).with_context(|| {
                 format!(
-                    "no [{kind}.{name}] in playtrace.toml (have: {:?})",
+                    "no [{kind}.{name}] in gruesight.toml (have: {:?})",
                     map.keys().collect::<Vec<_>>()
                 )
             })?;
@@ -189,7 +189,7 @@ fn call(dir: &Path, jc: &JudgeConfig, stem: &str, input: &Value) -> (Result<Stri
         let mut cmd = Command::new(&jc.cmd[0]);
         cmd.args(&jc.cmd[1..]).arg(&inp).arg(&out).current_dir(dir);
         if let Some(m) = &jc.model {
-            cmd.env("PLAYTRACE_MODEL", m);
+            cmd.env("GRUESIGHT_MODEL", m);
         }
         let o = cmd
             .output()

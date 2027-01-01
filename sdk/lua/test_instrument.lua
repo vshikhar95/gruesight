@@ -1,7 +1,7 @@
--- Self-tests for playtrace.instrument:  luajit sdk/lua/test_instrument.lua
+-- Self-tests for gruesight.instrument:  luajit sdk/lua/test_instrument.lua
 local here = debug.getinfo(1, "S").source:match("^@(.*/)") or "./"
 package.path = here .. "?.lua;" .. here .. "?/init.lua;" .. package.path
-local I = require("playtrace.instrument")
+local I = require("gruesight.instrument")
 local unpack = unpack or table.unpack
 
 local passed = 0

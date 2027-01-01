@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Judge plugin for OpenRouter: openrouter.py <input-dir> <out>. Needs PLAYTRACE_JUDGE_MODEL and OPENROUTER_API_KEY."""
+"""Judge plugin for OpenRouter: openrouter.py <input-dir> <out>. Needs GRUESIGHT_JUDGE_MODEL and OPENROUTER_API_KEY."""
 import json
 import os
 import sys
@@ -16,10 +16,10 @@ def main(argv):
     if len(argv) != 2:
         common.die("usage: openrouter.py <input-dir> <out>")
     indir, out = argv
-    model = os.environ.get("PLAYTRACE_JUDGE_MODEL")
+    model = os.environ.get("GRUESIGHT_JUDGE_MODEL")
     key = os.environ.get("OPENROUTER_API_KEY")
     if not model:
-        common.die("PLAYTRACE_JUDGE_MODEL is required (set `model` on the judge in playtrace.toml)")
+        common.die("GRUESIGHT_JUDGE_MODEL is required (set `model` on the judge in gruesight.toml)")
     if not key:
         common.die("OPENROUTER_API_KEY is not set")
     body = {"model": model, "messages": [{"role": "user", "content": common.build_prompt(indir)}], "response_format": {"type": "json_object"}}

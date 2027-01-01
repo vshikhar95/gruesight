@@ -195,7 +195,7 @@ player_text! {
     BAD_JSON_FIX = r#"send one JSON object, e.g. {"action": "hold <button> 10"}"#;
     CHECK_ARGS_FIX = "check the arguments and try again";
     TELL_OPERATOR_FIX = "tell the operator";
-    /// `playtrace play` asks the model to use its tool when it answers in words only.
+    /// `gruesight play` asks the model to use its tool when it answers in words only.
     NUDGE = "Use the step tool for every action.";
     /// The player stopped before the run was over (`remind`); `{why}` is empty or ": " and what is left.
     CONTINUE = "The run continues{why}. Keep playing.";
@@ -360,7 +360,7 @@ player_text! {
     NOTES_NOT_ON = "notes are off in this run";
     NOTE_WRITE_OFF = "this run fixes memory.write=off: notes are refused";
     NOTE_AFTER_CLOSE = "this run fixes memory.write={mode}: notes are accepted only after the run is closed (`quit`)";
-    // `--source` is the harness's stamp (PLAYTRACE_NOTE_SOURCE is honoured, the flag is not under player role).
+    // `--source` is the harness's stamp (GRUESIGHT_NOTE_SOURCE is honoured, the flag is not under player role).
     NOTE_SOURCE_BY_HARNESS = "the source of a note is set by the harness; leave out --source";
 }
 

@@ -5,7 +5,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-const BIN: &str = env!("CARGO_BIN_EXE_playtrace");
+const BIN: &str = env!("CARGO_BIN_EXE_gruesight");
 
 fn luajit() -> bool {
     Command::new("luajit")
@@ -130,7 +130,7 @@ fn love_minimal_example_runs_replays_and_lints() {
         "adapter = [\"luajit\", {:?}]\nhash_interval = 4\n",
         sdk("examples/love_minimal/adapter.lua").to_str().unwrap()
     );
-    fs::write(dir.join("playtrace.toml"), toml).unwrap();
+    fs::write(dir.join("gruesight.toml"), toml).unwrap();
 
     let script = "hold right 3\nwait 1\nhold jump 2\nwait 1\nhold jump 2\nlook\nhash\nquit\n";
     let (ok, stdout, stderr) = pt(&["session", dir.to_str().unwrap(), "--seed", "1"], script);
@@ -167,7 +167,7 @@ fn counter_example_runs_and_replays() {
         "adapter = [\"luajit\", {:?}]\nhash_interval = 4\n",
         sdk("examples/counter.lua").to_str().unwrap()
     );
-    fs::write(dir.join("playtrace.toml"), toml).unwrap();
+    fs::write(dir.join("gruesight.toml"), toml).unwrap();
 
     // press up twice (a tick between presses), step with it held, confirm resets
     let script =

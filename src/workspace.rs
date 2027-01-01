@@ -12,13 +12,13 @@ use rusqlite::Connection;
 use std::path::Path;
 use std::time::Duration;
 
-/// The workspace the run in `dir` lives in: `PLAYTRACE_WORKSPACE`, else its game's runs folder. The game is
+/// The workspace the run in `dir` lives in: `GRUESIGHT_WORKSPACE`, else its game's runs folder. The game is
 /// found from the run directory (or `--game`); a symlinked run directory is also tried by its real path, since the
 /// relay links run directories into place.
 pub(crate) fn workspace_of(dir: &Path, game: Option<&Path>) -> Result<std::path::PathBuf> {
     // With the variable set the workspace does not depend on the game, so a run directory the game cannot be
     // found from (a symlink) still resolves; `workspace_for` takes the variable and ignores its argument then.
-    if std::env::var_os("PLAYTRACE_WORKSPACE").is_some_and(|v| !v.is_empty()) {
+    if std::env::var_os("GRUESIGHT_WORKSPACE").is_some_and(|v| !v.is_empty()) {
         return crate::store::workspace_for(Path::new(""));
     }
     let live = Game::for_run_live(dir, game).or_else(|e| match dir.canonicalize() {
@@ -43,14 +43,14 @@ pub(crate) fn locate(dir: &Path, game: Option<&Path>) -> Result<(std::path::Path
 
 /// The database and run id a command that reads one run's rows is pointed at: a run DIRECTORY (its workspace is
 /// resolved through `workspace_for` for its game, its id is its `run.id`), or a bare run id with the workspace from
-/// `PLAYTRACE_WORKSPACE`. A reader never creates a database.
+/// `GRUESIGHT_WORKSPACE`. A reader never creates a database.
 pub(crate) fn open_by_arg(arg: &str) -> Result<(Connection, String)> {
     let dir = Path::new(arg);
     if dir.is_dir() {
         let (workspace, id) = locate(dir, None)?;
         ensure!(
             workspace.join(crate::store::DB_FILE).exists(),
-            "no workspace database at {}; the run {id} is not in that workspace (set PLAYTRACE_WORKSPACE to the one it was created in)",
+            "no workspace database at {}; the run {id} is not in that workspace (set GRUESIGHT_WORKSPACE to the one it was created in)",
             workspace.join(crate::store::DB_FILE).display()
         );
         return Ok((crate::store::open(&workspace)?, id));
@@ -58,7 +58,7 @@ pub(crate) fn open_by_arg(arg: &str) -> Result<(Connection, String)> {
     Ok((crate::store::open_existing()?, arg.to_owned()))
 }
 
-/// `playtrace close RUN --reason ...`: close a run by the harness without an engine (the run has nothing more
+/// `gruesight close RUN --reason ...`: close a run by the harness without an engine (the run has nothing more
 /// to replay: every committed step carries the hash at its last tick). Takes the run lock like any committer,
 /// so a daemon holding the engine makes it `run_busy`.
 pub fn close_command(dir: &Path, game: Option<&Path>, reason: EndReason) -> Result<()> {
@@ -88,18 +88,25 @@ pub fn close_command(dir: &Path, game: Option<&Path>, reason: EndReason) -> Resu
     crate::store::export::project_run(&conn, &id, dir)
 }
 
-/// `playtrace workspace migrate`: bring the workspace's database to this build's schema version. Refused while a run is held by a process (a daemon, a relay
+/// `gruesight workspace migrate`: bring the workspace's database to this build's schema version. Refused while a run is held by a process (a daemon, a relay
 /// playing) or an experiment is not sealed: its pinned binary is the old build, which refuses the new version. `allow_unsealed` accepts the second for
 /// experiments that will not be continued.
 pub fn migrate_command(allow_unsealed: bool) -> Result<()> {
     let workspace = crate::store::workspace()?;
+    migrate_in(&workspace, allow_unsealed)
+}
+
+fn migrate_in(workspace: &Path, allow_unsealed: bool) -> Result<()> {
     let db = workspace.join(crate::store::DB_FILE);
     ensure!(db.exists(), "no workspace database at {}", db.display());
     {
         let c = Connection::open_with_flags(&db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-        if c.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))?
-            == crate::store::SCHEMA_VERSION
-        {
+        let (app, ver) = crate::store::ids(&c)?;
+        ensure!(
+            app == crate::store::APPLICATION_ID,
+            "not a Gruesight workspace database"
+        );
+        if ver == crate::store::SCHEMA_VERSION {
             println!("already up to date");
             return Ok(());
         }
@@ -109,7 +116,7 @@ pub fn migrate_command(allow_unsealed: bool) -> Result<()> {
                 .collect::<rusqlite::Result<_>>()?)
         };
         for id in list("SELECT id FROM runs WHERE closed = 0")? {
-            if RunLock::acquire(&workspace, &id, None).is_err() {
+            if RunLock::acquire(workspace, &id, None).is_err() {
                 bail!("run {id} is being played: migrate when nothing is running");
             }
         }
@@ -127,7 +134,7 @@ pub fn migrate_command(allow_unsealed: bool) -> Result<()> {
             }
         }
     }
-    match crate::store::migrate(&workspace)? {
+    match crate::store::migrate(workspace)? {
         crate::store::Migrated::Already => println!("already up to date"),
         crate::store::Migrated::Done { backup } => {
             println!("migrated; the database as it was is {}", backup.display())
@@ -155,23 +162,23 @@ fn created_within(c: &Connection, id: &str, age: Duration) -> bool {
     })
 }
 
-/// `playtrace workspace check --runs DIR...`: the open runs whose directory (`<DIR>/<label>`) has no `run.id` naming
+/// `gruesight workspace check --runs DIR...`: the open runs whose directory (`<DIR>/<label>`) has no `run.id` naming
 /// them: a crash between `create_run` or `fork_run` and the first projection leaves such a row. Read-only unless
 /// `close_orphans`, which closes each one `closed_by_harness`, taking its lock first WITHOUT waiting and skipping
 /// any run somebody holds or that was created in the last few minutes (a run that is being created right now looks orphaned for a moment), re-checking its `run.id` and row once the lock is held. A run row carries
-/// only its directory's name, so the folders to look in must be named: with `PLAYTRACE_WORKSPACE` unset the single
+/// only its directory's name, so the folders to look in must be named: with `GRUESIGHT_WORKSPACE` unset the single
 /// `--runs` folder is the workspace too; with it set, any number of folders are searched.
 pub fn workspace_check(runs: &[std::path::PathBuf], close_orphans: bool) -> Result<()> {
     ensure!(
         !runs.is_empty(),
         "name the runs folder(s) to look in with --runs <dir>: a run's row holds only its directory's name, so without folders every run would look orphaned"
     );
-    let workspace = match std::env::var_os("PLAYTRACE_WORKSPACE").filter(|v| !v.is_empty()) {
+    let workspace = match std::env::var_os("GRUESIGHT_WORKSPACE").filter(|v| !v.is_empty()) {
         Some(_) => crate::store::workspace()?,
         None => {
             ensure!(
                 runs.len() == 1,
-                "without PLAYTRACE_WORKSPACE the runs folder is the workspace: pass exactly one --runs"
+                "without GRUESIGHT_WORKSPACE the runs folder is the workspace: pass exactly one --runs"
             );
             crate::store::workspace_for(&runs[0])?
         }
@@ -243,4 +250,23 @@ pub fn workspace_check(runs: &[std::path::PathBuf], close_orphans: bool) -> Resu
         open.len()
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn migrate_rejects_foreign_application_id_even_at_current_schema_version() {
+        let d = tempfile::tempdir().unwrap();
+        let db = d.path().join(crate::store::DB_FILE);
+        let c = Connection::open(&db).unwrap();
+        c.pragma_update(None, "application_id", i32::from_be_bytes(*b"PTRW") as i64)
+            .unwrap();
+        c.pragma_update(None, "user_version", crate::store::SCHEMA_VERSION)
+            .unwrap();
+        drop(c);
+        let err = migrate_in(d.path(), false).unwrap_err().to_string();
+        assert!(err.contains("not a Gruesight workspace database"), "{err}");
+    }
 }

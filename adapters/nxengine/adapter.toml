@@ -1,12 +1,12 @@
-# `playtrace adapter fetch nxengine`: NXEngine-evo at this commit, plus the files beside this one.
+# `gruesight adapter fetch nxengine`: NXEngine-evo at this commit, plus the files beside this one.
 upstream = "https://github.com/nxengine/nxengine-evo"
 commit = "decfe2406e5b640153d0b77d34fc2d5c486ea433"
-tree = "f2f87ad2cc53e3f0501331b23b322933a8d0d3bb"
+tree = "3af1716508a0a171f2e8ca8ef37c554790f1d08a"
 
 [sdk]
-"c/playtrace.h" = "playtrace/playtrace.h"
+"c/gruesight.h" = "gruesight/gruesight.h"
 
-[needs]   # on the machine that builds and plays it; `playtrace doctor` checks this
+[needs]   # on the machine that builds and plays it; `gruesight doctor` checks this
 programs = ["cmake", "c++", "pkg-config"]
 libraries = ["sdl2", "SDL2_image", "SDL2_mixer", "libpng"]
 brew = "cmake pkg-config sdl2 sdl2_image sdl2_mixer libpng jpeg"

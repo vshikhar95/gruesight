@@ -1,4 +1,4 @@
-//! surface.json written by `playtrace mcp`: fields, per-field hashes, stability across launches, no paths.
+//! surface.json written by `gruesight mcp`: fields, per-field hashes, stability across launches, no paths.
 
 use rmcp::{RoleClient, ServiceExt, service::RunningService, transport::TokioChildProcess};
 use serde_json::Value;
@@ -6,7 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command as Std;
 
-const BIN: &str = env!("CARGO_BIN_EXE_playtrace");
+const BIN: &str = env!("CARGO_BIN_EXE_gruesight");
 
 /// Stops the run's daemon when the test ends (the player layer starts one the first time it is used).
 struct Stop(String);
@@ -22,7 +22,7 @@ fn new_run(name: &str) -> (PathBuf, String) {
     fs::create_dir_all(&dir).unwrap();
     let mock = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/mock_adapter.py");
     fs::write(
-        dir.join("playtrace.toml"),
+        dir.join("gruesight.toml"),
         format!(
             "adapter = [\"python3\", {:?}]\nhash_interval = 30\n\n[settings]\nspeed = 2\n",
             mock.to_str().unwrap()

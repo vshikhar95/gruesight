@@ -1,5 +1,5 @@
 //! Run settings: header fields, presets, the run config file,
-//! fork tightening, per-call overrides, PLAYTRACE_RUN and the data policy, against the mock adapter.
+//! fork tightening, per-call overrides, GRUESIGHT_RUN and the data policy, against the mock adapter.
 
 mod common;
 use common::{BIN, err, game_with_toml, ok, pt, run_of, test_script};
@@ -559,13 +559,13 @@ fn new_settings_reject_nonsense_combinations_that_v1_accepts() {
 }
 
 #[test]
-fn playtrace_run_supplies_the_run_and_a_first_word_that_is_no_run_dir_joins_the_command() {
+fn gruesight_run_supplies_the_run_and_a_first_word_that_is_no_run_dir_joins_the_command() {
     let g = setup("set_env");
     let run = new_run(&g, &[]);
     let at = |args: &[&str]| {
         let o = Command::new(BIN)
             .args(args)
-            .env("PLAYTRACE_RUN", &run)
+            .env("GRUESIGHT_RUN", &run)
             .output()
             .unwrap();
         assert!(
@@ -600,10 +600,10 @@ fn playtrace_run_supplies_the_run_and_a_first_word_that_is_no_run_dir_joins_the_
     // without the variable a missing run is an error
     let o = Command::new(BIN)
         .args(["act"])
-        .env_remove("PLAYTRACE_RUN")
+        .env_remove("GRUESIGHT_RUN")
         .output()
         .unwrap();
-    assert!(!o.status.success() && String::from_utf8_lossy(&o.stderr).contains("PLAYTRACE_RUN"));
+    assert!(!o.status.success() && String::from_utf8_lossy(&o.stderr).contains("GRUESIGHT_RUN"));
 }
 
 #[test]
@@ -781,7 +781,7 @@ fn notebook_paths_must_stay_under_the_runs_dir() {
     ]);
 }
 
-/// An experiment keeps its notebooks in its directory under the workspace, which need not be the runs dir: with PLAYTRACE_WORKSPACE naming it, a
+/// An experiment keeps its notebooks in its directory under the workspace, which need not be the runs dir: with GRUESIGHT_WORKSPACE naming it, a
 /// notebook there is accepted and read back; without it, or anywhere else, it is refused as before.
 #[test]
 fn a_notebook_in_the_workspace_is_accepted_when_the_workspace_is_named() {
@@ -792,7 +792,7 @@ fn a_notebook_in_the_workspace_is_accepted_when_the_workspace_is_named() {
     let with_ws = |args: &[&str]| {
         Command::new(BIN)
             .args(args)
-            .env("PLAYTRACE_WORKSPACE", &ws)
+            .env("GRUESIGHT_WORKSPACE", &ws)
             .output()
             .unwrap()
     };
@@ -860,7 +860,7 @@ fn a_vacuous_workspace_is_refused_and_escapes_from_a_real_one_are_too() {
     let with_ws = |ws: &Path, args: &[&str]| {
         Command::new(BIN)
             .args(args)
-            .env("PLAYTRACE_WORKSPACE", ws)
+            .env("GRUESIGHT_WORKSPACE", ws)
             .output()
             .unwrap()
     };
@@ -905,7 +905,7 @@ fn a_vacuous_workspace_is_refused_and_escapes_from_a_real_one_are_too() {
         ws.join("../set_vacuous_outside/nb.jsonl"),
         ws.join("link/nb.jsonl"),
         ws.join("experiments/e/nb.jsonl"),
-        ws.join("playtrace.db"),
+        ws.join("gruesight.db"),
     ] {
         let o = with_ws(
             &ws,
@@ -967,7 +967,7 @@ fn a_player_reads_no_path_in_a_notebook_refusal() {
             nb.to_str().unwrap(),
         ]);
         if let Some(r) = role {
-            c.env("PLAYTRACE_ROLE", r);
+            c.env("GRUESIGHT_ROLE", r);
         }
         String::from_utf8_lossy(&c.output().unwrap().stderr).into_owned()
     };
@@ -1069,4 +1069,22 @@ fn config_check_matches_new_validation_and_recorded_sha256() {
         ]);
         assert!(!new_out.status.success(), "{name}: new should fail");
     }
+}
+
+#[test]
+fn stale_playtrace_workspace_is_refused_when_gruesight_workspace_is_unset() {
+    let g = setup("set_stale_ws");
+    let stale = g.parent().unwrap().join("stale_ws");
+    let out = Command::new(BIN)
+        .args(["new", g.to_str().unwrap(), "--start", "level1"])
+        .env_remove("GRUESIGHT_WORKSPACE")
+        .env("PLAYTRACE_WORKSPACE", &stale)
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("PLAYTRACE_WORKSPACE") && err.contains("GRUESIGHT_WORKSPACE"),
+        "{err}"
+    );
 }

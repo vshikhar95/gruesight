@@ -1,5 +1,5 @@
 //! The player tools (`step`, `look`, `help`, and with a notebook `save_note`, `replace_note`, `list_notes`) bound to one run: the one implementation behind
-//! `playtrace mcp` (and the built-in tool loop). `step`, `look` and `help` go through the run's daemon (`connector.rs`);
+//! `gruesight mcp` (and the built-in tool loop). `step`, `look` and `help` go through the run's daemon (`connector.rs`);
 //! The note tools spawn this binary. The run, game and notebook are pinned here and never taken from the caller.
 
 use crate::connector::{Connector, Req};
@@ -17,46 +17,46 @@ const ERROR_MARK: &str = "error[";
 
 static ENV_SEQ: AtomicU64 = AtomicU64::new(0);
 
-/// The binding flags (the relay sets them through the environment). Each also reads PLAYTRACE_<NAME> (flags win), so a static
+/// The binding flags (the relay sets them through the environment). Each also reads GRUESIGHT_<NAME> (flags win), so a static
 /// MCP profile can take everything from its environment; env values are never shown in `--help`.
 #[derive(clap::Args)]
 pub struct BindArgs {
-    /// Who is playing; passed to the binary as PLAYTRACE_ROLE. `reflect` has only the note tools and needs --notebook.
-    #[arg(long, env = "PLAYTRACE_ROLE", hide_env_values = true, default_value = "player", value_parser = ["player", "reflect"])]
+    /// Who is playing; passed to the binary as GRUESIGHT_ROLE. `reflect` has only the note tools and needs --notebook.
+    #[arg(long, env = "GRUESIGHT_ROLE", hide_env_values = true, default_value = "player", value_parser = ["player", "reflect"])]
     pub role: String,
     /// `free`: the writing note tools are offered (with --notebook); `off`: notes can only be read.
-    #[arg(long, env = "PLAYTRACE_MEMORY_WRITE", hide_env_values = true, default_value = "free", value_parser = ["off", "free"])]
+    #[arg(long, env = "GRUESIGHT_MEMORY_WRITE", hide_env_values = true, default_value = "free", value_parser = ["off", "free"])]
     pub memory_write: String,
     /// The run directory every tool call acts on.
-    #[arg(long, env = "PLAYTRACE_RUN", hide_env_values = true)]
+    #[arg(long, env = "GRUESIGHT_RUN", hide_env_values = true)]
     pub run: PathBuf,
-    /// Game directory (default: nearest ancestor of the run with playtrace.toml).
-    #[arg(long, env = "PLAYTRACE_GAME", hide_env_values = true)]
+    /// Game directory (default: nearest ancestor of the run with gruesight.toml).
+    #[arg(long, env = "GRUESIGHT_GAME", hide_env_values = true)]
     pub game: Option<PathBuf>,
     /// Notebook file: enables the note tools (needs --game).
     #[arg(
         long,
-        env = "PLAYTRACE_NOTEBOOK",
+        env = "GRUESIGHT_NOTEBOOK",
         hide_env_values = true,
         requires = "game"
     )]
     pub notebook: Option<PathBuf>,
     /// Which notes a call shows (--notes=<mode>) when a notebook is set.
-    #[arg(long, env = "PLAYTRACE_NOTES_MODE", hide_env_values = true, default_value = "both", value_parser = ["both", "planner"])]
+    #[arg(long, env = "GRUESIGHT_NOTES_MODE", hide_env_values = true, default_value = "both", value_parser = ["both", "planner"])]
     pub notes_mode: String,
     /// EXPERIENCE lines use only this fork's own flights.
-    #[arg(long, env = "PLAYTRACE_EXPERIENCE_SINCE_FORK", hide_env_values = true, value_parser = clap::builder::BoolishValueParser::new())]
+    #[arg(long, env = "GRUESIGHT_EXPERIENCE_SINCE_FORK", hide_env_values = true, value_parser = clap::builder::BoolishValueParser::new())]
     pub experience_since_fork: bool,
     /// Strict output for every step and look.
-    #[arg(long, env = "PLAYTRACE_STRICT", hide_env_values = true, value_parser = clap::builder::BoolishValueParser::new())]
+    #[arg(long, env = "GRUESIGHT_STRICT", hide_env_values = true, value_parser = clap::builder::BoolishValueParser::new())]
     pub strict: bool,
     /// Fact channels for every step and look (see `new --facts`).
-    #[arg(long, env = "PLAYTRACE_FACTS", hide_env_values = true)]
+    #[arg(long, env = "GRUESIGHT_FACTS", hide_env_values = true)]
     pub facts: Option<String>,
     /// The source id the harness stamps on this session's notes (a note method's id). Read ONCE here, at start-up, as part of what the harness pinned.
     #[arg(
         long,
-        env = "PLAYTRACE_NOTE_SOURCE",
+        env = "GRUESIGHT_NOTE_SOURCE",
         hide_env_values = true,
         hide = true
     )]
@@ -173,6 +173,17 @@ fn strings_schema(names: &[&str]) -> Value {
     json!({"type": "object", "properties": props, "required": names, "additionalProperties": false})
 }
 
+/// Refuse a stale `PLAYTRACE_ROLE` when `GRUESIGHT_ROLE` is unset so a pre-rename launcher
+/// (e.g. `PLAYTRACE_ROLE=reflect`) never silently falls back to the default `player` role.
+pub fn reject_stale_role_env() -> Result<()> {
+    if std::env::var_os("GRUESIGHT_ROLE").is_none_or(|v| v.is_empty())
+        && std::env::var_os("PLAYTRACE_ROLE").is_some_and(|v| !v.is_empty())
+    {
+        bail!("PLAYTRACE_ROLE is set, but gruesight uses GRUESIGHT_ROLE; update the launcher");
+    }
+    Ok(())
+}
+
 impl Pinned {
     pub fn new(bin: PathBuf, a: BindArgs) -> Result<Pinned> {
         let run = a
@@ -233,10 +244,10 @@ impl Pinned {
                 .notebook_path(&g.runs_dir())?
                 .or_else(|| Some(crate::notebook::path_for(&g, None)));
         } else if a.role == "reflect" && notebook.is_none() {
-            bail!("role reflect needs a notebook (--notebook or PLAYTRACE_NOTEBOOK)");
+            bail!("role reflect needs a notebook (--notebook or GRUESIGHT_NOTEBOOK)");
         }
         // What the player may read of a result: paths redacted and the run's lexicon applied (`lexicon::install_run`), under the
-        // role. The role and transport are also pinned in this process's environment, as `playtrace act` once saw them.
+        // role. The role and transport are also pinned in this process's environment, as `gruesight act` once saw them.
         if let Some(h) = crate::settings::header_of(&run) {
             let g = crate::config::Game::for_run_live(&run, game.as_deref()).ok();
             crate::lexicon::install_run(g.as_ref().map(|g| g.dir.as_path()), &run, None, &h)?;
@@ -245,7 +256,7 @@ impl Pinned {
         let conn = if a.role == "reflect" {
             None
         } else {
-            // What `playtrace act` builds per call: a run with the new fields fixes strict, facts, notes and window in its header,
+            // What `gruesight act` builds per call: a run with the new fields fixes strict, facts, notes and window in its header,
             // so only a v1 run takes them from the launch flags.
             let v1 = fresh.is_none();
             let flags = crate::settings::CallFlags {
@@ -315,7 +326,7 @@ impl Pinned {
         })
     }
 
-    /// The PLAYTRACE_TRANSPORT the binary sees (`mcp` by default; `api` for `playtrace play`).
+    /// The GRUESIGHT_TRANSPORT the binary sees (`mcp` by default; `api` for `gruesight play`).
     pub fn with_transport(mut self, t: &'static str) -> Self {
         self.transport = t;
         if let Some(c) = self.conn.as_mut() {
@@ -611,7 +622,7 @@ impl Pinned {
                         envelope: envelope(tool, false, 0, 0, None, None, false, Some("failed")),
                     };
                 }
-                eprintln!("playtrace: the call failed: {}", e.trim()); // the operator's detail (it may name a path); the player reads the table's sentence only
+                eprintln!("gruesight: the call failed: {}", e.trim()); // the operator's detail (it may name a path); the player reads the table's sentence only
                 self.fail(
                     tool,
                     "failed",
@@ -620,7 +631,7 @@ impl Pinned {
                 )
             }
             Err(e) => {
-                eprintln!("playtrace: {e}"); // the operator's detail (it names the binary); the player is told only that the tool could not start
+                eprintln!("gruesight: {e}"); // the operator's detail (it names the binary); the player is told only that the tool could not start
                 self.fail(
                     tool,
                     "spawn",
@@ -647,20 +658,20 @@ impl Pinned {
             Ok(()) => Ok(v),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(v),
             Err(e) => {
-                eprintln!("playtrace: could not remove the envelope file: {e}");
+                eprintln!("gruesight: could not remove the envelope file: {e}");
                 Err(text::ENVELOPE_FAILED.text())
             }
         }
     }
 
     fn pin_env(&self, c: &mut Command) {
-        c.env("PLAYTRACE_ROLE", &self.role)
-            .env("PLAYTRACE_TRANSPORT", self.transport);
-        // set or cleared explicitly: an inherited PLAYTRACE_MEMORY_WRITE must not decide for the session
+        c.env("GRUESIGHT_ROLE", &self.role)
+            .env("GRUESIGHT_TRANSPORT", self.transport);
+        // set or cleared explicitly: an inherited GRUESIGHT_MEMORY_WRITE must not decide for the session
         if self.fresh.is_some() || self.can_write() || self.memory_write == "free" {
-            c.env_remove("PLAYTRACE_MEMORY_WRITE"); // a run with the new fields says it in its header
+            c.env_remove("GRUESIGHT_MEMORY_WRITE"); // a run with the new fields says it in its header
         } else {
-            c.env("PLAYTRACE_MEMORY_WRITE", "off");
+            c.env("GRUESIGHT_MEMORY_WRITE", "off");
         }
     }
 
@@ -678,8 +689,8 @@ impl Pinned {
 pub(crate) fn pin_process_env(role: &str, transport: &str) {
     // SAFETY: called once at start-up from the main thread, before any thread exists (see the call sites in `main.rs`).
     unsafe {
-        std::env::set_var("PLAYTRACE_ROLE", role);
-        std::env::set_var("PLAYTRACE_TRANSPORT", transport);
+        std::env::set_var("GRUESIGHT_ROLE", role);
+        std::env::set_var("GRUESIGHT_TRANSPORT", transport);
     }
 }
 
@@ -721,7 +732,7 @@ fn parse<T: for<'de> Deserialize<'de>>(
         }
     }
     serde_path_to_error::deserialize(args).map_err(|e| {
-        eprintln!("playtrace: bad arguments for {tool}: {e}");
+        eprintln!("gruesight: bad arguments for {tool}: {e}");
         let path = e.path().to_string();
         if path == "." {
             say(text::BAD_ARGS_GENERIC, &[])
@@ -737,7 +748,7 @@ mod tests {
 
     fn pinned(notebook: bool) -> Pinned {
         Pinned {
-            bin: "/nonexistent/playtrace".into(),
+            bin: "/nonexistent/gruesight".into(),
             run: "/nonexistent/run".into(),
             game: notebook.then(|| "/nonexistent/game".into()),
             notebook: notebook.then(|| "/nonexistent/nb.jsonl".into()),

@@ -1,4 +1,4 @@
-//! `playtrace judge` (rubric + evidence bundle -> input folder -> judge plugin, k times) and `review-report`.
+//! `gruesight judge` (rubric + evidence bundle -> input folder -> judge plugin, k times) and `review-report`.
 
 use crate::bundle;
 use crate::config::{Game, JudgeConfig};
@@ -166,7 +166,7 @@ pub fn judge(a: &JudgeArgs) -> Result<bool> {
     let jc: &JudgeConfig = game.cfg.judges.get(a.judge).with_context(|| {
         let names: Vec<&str> = game.cfg.judges.keys().map(String::as_str).collect();
         format!(
-            "unknown judge {:?}; configured: {}. Add `[judges.{}] cmd = [\"...\"]` to playtrace.toml",
+            "unknown judge {:?}; configured: {}. Add `[judges.{}] cmd = [\"...\"]` to gruesight.toml",
             a.judge,
             if names.is_empty() { "(none)".into() } else { names.join(" ") },
             a.judge
@@ -350,7 +350,7 @@ fn caps_in_range(run: &Path, caps: &[String], from: u64, to: u64) -> (Vec<Value>
     let Ok(text) = std::fs::read_to_string(run.join("checks.json")) else {
         return (
             vec![],
-            Some("no checks.json: run `playtrace check` first; no check cap applied".into()),
+            Some("no checks.json: run `gruesight check` first; no check cap applied".into()),
         );
     };
     let Ok(report) = serde_json::from_str::<Value>(&text) else {
@@ -394,9 +394,9 @@ fn run_one(
         .arg(input)
         .arg(out)
         .current_dir(input)
-        .env("PLAYTRACE_REVIEW_INDEX", index.to_string());
+        .env("GRUESIGHT_REVIEW_INDEX", index.to_string());
     if let Some(m) = &jc.model {
-        cmd.env("PLAYTRACE_JUDGE_MODEL", m);
+        cmd.env("GRUESIGHT_JUDGE_MODEL", m);
     }
     let o = cmd
         .output()

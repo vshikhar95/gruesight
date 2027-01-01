@@ -1,4 +1,4 @@
-//! The `playtrace` binary: the clap definitions of every subcommand and the dispatch to the module that does the work.
+//! The `gruesight` binary: the clap definitions of every subcommand and the dispatch to the module that does the work.
 //! The player's step language lives in `command`; this file may depend on every module and nothing depends on it.
 
 mod adapter;
@@ -77,7 +77,7 @@ struct Cli {
 
 #[derive(clap::Args)]
 struct NewArgs {
-    /// Game directory containing playtrace.toml.
+    /// Game directory containing gruesight.toml.
     game: PathBuf,
     #[arg(long, default_value_t = 0)]
     seed: u32,
@@ -135,14 +135,14 @@ struct AutoplayArgs {
     strict: bool,
     #[arg(long)]
     allow_dirty: bool,
-    /// Policy plugin, configured as [policies.NAME] in playtrace.toml.
+    /// Policy plugin, configured as [policies.NAME] in gruesight.toml.
     #[arg(long)]
     policy: String,
     /// Planner plugin, configured as [planners.NAME].
     #[arg(long)]
     planner: Option<String>,
     /// Decision cadence in game time (0.25s, 250ms, bare seconds). Default: `[autoplay] interval`
-    /// in playtrace.toml, else 0.25s.
+    /// in gruesight.toml, else 0.25s.
     #[arg(long, value_parser = autoplay::parse_secs)]
     interval: Option<f64>,
     /// How stale the policy's observation is (clamped below the interval). Default: `[autoplay]
@@ -190,7 +190,7 @@ struct AutoplayArgs {
     #[arg(long)]
     game: Option<PathBuf>,
     /// TOML file with extra [policies.*], [planners.*], [judges.*] merged with the game's
-    /// (default: env PLAYTRACE_PLUGINS). A name defined in both is an error.
+    /// (default: env GRUESIGHT_PLUGINS). A name defined in both is an error.
     #[arg(long)]
     plugins: Option<PathBuf>,
     /// Fact channels shown to the policy (see `new --facts`); recorded in the invocation's config segment.
@@ -222,12 +222,12 @@ enum ConfigCmd {
 
 #[derive(Subcommand)]
 enum WorkspaceCmd {
-    /// Create or check `$PLAYTRACE_WORKSPACE/playtrace.db`, and nothing else.
+    /// Create or check `$GRUESIGHT_WORKSPACE/gruesight.db`, and nothing else.
     Init,
     /// List the open runs whose directory has no matching `run.id` (a crash between creating a run's row and its
     /// first projection leaves one). Reads only, unless `--close-orphans`.
     Check {
-        /// A runs folder to look in (`<folder>/<run name>`); repeat for several games. Without PLAYTRACE_WORKSPACE the
+        /// A runs folder to look in (`<folder>/<run name>`); repeat for several games. Without GRUESIGHT_WORKSPACE the
         /// single folder is the workspace too.
         #[arg(long, required = true)]
         runs: Vec<PathBuf>,
@@ -235,7 +235,7 @@ enum WorkspaceCmd {
         #[arg(long)]
         close_orphans: bool,
     },
-    /// Bring `$PLAYTRACE_WORKSPACE/playtrace.db` to this build's schema version (a copy of the old one is kept beside it).
+    /// Bring `$GRUESIGHT_WORKSPACE/gruesight.db` to this build's schema version (a copy of the old one is kept beside it).
     /// Refused while a run is being played or an experiment is not sealed.
     Migrate {
         /// Migrate although some experiments are not sealed: their pinned binary cannot continue them afterwards.
@@ -247,7 +247,7 @@ enum WorkspaceCmd {
 /// The options `save-note` and `replace-note` share.
 #[derive(clap::Args)]
 struct NoteOpts {
-    /// The run directory (default: env PLAYTRACE_RUN).
+    /// The run directory (default: env GRUESIGHT_RUN).
     #[arg(long)]
     run: Option<PathBuf>,
     /// Who is writing: `agent` (default), `planner` or `human`.
@@ -263,11 +263,11 @@ struct NoteOpts {
     envelope: Option<PathBuf>,
     /// Stamp the entry with this source id (a slug of at most 64 letters, digits, `-`, `_`) instead of the one
     /// derived from `memory.write`. The source is the harness's to set, never the player's: an operator or a harness
-    /// that runs a note method passes it here, or sets env PLAYTRACE_NOTE_SOURCE (no role only; the flag wins over it).
+    /// that runs a note method passes it here, or sets env GRUESIGHT_NOTE_SOURCE (no role only; the flag wins over it).
     /// A player role may not pass the flag, and under a player role the environment is NOT read: a player at a shell
     /// gets the source derived from `memory.write`. The MCP connector reads the variable once at start-up and hands
     /// it to this command on an internal option. THE LIMIT: on the shell transport a player controls its own process
-    /// environment (it can set PLAYTRACE_TRANSPORT or unset PLAYTRACE_ROLE), so the note source is protected there
+    /// environment (it can set GRUESIGHT_TRANSPORT or unset GRUESIGHT_ROLE), so the note source is protected there
     /// against accident only; experiments use the MCP transport, where the connector pins it.
     #[arg(long)]
     source: Option<String>,
@@ -344,9 +344,9 @@ enum Cmd {
     New(NewArgs),
     /// Resume a run by replaying it, apply one command, print the result, detach.
     Act {
-        /// The run directory (default: env PLAYTRACE_RUN; if the first word is not a run dir and the env is set, it is the command's first word).
+        /// The run directory (default: env GRUESIGHT_RUN; if the first word is not a run dir and the env is set, it is the command's first word).
         run: Option<PathBuf>,
-        /// Game directory (default: nearest ancestor of the run with playtrace.toml).
+        /// Game directory (default: nearest ancestor of the run with gruesight.toml).
         #[arg(long)]
         game: Option<PathBuf>,
         /// Strict output for this call even if the run is not strict (see `new --strict`).
@@ -377,7 +377,7 @@ enum Cmd {
         /// Why: `turn_cap`, `closed_by_harness` or `quit`.
         #[arg(long)]
         reason: String,
-        /// Game directory (default: nearest ancestor of the run with playtrace.toml).
+        /// Game directory (default: nearest ancestor of the run with gruesight.toml).
         #[arg(long)]
         game: Option<PathBuf>,
     },
@@ -391,7 +391,7 @@ enum Cmd {
         /// New run directory (default: next to the parent, `<parent>-fork<tick>`).
         #[arg(long)]
         out: Option<PathBuf>,
-        /// Game directory (default: nearest ancestor of the run with playtrace.toml).
+        /// Game directory (default: nearest ancestor of the run with gruesight.toml).
         #[arg(long)]
         game: Option<PathBuf>,
         /// Tighten: the child is strict (a fork cannot loosen it).
@@ -406,7 +406,7 @@ enum Cmd {
         #[command(flatten)]
         settings: settings::Flags,
     },
-    /// Write a plain-text note for later runs. You write only the text; playtrace records the run, the moment, the place and the last events.
+    /// Write a plain-text note for later runs. You write only the text; gruesight records the run, the moment, the place and the last events.
     /// Refused unless the run was started with notes on (`--preset learn-free`, or `memory.write` in its config).
     SaveNote {
         /// What you learned, in plain text.
@@ -428,7 +428,7 @@ enum Cmd {
         /// Game directory (default: the run's game).
         #[arg(long)]
         game: Option<PathBuf>,
-        /// Read as this run would (default: env PLAYTRACE_RUN; its provenance filter and build; blind and strict hide told and human notes).
+        /// Read as this run would (default: env GRUESIGHT_RUN; its provenance filter and build; blind and strict hide told and human notes).
         #[arg(long)]
         run: Option<PathBuf>,
         #[arg(long)]
@@ -458,7 +458,7 @@ enum Cmd {
         /// Also export autoplay decisions whose policy output was invalid or errored.
         #[arg(long)]
         include_invalid: bool,
-        /// Game directory (default: nearest ancestor of each run with playtrace.toml).
+        /// Game directory (default: nearest ancestor of each run with gruesight.toml).
         #[arg(long)]
         game: Option<PathBuf>,
     },
@@ -484,7 +484,7 @@ enum Cmd {
         /// New run directory (default: `<dir>-imported` beside it).
         #[arg(long)]
         out: Option<PathBuf>,
-        /// Game directory (default: nearest ancestor of the run with playtrace.toml).
+        /// Game directory (default: nearest ancestor of the run with gruesight.toml).
         #[arg(long)]
         game: Option<PathBuf>,
     },
@@ -492,7 +492,7 @@ enum Cmd {
     /// Refuses a run that is still open. The output is JSON.
     #[command(hide = true)]
     RunCounts {
-        /// The run id (32 hex characters; the workspace is `PLAYTRACE_WORKSPACE`), or the run's directory (its
+        /// The run id (32 hex characters; the workspace is `GRUESIGHT_WORKSPACE`), or the run's directory (its
         /// workspace is resolved as for `act`).
         run: String,
         /// Accepted for scripts; JSON is the only format.
@@ -502,7 +502,7 @@ enum Cmd {
     /// Write a run from the run store as files (header.json, inputs.jsonl, trace.jsonl, hashes.jsonl, steps.jsonl)
     /// and print `run_sha256`. Refuses a target inside a git work tree or one that already holds an export.
     Export {
-        /// The run id (32 hex characters; the workspace is `PLAYTRACE_WORKSPACE`), or the run's directory.
+        /// The run id (32 hex characters; the workspace is `GRUESIGHT_WORKSPACE`), or the run's directory.
         run: String,
         /// The folder to write into (created if missing).
         out: PathBuf,
@@ -611,7 +611,7 @@ enum Cmd {
         /// Rubric aspect, e.g. story-dialogue.
         #[arg(long)]
         aspect: String,
-        /// A judge configured as [judges.NAME] in playtrace.toml.
+        /// A judge configured as [judges.NAME] in gruesight.toml.
         #[arg(long)]
         judge: String,
         /// Tick range `FROM-TO` (default: the whole run).
@@ -622,7 +622,7 @@ enum Cmd {
         k: usize,
         #[arg(long)]
         game: Option<PathBuf>,
-        /// Extra [judges.*] (and other plugin tables) file; default env PLAYTRACE_PLUGINS.
+        /// Extra [judges.*] (and other plugin tables) file; default env GRUESIGHT_PLUGINS.
         #[arg(long)]
         plugins: Option<PathBuf>,
     },
@@ -660,7 +660,7 @@ enum Cmd {
     /// a step of 0 frames, the longest step a play command can ask, every button held at once then
     /// released, a second reset, and quit with buttons held and after a refused step.
     Lint {
-        /// Game directory containing playtrace.toml.
+        /// Game directory containing gruesight.toml.
         game: PathBuf,
         /// Run the randomized three-process determinism stress test instead of the scripted checks.
         #[arg(long)]
@@ -749,10 +749,12 @@ fn run(mut cli: Cli) -> Result<()> {
         Cmd::Session(a) => session(a),
         // the one place the process environment is written: single-threaded here, before any client or runtime
         Cmd::Play(a) => {
+            player::reject_stale_role_env()?;
             player::pin_process_env(&a.bind.role, "api");
             play::run(a)
         }
         Cmd::Mcp(a) => {
+            player::reject_stale_role_env()?;
             player::pin_process_env(&a.bind.role, "mcp");
             mcp::serve(std::env::current_exe()?, a)
         }
@@ -856,7 +858,7 @@ fn run(mut cli: Cli) -> Result<()> {
                 println!("{}", settings::line(&h));
             }
             println!(
-                "forked {} at tick {at}; continue with: playtrace act {} <command>",
+                "forked {} at tick {at}; continue with: gruesight act {} <command>",
                 run.display(),
                 dir.display()
             );
@@ -894,7 +896,7 @@ fn run(mut cli: Cli) -> Result<()> {
             let new = import::import_dir(&dir, out.as_deref(), game.as_deref())?;
             println!("run {}", new.display());
             println!(
-                "imported {} as a closed run; fork it with: playtrace fork {} --at <tick>",
+                "imported {} as a closed run; fork it with: gruesight fork {} --at <tick>",
                 dir.display(),
                 new.display()
             );
@@ -946,7 +948,7 @@ fn run(mut cli: Cli) -> Result<()> {
         }
         Cmd::Version { json } => {
             let version = env!("CARGO_PKG_VERSION");
-            let core_sha = option_env!("PLAYTRACE_CORE_SHA").filter(|s| !s.is_empty());
+            let core_sha = option_env!("GRUESIGHT_CORE_SHA").filter(|s| !s.is_empty());
             if json {
                 println!(
                     "{}",
@@ -958,9 +960,9 @@ fn run(mut cli: Cli) -> Result<()> {
                     }))?
                 );
             } else if let Some(sha) = core_sha {
-                println!("playtrace {version} ({sha})");
+                println!("gruesight {version} ({sha})");
             } else {
-                println!("playtrace {version}");
+                println!("gruesight {version}");
             }
             Ok(())
         }
@@ -1348,7 +1350,7 @@ fn notes_reader(game: &Game, header: &protocol::Header, n: &NotesArgs) -> Option
 }
 
 fn env_run() -> Option<PathBuf> {
-    std::env::var_os("PLAYTRACE_RUN")
+    std::env::var_os("GRUESIGHT_RUN")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
 }
@@ -1357,7 +1359,7 @@ fn is_run_dir(p: &Path) -> bool {
     p.join(run::TRACE).is_file()
 }
 
-/// `act`'s run: the first positional if it is a run dir (or no `PLAYTRACE_RUN` is set), else `PLAYTRACE_RUN`,
+/// `act`'s run: the first positional if it is a run dir (or no `GRUESIGHT_RUN` is set), else `GRUESIGHT_RUN`,
 /// with the first positional pushed back onto the command (spec 0, 1.4).
 fn resolve_run(run: Option<PathBuf>, mut words: Vec<String>) -> Result<(PathBuf, Vec<String>)> {
     match (run, env_run()) {
@@ -1367,14 +1369,14 @@ fn resolve_run(run: Option<PathBuf>, mut words: Vec<String>) -> Result<(PathBuf,
         }
         (Some(r), _) => Ok((r, words)),
         (None, Some(e)) => Ok((e, words)),
-        (None, None) => bail!("no run: give a run directory, or set PLAYTRACE_RUN"),
+        (None, None) => bail!("no run: give a run directory, or set GRUESIGHT_RUN"),
     }
 }
 
 /// `save-note` and `replace-note`. `tool`: the name of the call in the envelope, the same as the tool's.
 fn write_note(tool: &str, replaces: Option<&str>, text: &str, o: NoteOpts) -> Result<()> {
     let Some(run) = o.run.or_else(env_run) else {
-        bail!("no run: give --run, or set PLAYTRACE_RUN")
+        bail!("no run: give --run, or set GRUESIGHT_RUN")
     };
     if (o.source.is_some() && outcome::role())
         || (o.mcp_source.is_some() && !(outcome::role() && outcome::tool_transport()))
@@ -1386,7 +1388,7 @@ fn write_note(tool: &str, replaces: Option<&str>, text: &str, o: NoteOpts) -> Re
         o.mcp_source
     } else {
         o.source
-            .or_else(|| std::env::var("PLAYTRACE_NOTE_SOURCE").ok())
+            .or_else(|| std::env::var("GRUESIGHT_NOTE_SOURCE").ok())
     };
     let a = notebook::NoteArgs {
         run: &run,
@@ -1426,7 +1428,7 @@ fn check_notes_spelling(args: &[String]) -> Result<()> {
 }
 
 fn autoplay_cmd(a: AutoplayArgs) -> Result<()> {
-    let is_game = a.target.join(config::FILE).is_file();
+    let is_game = config::has_config(&a.target);
     let game = if is_game {
         Game::load(&a.target)?
     } else {
@@ -1552,7 +1554,7 @@ fn session(a: NewArgs) -> Result<()> {
         }
     }
     lexicon::warn(&format!(
-        "detached at tick {}; continue with: playtrace act {} <command>",
+        "detached at tick {}; continue with: gruesight act {} <command>",
         run.tick,
         run.dir.display()
     ));

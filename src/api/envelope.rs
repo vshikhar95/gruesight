@@ -53,7 +53,7 @@ impl ApiError {
         ApiError::new(
             Code::Internal,
             strip_paths(&e.to_string()),
-            "report this as a playtrace bug",
+            "report this as a gruesight bug",
         )
     }
     /// The three-line text form. Reads and refused actions change nothing.
@@ -78,7 +78,7 @@ impl JsonSchema for Untrusted {
         "Untrusted".into()
     }
     fn json_schema(_: &mut SchemaGenerator) -> Schema {
-        json_schema!({"type": "string", "x-playtrace-untrusted": true})
+        json_schema!({"type": "string", "x-gruesight-untrusted": true})
     }
 }
 
@@ -103,7 +103,7 @@ impl JsonSchema for UntrustedJson {
         "UntrustedJson".into()
     }
     fn json_schema(_: &mut SchemaGenerator) -> Schema {
-        json_schema!({"x-playtrace-untrusted": true})
+        json_schema!({"x-gruesight-untrusted": true})
     }
 }
 
@@ -254,10 +254,10 @@ mod tests {
 
     #[test]
     fn paths_are_stripped() {
-        let s = "/Users/owner/dev/playtrace/target/release/playtrace act --notes=both --notebook /private/tmp/x/xn-s2.jsonl ~/dev/mari0/runs/R hold right 30; a/b stays";
+        let s = "/Users/owner/dev/gruesight/target/release/gruesight act --notes=both --notebook /private/tmp/x/xn-s2.jsonl ~/dev/mari0/runs/R hold right 30; a/b stays";
         assert_eq!(
             strip_paths(s),
-            "…/playtrace act --notes=both --notebook …/xn-s2.jsonl …/R hold right 30; a/b stays"
+            "…/gruesight act --notes=both --notebook …/xn-s2.jsonl …/R hold right 30; a/b stays"
         );
         assert_eq!(
             strip_paths("--notebook=/a/b/c.jsonl x"),

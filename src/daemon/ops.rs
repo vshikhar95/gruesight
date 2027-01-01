@@ -228,7 +228,7 @@ pub(super) fn look_op(h: &mut Holder, ctx: &Ctx, read: &str, view: ViewOpts) -> 
     let show = match show_of(run, view) {
         Ok(s) => s,
         Err(e) => {
-            eprintln!("playtrace daemon: the view could not be built: {e}"); // daemon.log, for the operator; the player reads the table's sentence only
+            eprintln!("gruesight daemon: the view could not be built: {e}"); // daemon.log, for the operator; the player reads the table's sentence only
             return (
                 usage(
                     player_text::VIEW_FAILED.text(),
@@ -332,7 +332,7 @@ pub(super) fn step_op(
     let show = match show_of(run, view) {
         Ok(s) => s,
         Err(e) => {
-            eprintln!("playtrace daemon: the view could not be built: {e}"); // daemon.log, for the operator; the player reads the table's sentence only
+            eprintln!("gruesight daemon: the view could not be built: {e}"); // daemon.log, for the operator; the player reads the table's sentence only
             return (
                 usage(
                     player_text::VIEW_FAILED.text(),

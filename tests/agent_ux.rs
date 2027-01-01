@@ -1,4 +1,4 @@
-//! The agent-facing outcome of `act`/`note` under `PLAYTRACE_ROLE`: error codes, three-line errors, the
+//! The agent-facing outcome of `act`/`note` under `GRUESIGHT_ROLE`: error codes, three-line errors, the
 //! envelope file, no paths, role help, the frame cap and the daemon path. No model calls.
 
 use serde_json::Value;
@@ -6,7 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-const BIN: &str = env!("CARGO_BIN_EXE_playtrace");
+const BIN: &str = env!("CARGO_BIN_EXE_gruesight");
 const MARK: &str = "ZZMARKERZZ";
 
 fn game(name: &str, flags: &[&str]) -> PathBuf {
@@ -20,7 +20,7 @@ fn game(name: &str, flags: &[&str]) -> PathBuf {
     ];
     argv.extend(flags.iter().map(|f| format!("{f:?}")));
     fs::write(
-        dir.join("playtrace.toml"),
+        dir.join("gruesight.toml"),
         format!(
             "adapter = [{}]\nhash_interval = 30\n\n[settings]\nspeed = 2\n",
             argv.join(", ")
@@ -30,16 +30,16 @@ fn game(name: &str, flags: &[&str]) -> PathBuf {
     dir
 }
 
-/// `role`: run as an agent would (`PLAYTRACE_ROLE` set).
+/// `role`: run as an agent would (`GRUESIGHT_ROLE` set).
 fn pt(args: &[&str], role: bool) -> Output {
     let mut c = Command::new(BIN);
     c.args(args)
         .stdin(Stdio::null())
-        .env_remove("PLAYTRACE_ROLE")
-        .env_remove("PLAYTRACE_TRANSPORT");
+        .env_remove("GRUESIGHT_ROLE")
+        .env_remove("GRUESIGHT_TRANSPORT");
     if role {
-        c.env("PLAYTRACE_ROLE", "player")
-            .env("PLAYTRACE_TRANSPORT", "bash");
+        c.env("GRUESIGHT_ROLE", "player")
+            .env("GRUESIGHT_TRANSPORT", "bash");
     }
     c.output().unwrap()
 }
@@ -379,7 +379,7 @@ fn no_path_reaches_the_agent() {
     }
     let help = String::from_utf8_lossy(&outs[1].stdout);
     assert!(
-        help.contains("`playtrace list-notes`") && !help.contains("<run-dir>"),
+        help.contains("`gruesight list-notes`") && !help.contains("<run-dir>"),
         "{help}"
     );
     let notes = String::from_utf8_lossy(&outs[5].stdout);
@@ -413,28 +413,28 @@ fn help_is_role_aware_and_filters_told_hints_on_blind_runs() {
     // notes help
     let plain = help(&blind, false, &["--notes", "--notebook", nbs]);
     assert!(
-        plain.contains("`playtrace list-notes --run <run-dir>`"),
+        plain.contains("`gruesight list-notes --run <run-dir>`"),
         "{plain}"
     );
     let bash = help(&new_run(&g, &["--preset", "learn-free"]), true, &[]);
     assert!(
         bash.contains(
-            "To keep a fact for later runs: `playtrace save-note \"<what you learned>\"`"
+            "To keep a fact for later runs: `gruesight save-note \"<what you learned>\"`"
         ) && !bash.contains("<run-dir>"),
         "{bash}"
     );
     let mut c = Command::new(BIN);
     c.args(["act", &blind, "--notes", "--notebook", nbs, "--", "help"])
-        .env("PLAYTRACE_ROLE", "player")
-        .env("PLAYTRACE_TRANSPORT", "mcp");
+        .env("GRUESIGHT_ROLE", "player")
+        .env("GRUESIGHT_TRANSPORT", "mcp");
     let mcp = String::from_utf8(c.output().unwrap().stdout).unwrap();
     assert!(
         mcp.contains("use the `save_note` tool")
             && mcp.contains("`list_notes` lists them")
-            && !mcp.contains("playtrace save-note"),
+            && !mcp.contains("gruesight save-note"),
         "{mcp}"
     );
-    c.env("PLAYTRACE_MEMORY_WRITE", "off");
+    c.env("GRUESIGHT_MEMORY_WRITE", "off");
     let ro = String::from_utf8(c.output().unwrap().stdout).unwrap();
     assert!(
         !ro.contains("use the `save_note` tool") && ro.contains("The `list_notes` tool lists"),

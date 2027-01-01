@@ -1,4 +1,4 @@
-//! `playtrace play` against a scripted local OpenAI-compatible mock server (no network).
+//! `gruesight play` against a scripted local OpenAI-compatible mock server (no network).
 
 use serde_json::{Value, json};
 use std::fs;
@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command as Std;
 use std::sync::{Arc, Mutex};
 
-const BIN: &str = env!("CARGO_BIN_EXE_playtrace");
+const BIN: &str = env!("CARGO_BIN_EXE_gruesight");
 
 fn pt(args: &[&str]) -> std::process::Output {
     Std::new(BIN)
@@ -32,7 +32,7 @@ fn new_run(name: &str) -> (PathBuf, String) {
     fs::create_dir_all(&dir).unwrap();
     let mock = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/mock_adapter.py");
     fs::write(
-        dir.join("playtrace.toml"),
+        dir.join("gruesight.toml"),
         format!(
             "adapter = [\"python3\", {:?}]\nhash_interval = 30\n\n[settings]\nspeed = 2\n",
             mock.to_str().unwrap()
@@ -172,7 +172,7 @@ fn tool_texts(req: &Value) -> Vec<String> {
 /// The run's stored turns: model asked for, model that answered, reply, and its calls as `[tool, args, is_error, step]`.
 fn turns(run: &str) -> Vec<Vec<Value>> {
     let c =
-        rusqlite::Connection::open(Path::new(run).parent().unwrap().join("playtrace.db")).unwrap();
+        rusqlite::Connection::open(Path::new(run).parent().unwrap().join("gruesight.db")).unwrap();
     let mut q = c
         .prepare("SELECT model_requested, model_reported, reply_text, (SELECT json_group_array(json_array(tool, args_json, is_error, step_seq)) FROM turn_calls k WHERE k.run_id = t.run_id AND k.turn_n = t.n) FROM model_turns t WHERE run_id = ?1 ORDER BY n")
         .unwrap();
@@ -242,7 +242,7 @@ fn plays_a_scripted_session() {
         json!(["action"])
     );
     assert!(content(&seen[0]["messages"][0]).contains("Use the step tool for every action."));
-    // one renderer: the loop sends exactly what `playtrace prompt --template player-2` prints
+    // one renderer: the loop sends exactly what `gruesight prompt --template player-2` prints
     let want = |part: &str| {
         String::from_utf8(
             pt(&[
@@ -367,7 +367,7 @@ fn plays_a_scripted_session() {
         json!(["help", "look", "step"]),
         "sorted"
     );
-    assert_eq!(surf["client"]["value"]["name"], "playtrace-play");
+    assert_eq!(surf["client"]["value"]["name"], "gruesight-play");
     assert_eq!(surf["template_id"]["value"], "player-2");
     assert!(
         surf["help"]["value"]
@@ -468,7 +468,7 @@ fn old_runs_are_imported_from_their_files() {
         Value::from(json!([["step", "{\"action\":\"hold right 5\"}", 0, 1]]).to_string()),
         "joined to its step"
     );
-    let c = rusqlite::Connection::open(runs.join("playtrace.db")).unwrap();
+    let c = rusqlite::Connection::open(runs.join("gruesight.db")).unwrap();
     assert_eq!(
         c.query_row(
             "SELECT count(*) FROM model_turns WHERE parser NOT LIKE 'backfill-%'",
@@ -823,7 +823,7 @@ fn a_budget_closed_run_stops_play_at_once() {
     fs::create_dir_all(dir.join("runs/cfg")).unwrap();
     let mock_adapter = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/mock_adapter.py");
     fs::write(
-        dir.join("playtrace.toml"),
+        dir.join("gruesight.toml"),
         format!(
             "adapter = [\"python3\", {:?}]\nhash_interval = 30\n\n[settings]\nspeed = 2\n",
             mock_adapter.to_str().unwrap()
@@ -965,7 +965,7 @@ fn told_run(name: &str, cfg: &str) -> (PathBuf, String) {
     fs::create_dir_all(dir.join("runs/cfg")).unwrap();
     let mock_adapter = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/mock_adapter.py");
     fs::write(
-        dir.join("playtrace.toml"),
+        dir.join("gruesight.toml"),
         format!(
             "adapter = [\"python3\", {:?}]\nhash_interval = 30\n\n[settings]\nspeed = 2\n",
             mock_adapter.to_str().unwrap()
@@ -1286,7 +1286,7 @@ fn resume_prompt_keeps_a_player_going_until_the_run_ends() {
         let o = Std::new(BIN)
             .args(["resume-prompt", run])
             .args(hook)
-            .env("PLAYTRACE_ROLE", "player")
+            .env("GRUESIGHT_ROLE", "player")
             .output()
             .unwrap();
         assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
@@ -1608,9 +1608,9 @@ fn play_text_without_replies(t: &str) -> String {
 fn a_picture_run_shows_the_screen_and_not_the_text() {
     let (g, _) = new_run("play_picture");
     let render = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/mock_renderer.py");
-    let toml = fs::read_to_string(g.join("playtrace.toml")).unwrap();
+    let toml = fs::read_to_string(g.join("gruesight.toml")).unwrap();
     fs::write(
-        g.join("playtrace.toml"),
+        g.join("gruesight.toml"),
         format!(
             "{toml}\n[renderer]\nframes = [\"python3\", {:?}, \"--frames\"]\n",
             render.to_str().unwrap()
@@ -1667,9 +1667,9 @@ fn a_picture_run_shows_the_screen_and_not_the_text() {
         .unwrap()
         .to_string();
     let _stop = Stop(run.clone());
-    // the pictures come from what the run recorded, not from a playtrace.toml changed since
+    // the pictures come from what the run recorded, not from a gruesight.toml changed since
     fs::write(
-        g.join("playtrace.toml"),
+        g.join("gruesight.toml"),
         format!("{toml}\n[renderer]\nframes = [\"false\"]\n"),
     )
     .unwrap();
@@ -1730,7 +1730,7 @@ fn a_picture_run_shows_the_screen_and_not_the_text() {
     let out = pt(&["mcp", "--run", &run, "--game", g.to_str().unwrap()]);
     assert!(
         !out.status.success()
-            && String::from_utf8_lossy(&out.stderr).contains("only `playtrace play`")
+            && String::from_utf8_lossy(&out.stderr).contains("only `gruesight play`")
     );
 }
 

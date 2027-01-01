@@ -89,7 +89,7 @@ class Run:
         self.inputs = jsonl(os.path.join(spec["dir"], "inputs.jsonl"))
         self.end = sum(s["frames"] for s in self.inputs)
         self.standard = {k["kind"]: k.get("standard") for k in head.get("event_kinds", [])}
-        self.events = [e for e in events if e.get("type") == "event" and e["kind"] not in ("act", "check_failed", "decision", "goal")]  # playtrace's own kinds; the last two are a player's thoughts
+        self.events = [e for e in events if e.get("type") == "event" and e["kind"] not in ("act", "check_failed", "decision", "goal")]  # gruesight's own kinds; the last two are a player's thoughts
         self.head, self.argv, self.lock = head, argv, threading.Lock()
         self.stops = {e["tick"] for e in self.events} | {0, self.end}
         self.replay()
@@ -432,7 +432,10 @@ def main(argv):
     cfg.setdefault("checker", cfg["reviewer"])
     game = os.path.join(base, cfg["game"])
     game = os.path.abspath(game)
-    with open(os.path.join(game, "playtrace.toml"), "rb") as f:
+    game_cfg = os.path.join(game, "gruesight.toml")
+    if not os.path.isfile(game_cfg):
+        game_cfg = os.path.join(game, "playtrace.toml")
+    with open(game_cfg, "rb") as f:
         gc = tomllib.load(f)
     workdir = os.path.abspath(os.path.join(game, gc.get("workdir", ".")))
     rend = gc.get("renderer")
@@ -442,11 +445,11 @@ def main(argv):
     if os.path.exists(out):
         die(f"{out} exists; give a new folder")
     os.makedirs(out)
-    playtrace = os.environ.get("PLAYTRACE", "playtrace")
+    gruesight = os.environ.get("GRUESIGHT", "gruesight")
     runs = {}
     for name, spec in zip(LETTERS, cfg["runs"]):
         spec["dir"] = os.path.abspath(os.path.join(base, spec["dir"]))
-        p = subprocess.run([playtrace, "replay", spec["dir"], "--game", game, "--against-head"], capture_output=True, text=True)
+        p = subprocess.run([gruesight, "replay", spec["dir"], "--game", game, "--against-head"], capture_output=True, text=True)
         if p.returncode:
             die(f"{spec['dir']} does not replay as recorded, so its pictures would be wrong:\n{(p.stderr or p.stdout).strip()[-500:]}")
         runs[name] = Run(name, spec, workdir, gc["adapter"])

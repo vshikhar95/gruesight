@@ -20,7 +20,7 @@ pub struct Surface<'a> {
     pub role: &'a str,
     /// `{name, version, model, flags}`; unknown parts are null.
     pub client: Value,
-    /// The output of `playtrace prompt --json`: template_id, system, user.
+    /// The output of `gruesight prompt --json`: template_id, system, user.
     pub prompt: Option<&'a Value>,
 }
 
@@ -74,7 +74,7 @@ pub fn write(run: &Path, surface: &Value) -> Result<PathBuf> {
     Ok(path)
 }
 
-/// `playtrace surface-fill`: set `tool_names_seen` (sorted) and optionally merge extra `client` fields, recomputing their hashes.
+/// `gruesight surface-fill`: set `tool_names_seen` (sorted) and optionally merge extra `client` fields, recomputing their hashes.
 pub fn fill(
     path: &Path,
     names: &str,

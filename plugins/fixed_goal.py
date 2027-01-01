@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Planner plugin that always answers with the goal it was started with: fixed_goal.py "<goal>" <input.json> <output.json>.
-For `playtrace autoplay` runs where only the policy should decide: a policy is told a goal only by a planner."""
+For `gruesight autoplay` runs where only the policy should decide: a policy is told a goal only by a planner."""
 import json
 import sys
 

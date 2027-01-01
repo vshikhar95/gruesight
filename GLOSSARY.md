@@ -1,4 +1,4 @@
-# playtrace
+# gruesight
 
 A reproducible test rig where general LLM agents play games through text, and experiments measure whether they get better from their own play. Terms follow MLflow (tracking) and RL (play) vocabulary.
 
@@ -189,7 +189,7 @@ A `verify` finding that makes an experiment incomplete and stops its seal.
 A `verify` finding that is reported but does not block the seal.
 
 **Workspace**:
-The folder `PLAYTRACE_WORKSPACE` names. It holds the database `playtrace.db`, the run locks and every experiment's folder. For a playtest without the variable, a game's runs folder is its own workspace.
+The folder `GRUESIGHT_WORKSPACE` names. It holds the database `gruesight.db`, the run locks and every experiment's folder. For a playtest without the variable, a game's runs folder is its own workspace.
 
 **Run store**:
 The workspace database's run tables: every run, step, input, event and hash. It is the record of a run; the run directory is a copy of it.
@@ -198,7 +198,7 @@ The workspace database's run tables: every run, step, input, event and hash. It 
 A file `<workspace>/locks/<run id>.lock`, held by whichever process is the run's engine holder, so no second process can step the same run.
 
 **Connector**:
-The MCP server (`playtrace mcp`) that gives one player its tools. It keeps the pending receipt and talks to the run's daemon; it never touches the engine.
+The MCP server (`gruesight mcp`) that gives one player its tools. It keeps the pending receipt and talks to the run's daemon; it never touches the engine.
 
 **Transport**:
 How a player sends steps: `mcp`, `cli`, `tool_loop` or `none`. Each run records one, and an experiment uses one.
@@ -210,7 +210,7 @@ The TOML file `experiment.toml` that declares an experiment: game, guards, check
 A finished run, with the game already past its intro, that planned runs fork at a given tick.
 
 **Legacy run**:
-A run directory with no `run.id`, recorded before the run store. It is read-only until `playtrace import` brings it into the store.
+A run directory with no `run.id`, recorded before the run store. It is read-only until `gruesight import` brings it into the store.
 
 **Ledger**:
 An experiment's table of ledger rows in the workspace database. Rows are append-only.
@@ -225,7 +225,7 @@ A line in `rejected.jsonl`: a row the ledger refused, or a session that was paid
 A ledger row that a valid replacement row stands in for (a writer whose note method failed, played again once). It is excluded from the counts and the analysis, never kept.
 
 **Relay**:
-An external experiment runner (in `playtrace-experiments`) that plays an experiment's planned runs with isolated AI players and writes the ledger.
+An external experiment runner (in `gruesight-experiments`) that plays an experiment's planned runs with isolated AI players and writes the ledger.
 
 **Gate**:
 A check that stops a step of an experiment: G1 the freeze, G2 the start gate, G3 `finish` (verify and seal), G4 the analysis, which reads only a sealed snapshot. A gate that cannot compute what it checks refuses.
