@@ -63,6 +63,9 @@ pub struct PlayArgs {
     /// Stop when provider-reported cost in this invocation exceeds this (0 = no cap; needed with --allow-paid). Checked after each request.
     #[arg(long, default_value_t = 0.0)]
     pub max_cost_usd: f64,
+    /// openai-chat only, with --max-tokens: a response that omits cost does not stop the play. --max-cost-usd still caps the cost that is reported.
+    #[arg(long, requires = "max_tokens")]
+    pub allow_unknown_cost: bool,
     /// Permit a paid OpenRouter model (needs --max-cost-usd > 0; stops immediately if a response omits cost).
     #[arg(long)]
     pub allow_paid: bool,
@@ -888,7 +891,8 @@ fn run_loop(
         if let Some(r) = stop {
             return Ok(r.into());
         }
-        let strict_cost = s.a.allow_paid || (s.a.max_cost_usd > 0.0 && s.a.provider != "local");
+        let strict_cost = s.a.allow_paid
+            || (s.a.max_cost_usd > 0.0 && s.a.provider != "local" && !s.a.allow_unknown_cost);
         if strict_cost && s.totals.cost_unknown_requests > 0 {
             return Ok("cost_unknown".into());
         }
@@ -967,6 +971,10 @@ pub fn run(a: PlayArgs) -> Result<()> {
             a.provider
         );
     }
+    anyhow::ensure!(
+        !a.allow_unknown_cost || (a.provider == "openai-chat" && a.max_tokens > 0),
+        "--allow-unknown-cost is for --provider openai-chat with --max-tokens above 0, so that something still caps spend"
+    );
     let ep = endpoint(&a)?;
     let set = |n: &str| std::env::var_os(n).is_some_and(|v| !v.is_empty());
     if let Some(name) = ep.key_env.clone()
@@ -1121,7 +1129,7 @@ pub fn run(a: PlayArgs) -> Result<()> {
     let t = &s.totals;
     let mut seg = json!({
         "from_tick": from_tick, "provider": a.provider, "base_url": client.endpoint.base_url, "api_key_env": client.endpoint.key_env, "reasoning": a.reasoning, "host": a.host, "model_requested": a.model, "model_used": s.model, "models_skipped": s.skipped.iter().map(|(m, r)| json!({"model": m, "reason": r})).collect::<Vec<_>>(), "model_reported": s.model_reported,
-        "max_turns": a.max_turns, "max_acts": a.max_acts, "max_tool_errors": a.max_tool_errors, "max_tokens": a.max_tokens, "stop_on": a.stop_on, "max_cost_usd": a.max_cost_usd, "allow_paid": a.allow_paid,
+        "max_turns": a.max_turns, "max_acts": a.max_acts, "max_tool_errors": a.max_tool_errors, "max_tokens": a.max_tokens, "stop_on": a.stop_on, "max_cost_usd": a.max_cost_usd, "allow_unknown_cost": a.allow_unknown_cost, "allow_paid": a.allow_paid,
         "tools": specs.iter().map(|t| &t.name).collect::<Vec<_>>(), "template_id": TEMPLATE_ID, "system_sha256": system_sha, "user_sha256": user_sha,
         "started": started, "ended": now(), "stop_reason": stop_reason, "resumes": s.resumes, "told_placement": told_placement, "why": why, "sees": if ps.picture { "picture" } else { "text" }, "history_steps": history_steps, "to_tick": end_tick,
         "totals": {"requests": t.requests, "acts": t.acts, "tool_errors": t.tool_errors, "input_tokens": t.input_tokens, "output_tokens": t.output_tokens, "token_unknown_requests": t.token_unknown_requests, "cost_usd": t.cost_usd, "cost_unknown_requests": t.cost_unknown_requests},
