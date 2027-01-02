@@ -442,6 +442,10 @@
             }
           ]
         },
+        "turn_based": {
+          "description": "`hello.turn_based`; absent means false.",
+          "type": "boolean"
+        },
         "who": {
           "description": "Labels: the models playing and writing.",
           "anyOf": [

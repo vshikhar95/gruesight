@@ -87,8 +87,9 @@ func hello() -> Dictionary:
 		"starts": ["warrior"],
 		"continuous_starts": ["warrior"],
 		"settings": {},
+		"turn_based": true,
 		"hints": [
-			"Turn-based deck builder: each 1-tick press (e.g. `hold path1 1` or `hold card1 1`) performs one action and settles animations.",
+			"Turn-based deck builder: each press (e.g. `press path1` or `press card1`) performs one action and settles animations.",
 			"On the map press path1..pathN; in battle press card1..cardN (then enemy1..enemyN when multiple enemies are alive for single-target cards) or end_turn.",
 			"After a victory press continue to open rewards, pick1..pickN to take gold/cards/relics/shop/event choices, rest at campfires, or leave to return to the map.",
 		],
@@ -271,8 +272,8 @@ func after_tick_settled() -> void:
 
 func step_tick(held: Array[String], _previous_held: Array[String]) -> void:
 	_quiet_frames = 0
-	# Each tick acts once on the first held button (sorted canonical order),
-	# so consecutive `hold pick1 1` / `hold card1 1` commands work without an idle tick between them.
+	# Each tick is one press (turn-based), so the same button on consecutive ticks presses again.
+	# With several held (old recordings only), the first in sorted order acts, as it did when they were made.
 	if held.is_empty():
 		return
 	_perform_button(held[0])

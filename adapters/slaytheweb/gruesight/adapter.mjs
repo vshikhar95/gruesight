@@ -207,7 +207,7 @@ function screen(s) {
 await serve({
   hello: {
     game: "Slay the Web", game_version: "0.25.0", tick_rate: 10, screen: { w: 1280, h: 800 },
-    buttons: BUTTONS,
+    buttons: BUTTONS, turn_based: true,
     event_kinds: [
       { kind: "floor", description: "entered a room on the next floor", fields: { floor: "floor number", room: "room type" } },
       { kind: "combat_won", description: "every enemy in the room died", fields: { floor: "floor number" } },

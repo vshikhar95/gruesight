@@ -133,7 +133,7 @@ struct NoteArgs {
 }
 
 // Pinned per experiment by surface.json. Buttons use `<button>` here; real names are in `help`.
-const STEP_DESC: &str = "Send one action to the game and get what you see next. The game is frozen between steps. `action` is one input, or several separated by ';' (up to 2000 characters), for example `hold <button> 10` or `hold <button> 10; hold <button> <button> 5`. All inputs are checked before any runs, and you see the game after the last one. Call `help` once for the inputs and this game's buttons. Returns plain text: the tick, the events, and what you see now. Send one step at a time and wait for its result. If a call fails, its text says whether anything ran.";
+const STEP_DESC: &str = "Send one action to the game and get what you see next. The game is frozen between steps. `action` is one input, or several separated by ';' (up to 2000 characters), for example `press <button>`, or `press <button> 3; hold <button> 10` (`hold` is not for turn-based games). All inputs are checked before any runs, and you see the game after the last one. Call `help` once for the inputs and this game's buttons. Returns plain text: the tick, the events, and what you see now. Send one step at a time and wait for its result. If a call fails, its text says whether anything ran.";
 const LOOK_DESC: &str =
     "See the game as it is now. Changes nothing, so it is always safe to repeat.";
 const HELP_DESC: &str = "List the inputs and this game's buttons. Changes nothing.";

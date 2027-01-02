@@ -53,13 +53,13 @@ gruesight session path/to/game --seed 1 --mode blind
 ```
 
 ```text
+press <button> [times]       press 1 tick and release 1 tick, once or that many times
+      [--until <kind>[key=value]] [--max N] [--press F] [--release F] [--wait-max <ticks>] [--mash]
 hold <button>... <ticks>     hold the buttons for that many ticks
 wait <ticks>                 do nothing for that many ticks (`help` says how many ticks make a second)
 wait-until <kind>[key=value] [--max <ticks>]
                              do nothing until an event of that game or standard kind (max 60 s by default); an optional
                              data condition is simple equality on one key: `controls[locked=false]`, `say[page=2]`
-tap <button> [--until <kind>[key=value]] [--max N] [--press F] [--release F]
-                             wait for each page, press F, release F (1 each), until the kind fires (max 50 presses)
 stop-if <kind>[key=value]    at the start of a `;` list: the whole call stops at the first such event, and the
                              inputs after it are not run
 look [json]                  perceive (text, or the full perception as JSON)
@@ -86,7 +86,11 @@ gruesight act <run-dir> quit                       # closes the run
 
 **`stop-if`** lets a player ask for control back early. `act <run> "stop-if creature_seen; hold right 10; hold up 5"` stops on the tick a creature comes into view: the rest of that input and the inputs after it are not run, and the last line says so (`Stopped by creature_seen at tick 14, as you asked. Whatever was left of this step was not run.`). It counts as one step. Several `stop-if` may come first; any of them stops the call. `help` lists the game's event kinds.
 
-**`tap`** is for paged dialogue and reads like a person pressing A. With `--until <kind>` it is **paced**: it waits with no buttons until the next `dialogue_line` is fully shown (or a `choice`, or the `--until` event; at most `--wait-max` ticks, default 10 s of game time, per page), presses the button for `--press` frames (1), releases it for `--release` frames (1), and repeats, at most `--max` presses (default 50). It never presses while text is still typing, so it does not fast-forward it and pacing-dependent events still fire. Without `--until` it is a single press and release, with no waiting. `--mash` (opt-in) drops the waiting and presses every other frame; in some games that speeds the text up, so avoid it when timing matters. Every `dialogue_line` that fired is printed in order as `say <tick> <speaker>: (page p/n) <line>`; other events print as usual. It always stops at a `choice` (standard or mapped from a game kind) and never picks for you. The waits and presses are recorded as ordinary steps.
+**`press`** presses a button and releases it; `press <button> 3` does so three times. In a real-time game it first releases a button that the input before was still holding, so that it counts as a new press. It was called `tap`, which still works.
+
+With `--until <kind>` it is for paged dialogue and reads like a person pressing A. It is **paced**: it waits with no buttons until the next `dialogue_line` is fully shown (or a `choice`, or the `--until` event; at most `--wait-max` ticks, default 10 s of game time, per page), presses the button for `--press` frames (1), releases it for `--release` frames (1), and repeats, at most `--max` presses (default 50). It never presses while text is still typing, so it does not fast-forward it and pacing-dependent events still fire. `--mash` (opt-in) drops the waiting and presses every other frame; in some games that speeds the text up, so avoid it when timing matters. Every `dialogue_line` that fired is printed in order as `say <tick> <speaker>: (page p/n) <line>`; other events print as usual. Repeated real-time presses stop at a `choice` (standard or mapped from a game kind) and never pick for you. The waits and presses are recorded as ordinary steps.
+
+**Turn-based games** (the adapter says so) move only when a button is pressed, and `help` lists no `hold` or `wait`. `press right 3` records the same three ticks that `hold right 3` recorded before. `hold` of more than one tick, or of two buttons, is refused with the `press` to send instead; `press` takes no timing flags there.
 
 `act` exits with status 2 on a usage error and records nothing. Both `act` and `replay` find the game by walking up from the run dir to the nearest `gruesight.toml`; `--game <dir>` overrides that.
 

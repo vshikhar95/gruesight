@@ -11,7 +11,7 @@ use serde::de::DeserializeOwned;
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, OpenOptions};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 pub(crate) const INPUTS: &str = "inputs.jsonl";
@@ -262,6 +262,7 @@ impl Run {
             created,
             event_kinds: hello.event_kinds.clone(),
             hints,
+            turn_based: hello.turn_based,
             build,
             core: Some(CoreStamp::current()),
             agent: agent_ref(),
@@ -642,6 +643,22 @@ impl Run {
             .rev()
             .take_while(|i| i.buttons.is_empty() && i.frames <= 2)
             .count())
+    }
+
+    /// Whether the last recorded input held `button`, so that holding it now would not be a new press.
+    pub fn holds(&self, button: &str) -> Result<bool> {
+        // only the end of the file: this is asked before every press, and a run can be long
+        let mut file = std::fs::File::open(self.dir.join(INPUTS))?;
+        let len = file.metadata()?.len();
+        file.seek(SeekFrom::Start(len.saturating_sub(65_536)))?;
+        let mut tail = vec![];
+        file.read_to_end(&mut tail)?;
+        let tail = String::from_utf8_lossy(&tail);
+        let Some(line) = tail.lines().rfind(|l| !l.trim().is_empty()) else {
+            return Ok(false);
+        };
+        let last: InputRecord = serde_json::from_str(line)?;
+        Ok(last.buttons.iter().any(|b| b == button))
     }
 
     /// Nothing more of the call may run: the player died, the run met its end, the call's own `stop-if` was met, or the run is closed.

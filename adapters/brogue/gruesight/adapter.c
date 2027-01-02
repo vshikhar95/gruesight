@@ -257,8 +257,8 @@ typedef struct { int64_t tick; int depth, hp, dead; unsigned char seen[NUMBER_MO
 static int on_hello(void *gp, gs_w *w) {
     static const char *caps[] = {"blind", "assisted", "state_dump"}, *starts[] = {"new"};
     static const char *hints[] = {
-        "turn-based: one tick is one key press, and nothing happens while no button is held",
-        "a button held for several ticks is pressed once on each of them, so `hold left 3` walks three squares",
+        "turn-based: each press is one key the game takes, and nothing happens in between",
+        "`press left 3` presses left three times and so walks three squares",
         "walk into a creature to attack it, onto an item to pick it up, and onto stairs to take them",
         "yes and no answer a question on the screen; yes also dismisses --MORE--, and no closes a list",
         "some keys take many turns at once: explore walks to unseen places, picks up items and fights what stands next to you, travel_down and travel_up go to stairs you know of, rest_until_better rests until healthy or for 100 turns; each stops when something comes into view. The first press of explore or travel only marks the way, the next one goes",
@@ -283,6 +283,7 @@ static int on_hello(void *gp, gs_w *w) {
     gs_w_key(w, "capabilities"); gs_w_str_array(w, caps, 3);
     gs_w_key(w, "starts"); gs_w_str_array(w, starts, 1);
     gs_w_key(w, "continuous_starts"); gs_w_str_array(w, starts, 1);
+    gs_w_kbool(w, "turn_based", 1);
     gs_w_key(w, "hints"); gs_w_str_array(w, hints, sizeof hints / sizeof *hints);
     gs_w_key(w, "event_kinds"); gs_w_begin_array(w);
     for (i = 0; i < 4; i++) {

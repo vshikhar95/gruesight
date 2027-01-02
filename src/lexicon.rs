@@ -26,8 +26,9 @@ pub const FILE: &str = "private/lexicon.toml";
 pub const VIEW_LOG: &str = "view.log";
 const PRIVATE: &str = "private";
 /// The command words (`HELP`); a `from` or `to` equal to one is an error.
-const COMMAND_WORDS: [&str; 9] = [
+const COMMAND_WORDS: [&str; 10] = [
     "hold",
+    "press",
     "tap",
     "wait",
     "wait-until",

@@ -21,6 +21,7 @@ ap.add_argument("--string-tick-at", type=int)  # step answers its tick as a stri
 ap.add_argument("--perceive-cam", action="store_true")
 # pressing left+jump together spawns an entity whose id comes from the process id (process-dependent)
 ap.add_argument("--pid-ids", action="store_true")
+ap.add_argument("--turn-based", action="store_true")
 ap.add_argument("--paged-choice", action="store_true")  # start "pages": a choice is offered after page 2
 ap.add_argument("--flights", action="store_true")  # declare and emit the experimental takeoff/apex/land events
 ap.add_argument("--noisy", action="store_true")  # logs a line to stderr at start
@@ -415,6 +416,9 @@ def layout(req):
         items.append(item("ghost", "sprite", {"x": 0, "y": 0, "w": 8, "h": 8}, 5, entity="ghost"))
     return {"tick": S["tick"], "camera": {"x": 0, "y": 0, "zoom": 1, "w": 320, "h": 180}, "items": items}
 
+
+if args.turn_based:
+    HELLO["turn_based"] = True
 
 OPS = {"hello": lambda r: HELLO, "reset": reset, "step": step, "perceive": perceive,
        "state_hash": state_hash, "layout": layout, "state_dump": state_dump}

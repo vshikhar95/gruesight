@@ -1311,12 +1311,18 @@ fn create_for(a: &NewArgs, auto_advance: Option<String>, player: bool) -> Result
         lexicon::say(&settings::line(&run.header));
     }
     let hz = run.header.tick_rate;
-    lexicon::say(&format!(
-        "note: the game is frozen between commands. Time advances only through `hold <button>... <ticks>` \
-         ({hz} ticks = 1 s of game time, computed instantly). Big inputs are a normal frameskip: to wait, \
-         send one `wait {}`, or `wait-until <event-kind>`.",
-        hz * 10
-    ));
+    if run.header.turn_based {
+        lexicon::say(
+            "note: the game is turn-based and frozen between commands. It moves only when you send `press <button> [times]`.",
+        );
+    } else {
+        lexicon::say(&format!(
+            "note: the game is frozen between commands. Time advances only through inputs: `press <button> [times]`, \
+             `hold <button>... <ticks>` ({hz} ticks = 1 s of game time, computed instantly). Big inputs are a normal \
+             frameskip: to wait, send one `wait {}`, or `wait-until <event-kind>`.",
+            hz * 10
+        ));
+    }
     // hints are the adapter author's words: authored by definition (none under --strict), and `told: ` ones
     // show only with the told channel on
     let view = facts::View::new(run.header.strict, facts::Facts::of(&run.header));
