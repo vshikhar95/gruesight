@@ -43,7 +43,6 @@ mod provenance;
 mod recap;
 mod remind;
 mod render;
-#[allow(dead_code)] // until the session record reads it (issue 64)
 mod resolved;
 mod run;
 mod run_store;
@@ -343,7 +342,14 @@ enum Cmd {
     /// Start a run and read commands from stdin (EOF detaches, `quit` closes the run).
     Session(NewArgs),
     /// Start a run, print it and its first perception, and detach (continue with `act`).
-    New(NewArgs),
+    New {
+        #[command(flatten)]
+        args: NewArgs,
+        /// For scripts: print only one JSON line, `{"run": <dir>, "settings": {...}}`, with every setting the
+        /// run resolved to, so the caller can check it got what it asked for. Not for a player.
+        #[arg(long)]
+        json: bool,
+    },
     /// Resume a run by replaying it, apply one command, print the result, detach.
     Act {
         /// The run directory (default: env GRUESIGHT_RUN; if the first word is not a run dir and the env is set, it is the command's first word).
@@ -774,11 +780,20 @@ fn run(mut cli: Cli) -> Result<()> {
             source.as_deref(),
             client_json.as_deref(),
         ),
-        Cmd::New(a) => {
+        Cmd::New { args: a, json } => {
+            // the settings name the goal in the game's own words, which a player under a role must not read
+            anyhow::ensure!(
+                !json || settings::role().is_none(),
+                "new --json is not for a player"
+            );
             let game = Game::load(&a.game)?;
-            let mut run = create(&a)?;
-            let mut out = std::io::stdout().lock();
-            let mut out = lexicon::tee(&mut out);
+            let mut run = create_for(&a, None, false, json)?;
+            let mut text: Box<dyn std::io::Write> = if json {
+                Box::new(std::io::sink())
+            } else {
+                Box::new(std::io::stdout().lock())
+            };
+            let mut out = lexicon::tee(&mut text);
             let show = Show {
                 view: facts::View::new(run.header.strict, facts::Facts::of(&run.header)),
                 notes: notes_reader(&game, &run.header, &a.notes),
@@ -794,7 +809,13 @@ fn run(mut cli: Cli) -> Result<()> {
                 true,
                 0,
             )?;
-            run.finish(false)
+            let dir = run.dir.clone();
+            run.finish(false)?;
+            if json {
+                let settings = resolved::resolved_settings(&dir, Some(&game.dir))?;
+                println!("{}", serde_json::json!({"run": dir, "settings": settings}));
+            }
+            Ok(())
         }
         Cmd::Act {
             run,
@@ -1218,17 +1239,14 @@ fn replay_against_head(run: &Path, game: Option<&Path>) -> Result<()> {
     }
 }
 
-fn create(a: &NewArgs) -> Result<Run> {
-    create_with(a, None)
-}
-
 /// `create`, also recording the `--auto-advance` button (an autoplay run).
 fn create_with(a: &NewArgs, auto_advance: Option<String>) -> Result<Run> {
-    create_for(a, auto_advance, false)
+    create_for(a, auto_advance, false, false)
 }
 
 /// `player`: the output goes straight to the player (`session`), so even the `run <dir>` line is redacted.
-fn create_for(a: &NewArgs, auto_advance: Option<String>, player: bool) -> Result<Run> {
+/// `quiet`: print nothing about the run (`new --json`).
+fn create_for(a: &NewArgs, auto_advance: Option<String>, player: bool, quiet: bool) -> Result<Run> {
     let game = Game::load(&a.game)?;
     let mut facts = a.facts.as_deref().map(facts::Facts::parse).transpose()?;
     let told_file = a
@@ -1303,6 +1321,9 @@ fn create_for(a: &NewArgs, auto_advance: Option<String>, player: bool) -> Result
         Some(&notebook::path_for(&game, nb.as_deref())),
         &run.header,
     )?;
+    if quiet {
+        return Ok(run);
+    }
     let line = format!("run {}", run.dir.display());
     if player || settings::role().is_some() {
         lexicon::say(&line)
@@ -1525,7 +1546,7 @@ fn autoplay_cmd(a: AutoplayArgs) -> Result<()> {
 
 fn session(a: NewArgs) -> Result<()> {
     let game = Game::load(&a.game)?;
-    let mut run = create_for(&a, None, true)?;
+    let mut run = create_for(&a, None, true, false)?;
     let mut out = std::io::stdout().lock();
     let show = Show {
         view: facts::View::new(run.header.strict, facts::Facts::of(&run.header)),

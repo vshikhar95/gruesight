@@ -278,3 +278,22 @@ fn stop_if_ends_the_call_at_the_event_and_drops_the_rest() {
     assert_eq!(end(&run), None);
     ok(&["replay", &run]);
 }
+
+#[test]
+fn new_json_reports_the_settings_the_run_got() {
+    let g = game("ends_new_json");
+    let cfg = config(&g, "goal = \"coin[at=40]\"\ntick_budget = 20");
+    let args = ["new", g.to_str().unwrap(), "--config", &cfg, "--json"];
+    let out: Value = serde_json::from_str(&ok(&args)).unwrap();
+    assert_eq!(out["settings"]["goal"], "coin[at=40]");
+    assert_eq!(out["settings"]["tick_budget"], 20);
+    assert_eq!(out["settings"]["lose"], Value::Null);
+    assert!(Path::new(out["run"].as_str().unwrap()).is_dir());
+
+    let o = Command::new(BIN)
+        .args(args)
+        .env("GRUESIGHT_ROLE", "player")
+        .output()
+        .unwrap();
+    assert!(!o.status.success() && o.stdout.is_empty());
+}
