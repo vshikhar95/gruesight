@@ -142,12 +142,14 @@ fn skills(c: &Connection, run: &str) -> Result<Vec<Value>> {
     Ok(out)
 }
 
-/// The notes whose evidence is this run, without the time they were written.
+/// The notes whose evidence is this run, without the time they were written. A note names its run by the run
+/// folder's name (`runs.label`), not by the row's id.
 fn notes(c: &Connection, run: &str) -> Result<Vec<Value>> {
     let found = c
         .prepare(
             "SELECT entry_json FROM notebook_entries e
-             WHERE EXISTS (SELECT 1 FROM json_each(e.entry_json, '$.evidence') j WHERE json_extract(j.value, '$.run') = ?1)
+             WHERE EXISTS (SELECT 1 FROM json_each(e.entry_json, '$.evidence') j, runs r
+                           WHERE r.id = ?1 AND json_extract(j.value, '$.run') IN (r.id, r.label))
              ORDER BY name, generation, seq",
         )?
         .query_map([run], |r| r.get::<_, String>(0))?
@@ -213,6 +215,15 @@ pub(super) fn manifest(
         "record_sha256": hex(&all.finalize()),
         "files": list,
     });
+    // notes name their run by its folder's name: when another run has the same name, its notes are in the file too
+    let namesakes: u64 = c.query_row(
+        "SELECT count(*) FROM runs a JOIN runs b ON b.label = a.label AND b.id <> a.id WHERE a.id = ?1",
+        [run],
+        |r| r.get(0),
+    )?;
+    if namesakes > 0 {
+        out["notes_may_include_other_runs"] = json!(true);
+    }
     if fork_seq > 0 {
         // a fork has its parent's steps and sessions, and no observation of them
         out["inherited_steps"] = json!(fork_seq);
