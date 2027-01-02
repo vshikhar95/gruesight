@@ -151,6 +151,12 @@ fn press_counts_and_releases_a_held_button_first() {
     let cap = rate * 600;
     fails(&["act", &run, &format!("press right --release {}", cap - 1)]);
     assert_eq!(rows().len(), 15);
+
+    // stopped during that first release: nothing was pressed, and it says so
+    let run = run_dir(&ok(&["new", g.to_str().unwrap(), "--start", "pages"]));
+    ok(&["act", &run, "hold jump 5"]);
+    let out = ok(&["act", &run, "stop-if say; press jump --release 20"]);
+    assert!(out.contains("jump was not pressed"), "{out}");
 }
 
 #[test]

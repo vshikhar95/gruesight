@@ -1,7 +1,7 @@
 # `gruesight adapter fetch slaytheweb`: Slay the Web at this commit, plus the files beside this one.
 upstream = "https://github.com/oskarrough/slaytheweb"
 commit = "9bf3e782aeb79fb34e1cb13de69d9d0b6296b94c"
-tree = "146b40b92b331f321ead7d4b3c7184247adc0a37"
+tree = "d03f7a3096ff9e3c2126800e9baaa4c0126d32ba"
 
 [needs]   # on the machine that builds and plays it; `gruesight doctor` checks this
 programs = ["node", "npm"]

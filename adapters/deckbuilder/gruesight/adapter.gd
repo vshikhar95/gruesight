@@ -273,11 +273,10 @@ func after_tick_settled() -> void:
 func step_tick(held: Array[String], _previous_held: Array[String]) -> void:
 	_quiet_frames = 0
 	# Each tick is one press (turn-based), so the same button on consecutive ticks presses again.
-	# With several held, only the first in `hello().buttons` order acts.
-	for button in hello().buttons:
-		if held.has(button):
-			_perform_button(button)
-			return
+	# With several held (old recordings only), the first in sorted order acts, as it did when they were made.
+	if held.is_empty():
+		return
+	_perform_button(held[0])
 
 
 func _left_mouse_press() -> InputEventAction:

@@ -778,6 +778,12 @@ pub(crate) fn exec(
                         u.raw, run.tick
                     ))
                 )?,
+                // stopped during the release that comes first
+                (None, _) if taps == 0 => writeln!(
+                    out,
+                    "{}",
+                    show.map(format!("{button} was not pressed (stopped at tick {})", run.tick))
+                )?,
                 (None, _) if taps > 1 => {
                     writeln!(out, "{}", show.map(format!("pressed {button} {taps} times")))?
                 }

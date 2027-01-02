@@ -221,9 +221,9 @@ await serve({
     game = await load();
     return { g: game.newGame().state, left: false, rewards: [], selected: null, choosing: null };
   },
-  // One tick presses one button, once: the first of the held ones in `buttons` order. No button: nothing happens.
+  // One tick presses the first held button, once. No button: nothing happens.
   frame(state, held, previous, emit) {
-    const button = BUTTONS.find(b => held.has(b));
+    const [button] = held;
     if (button) act(state, button, emit);
   },
   observe: state => screen(state),
