@@ -131,12 +131,12 @@ def _self_test():
     assert list(out) == ["aspect", "rubric_version", "judge", "run", "range", "defects", "strengths", "score", "summary"], list(out)
     assert out["aspect"] == "mine" and out["range"] == [0, 9] and out["judge"]["name"] == "n"
     import tempfile
-    cf = tempfile.mktemp()
-    os.environ["GRUESIGHT_COST_FILE"] = cf
-    assert unwrap_cli_json('{"result": "hi", "total_cost_usd": 0.5}', "judge", "m") == "hi"
-    assert unwrap_cli_json("plain text", "judge", "m") == "plain text"
-    assert json.loads(open(cf).read()) == {"kind": "judge", "model": "m", "cost_usd": 0.5}
-    os.remove(cf)
+    with tempfile.TemporaryDirectory() as tmp:
+        cf = os.path.join(tmp, "cost.jsonl")
+        os.environ["GRUESIGHT_COST_FILE"] = cf
+        assert unwrap_cli_json('{"result": "hi", "total_cost_usd": 0.5}', "judge", "m") == "hi"
+        assert unwrap_cli_json("plain text", "judge", "m") == "plain text"
+        assert json.loads(open(cf).read()) == {"kind": "judge", "model": "m", "cost_usd": 0.5}
     del os.environ["GRUESIGHT_COST_FILE"]
     print("ok")
 

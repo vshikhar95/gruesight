@@ -168,15 +168,15 @@ def _self_test():
     assert extract_json('hi {"a":1} ```{"goal":"g","summary":"s {x}"}``` bye', "goal") == {"goal": "g", "summary": "s {x}"}
     assert extract_json("", "goal") is None and extract_json('{"x":1}', "goal") is None
     import tempfile
-    cf = tempfile.mktemp()
-    os.environ["GRUESIGHT_COST_FILE"] = cf
-    assert unwrap_cli_json('{"result": "hi", "total_cost_usd": 0.5}', "judge", "m") == "hi"
-    assert unwrap_cli_json("plain text", "judge", "m") == "plain text"
-    assert json.loads(open(cf).read()) == {"kind": "judge", "model": "m", "cost_usd": 0.5}
-    assert cli_usage('{"result": "hi", "total_cost_usd": 0.5, "usage": {"input_tokens": 3, "output_tokens": 4}, "modelUsage": {"m": {}}}') == {
-        "model": "m", "input_tokens": 3, "output_tokens": 4, "cost_usd": 0.5}
-    assert cli_usage("plain") == cli_usage("[]") == usage(3, -1, True, "x") == {}
-    os.remove(cf)
+    with tempfile.TemporaryDirectory() as tmp:
+        cf = os.path.join(tmp, "cost.jsonl")
+        os.environ["GRUESIGHT_COST_FILE"] = cf
+        assert unwrap_cli_json('{"result": "hi", "total_cost_usd": 0.5}', "judge", "m") == "hi"
+        assert unwrap_cli_json("plain text", "judge", "m") == "plain text"
+        assert json.loads(open(cf).read()) == {"kind": "judge", "model": "m", "cost_usd": 0.5}
+        assert cli_usage('{"result": "hi", "total_cost_usd": 0.5, "usage": {"input_tokens": 3, "output_tokens": 4}, "modelUsage": {"m": {}}}') == {
+            "model": "m", "input_tokens": 3, "output_tokens": 4, "cost_usd": 0.5}
+        assert cli_usage("plain") == cli_usage("[]") == usage(3, -1, True, "x") == {}
     del os.environ["GRUESIGHT_COST_FILE"]
     print("ok")
 
