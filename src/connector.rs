@@ -101,6 +101,8 @@ pub struct Connector {
     knobs: Knobs,
     /// The per-call `view` object of a request.
     view: Value,
+    /// The player session of the calls (`record::open`); 0 until one is set.
+    session: std::sync::atomic::AtomicU64,
     /// The whole call's budget for reaching the daemon: both exchanges and a daemon start fit inside it.
     wait: Duration,
     /// The most a daemon start may take (the run's `rebuild_secs`).
@@ -137,6 +139,7 @@ impl Connector {
             sock,
             knobs,
             view: serde_json::to_value(view)?,
+            session: Default::default(),
             wait,
             rebuild: Duration::from_secs(rebuild),
             resumed,
@@ -157,6 +160,7 @@ impl Connector {
             sock: "/nonexistent/sock".into(),
             knobs: Knobs::default(),
             view: json!({}),
+            session: Default::default(),
             wait: Duration::from_secs(1),
             rebuild: Duration::from_secs(1),
             resumed: false,
@@ -189,6 +193,22 @@ impl Connector {
                 s.unseen = true;
             }
         });
+    }
+
+    pub fn set_session(&self, n: u64) {
+        self.session.store(n, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub fn session(&self) -> Option<u64> {
+        Some(self.session.load(std::sync::atomic::Ordering::Relaxed)).filter(|n| *n > 0)
+    }
+
+    fn view(&self) -> Value {
+        let mut view = self.view.clone();
+        if let Some(n) = self.session() {
+            view["session"] = json!(n);
+        }
+        view
     }
 
     // ------------------------------------------------------------------ the three tools
@@ -225,7 +245,7 @@ impl Connector {
             }
             return self.error("step", "unseen_result", text::UNSEEN_RESULT, Some(&r));
         }
-        let mut view = self.view.clone();
+        let mut view = self.view();
         if let (Some(id), Some(inv)) = (
             &req.tool_use_id,
             view.get_mut("invocation").and_then(Value::as_object_mut),
@@ -267,7 +287,7 @@ impl Connector {
                 .then(|| s.pending.as_ref().map(|p| p.receipt.clone()))
                 .flatten()
         });
-        let v = match self.send(&json!({"op": "look", "read": "look", "view": self.view})) {
+        let v = match self.send(&json!({"op": "look", "read": "look", "view": self.view()})) {
             Ok(v) => v,
             Err(Unanswered) => return self.unreachable("look"),
         };
@@ -295,7 +315,7 @@ impl Connector {
         if let Err(o) = self.ensure_init("help") {
             return o;
         }
-        let v = match self.send(&json!({"op": "look", "read": "help", "view": self.view})) {
+        let v = match self.send(&json!({"op": "look", "read": "help", "view": self.view()})) {
             Ok(v) => v,
             Err(Unanswered) => return self.unreachable("help"),
         };

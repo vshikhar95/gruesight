@@ -47,6 +47,8 @@ pub struct StepWall {
     pub end: String,
     /// Who drove the step (`command`, `agent_session`); `None` when unknown.
     pub invocation: Option<Invocation>,
+    /// The player session that made the step (`player_sessions.n`); `None` when none was recorded.
+    pub session: Option<u64>,
 }
 
 #[cfg(test)]
@@ -56,6 +58,7 @@ impl StepWall {
             start: start.into(),
             end: end.into(),
             invocation: None,
+            session: None,
         }
     }
 }
@@ -71,6 +74,8 @@ pub struct StepOutcome {
     pub text: String,
     /// Inputs not run because a death stopped the step. Stored in `steps.dropped_inputs`.
     pub dropped_inputs: u32,
+    /// The skill calls the step ran, stored in its transaction.
+    pub skills: Vec<super::sessions::SkillCall>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -343,6 +348,15 @@ pub(super) fn apply(
         }
     }
     insert_observation(tx, run, Some(seq), o.tick_after, &o.text)?;
+    if let Some(session) = wall.session {
+        tx.execute(
+            "INSERT INTO step_sessions (run_id, seq, session) VALUES (?1, ?2, ?3)",
+            params![run, seq, session],
+        )?;
+    }
+    for (idx, call) in o.skills.iter().enumerate() {
+        super::sessions::insert_skill_call(tx, run, Some(seq), idx as u64, wall.session, call)?;
+    }
 
     let n = tx.execute(
         "UPDATE runs SET head_seq = ?1, tick = ?2 WHERE id = ?3 AND head_seq = ?4",
@@ -583,6 +597,7 @@ mod tests {
             tick_after: at,
             text: format!("at tick {at}"),
             dropped_inputs: 0,
+            skills: vec![],
         }
     }
 

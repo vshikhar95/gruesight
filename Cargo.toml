@@ -31,3 +31,7 @@ rmcp = { version = "3.12.0", default-features = false, features = ["client", "tr
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "process"] }
 serde_yaml_ng = { version = "0.10.0", default-features = false }
 pulldown-cmark = { version = "0.13.6", default-features = false }
+
+# the session record hashes the running binary: unoptimized, that takes seconds for a debug build
+[profile.dev.package.sha2]
+opt-level = 3

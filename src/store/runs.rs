@@ -395,6 +395,7 @@ pub fn fork_run(c: &mut Connection, parent: &str, at: u64, new: &NewRun) -> Resu
             )?;
         }
         tx.execute("INSERT INTO hashes (run_id, tick, hash) SELECT ?1, tick, hash FROM hashes WHERE run_id = ?2 AND tick <= ?3", params![id, parent, at])?;
+        super::sessions::copy_for_fork(tx, parent, &id, kept)?;
         tx.execute(
             "UPDATE runs SET head_seq = ?2, tick = ?3 WHERE id = ?1",
             params![id, kept, at],

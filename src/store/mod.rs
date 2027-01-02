@@ -10,6 +10,7 @@ pub mod notes;
 #[cfg(test)]
 pub(crate) mod real_run;
 pub mod runs;
+pub mod sessions;
 pub mod turns;
 
 use anyhow::{Context, Result, bail, ensure};
@@ -19,7 +20,7 @@ use std::time::Duration;
 
 pub const DB_FILE: &str = "gruesight.db";
 pub const SCHEMA_SQL: &str = include_str!("../../schema/workspace.sql");
-pub(crate) const SCHEMA_VERSION: i64 = 3;
+pub(crate) const SCHEMA_VERSION: i64 = 4;
 pub(crate) const APPLICATION_ID: i64 = i32::from_be_bytes(*b"GRST") as i64;
 /// Below this SQLite has a rare WAL corruption bug (sqlite.org/wal.html section 11).
 const MIN_SQLITE: i32 = 3_051_003;
@@ -320,10 +321,13 @@ fn schema_parts() -> [&'static str; SCHEMA_VERSION as usize] {
     let (v1, rest) = SCHEMA_SQL
         .split_once("\n-- ==== schema version 2 ====\n")
         .expect("schema/workspace.sql has the version 2 line");
-    let (v2, v3) = rest
+    let (v2, rest) = rest
         .split_once("\n-- ==== schema version 3 ====\n")
         .expect("schema/workspace.sql has the version 3 line");
-    [v1, v2, v3]
+    let (v3, v4) = rest
+        .split_once("\n-- ==== schema version 4 ====\n")
+        .expect("schema/workspace.sql has the version 4 line");
+    [v1, v2, v3, v4]
 }
 
 /// What `migrate` did.
@@ -491,6 +495,7 @@ pub(crate) mod testkit {
             tick_after: from + ticks,
             text: format!("at tick {}", from + ticks),
             dropped_inputs: 0,
+            skills: vec![],
         };
         commit_step(
             c,

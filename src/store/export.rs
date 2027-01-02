@@ -464,6 +464,7 @@ mod tests {
             tick_after: 7,
             text: "you died".into(),
             dropped_inputs: 1,
+            skills: vec![],
         };
         commit_step(c, &run, 0, "tap right; wait 3; tap left", wall(), o1).unwrap();
         let o2 = StepOutcome {
@@ -477,6 +478,7 @@ mod tests {
             tick_after: 9,
             text: "again".into(),
             dropped_inputs: 0,
+            skills: vec![],
         };
         commit_step(c, &run, 1, "hold left 2", wall(), o2).unwrap();
         close_run(c, &run, EndReason::Quit).unwrap();
@@ -751,6 +753,7 @@ mod tests {
             tick_after: 5,
             text: "t".into(),
             dropped_inputs: 0,
+            skills: vec![],
         };
         commit_step(&mut c, &run, 0, "hold right 5", StepWall::new("a", "b"), o).unwrap();
         let e = read_export(&c, &run).unwrap();

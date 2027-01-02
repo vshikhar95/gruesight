@@ -40,8 +40,51 @@ struct Meta {
 /// lifecycle) or the first tool call (stateless lifecycle, which never sends `initialized`). Never blocks on an event that may not come.
 struct Server(Arc<Pinned>, Arc<Meta>, tokio::sync::Mutex<bool>);
 
+/// The session of this MCP server's calls: the client is observed, the model only what the launcher declared.
+fn open_session(p: &Pinned, m: &Meta, client: &serde_json::Value, help: Option<String>) {
+    let mut texts = vec![
+        ("instructions", p.instructions()),
+        ("tools", crate::player::tools_text(&p.tools())),
+    ];
+    texts.extend(help.map(|h| ("help", h)));
+    if let Some(prompt) = &m.prompt {
+        texts.extend(
+            ["system", "user"]
+                .into_iter()
+                .filter_map(|k| Some((k, prompt[k].as_str()?.to_owned()))),
+        );
+    }
+    let name = client["name"].as_str();
+    let who = crate::record::Who {
+        // any program can speak MCP: only a declared model makes the player one
+        kind: if m.model.is_some() {
+            crate::record::Kind::Model
+        } else {
+            crate::record::Kind::Unknown
+        },
+        driver: "mcp",
+        client: name.map(|n| crate::record::Client {
+            name: n.into(),
+            version: client["version"].as_str().map(str::to_owned),
+        }),
+        model: m.model.as_ref().map(|asked| crate::record::Model {
+            asked: asked.clone(),
+            ..Default::default()
+        }),
+        source: if m.model.is_some() {
+            "declared"
+        } else {
+            "unknown"
+        },
+        texts,
+        game: p.game(),
+        ..Default::default()
+    };
+    p.set_session(crate::record::open(&m.run, &who));
+}
+
 /// Write <run>/cycle/surface.json for this client; `help` does not advance the game.
-fn write_surface(p: &Pinned, m: &Meta, client: serde_json::Value) -> Result<PathBuf> {
+fn write_surface(p: &Pinned, m: &Meta, client: serde_json::Value) -> Result<String> {
     let tools = p.tools();
     let mut help = String::new();
     if tools.iter().any(|t| t.name == "help") {
@@ -69,7 +112,8 @@ fn write_surface(p: &Pinned, m: &Meta, client: serde_json::Value) -> Result<Path
         client,
         prompt: m.prompt.as_ref(),
     };
-    surface::write(&m.run, &surface::build(&s))
+    surface::write(&m.run, &surface::build(&s))?;
+    Ok(help)
 }
 
 /// The one constructor of a protocol-level error for a tool call: its message is table text.
@@ -92,7 +136,19 @@ impl Server {
         let (name, version) = client.unzip();
         let client = serde_json::json!({"name": name, "version": version, "model": self.1.model, "flags": self.1.flags, "note": note});
         let (p, m) = (self.0.clone(), self.1.clone());
-        match tokio::task::spawn_blocking(move || write_surface(&p, &m, client)).await {
+        match tokio::task::spawn_blocking(move || {
+            // surface first: it reads `help`, and the session records the text it got
+            let written = write_surface(&p, &m, client.clone());
+            open_session(
+                &p,
+                &m,
+                &client,
+                written.as_ref().ok().cloned().filter(|h| !h.is_empty()),
+            );
+            written
+        })
+        .await
+        {
             Ok(Ok(_)) => {}
             Ok(Err(e)) => eprintln!("gruesight mcp: surface.json not written: {e:#}"),
             Err(e) => eprintln!("gruesight mcp: surface.json not written: {e}"),
@@ -161,6 +217,7 @@ impl ServerHandler for Server {
         tokio::task::yield_now().await;
         let names: Vec<&str> = self.0.tools().iter().map(|t| t.name).collect();
         if !names.contains(&&*req.name) {
+            self.0.record_refused(&req.name, "unknown tool");
             return Err(protocol_error(crate::player_text::unknown_tool(
                 &req.name, &names,
             )));
@@ -261,10 +318,12 @@ pub fn serve(bin: PathBuf, a: McpArgs) -> Result<()> {
                 == tokio::runtime::RuntimeFlavor::CurrentThread,
             "the MCP server needs a current-thread runtime"
         );
-        let running = Server(Arc::new(p), Arc::new(meta), tokio::sync::Mutex::new(false))
+        let (p, meta) = (Arc::new(p), Arc::new(meta));
+        let running = Server(p.clone(), meta.clone(), tokio::sync::Mutex::new(false))
             .serve(rmcp::transport::io::stdio())
             .await?;
         running.waiting().await?;
+        crate::record::end(&meta.run, p.game(), p.session(), "client_closed", None);
         Ok(())
     })
 }

@@ -117,6 +117,7 @@ pub fn read_legacy(dir: &Path) -> Result<LegacyRun> {
                 agent_session: w.agent_session.clone(),
                 tool_use_id: None,
             }),
+            session: None,
         });
         steps.push(LegacyStep {
             input: InputRow {
@@ -281,6 +282,7 @@ pub fn insert_legacy(
                 tick_after: s.input.start_tick + s.input.ticks,
                 text: String::new(),
                 dropped_inputs: 0,
+                skills: vec![],
             };
             let buttons: Vec<String> = serde_json::from_str(&s.input.buttons)?;
             apply(

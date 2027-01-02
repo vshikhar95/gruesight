@@ -445,3 +445,104 @@ CREATE TRIGGER closed_run_is_frozen_insert BEFORE INSERT ON runs
 WHEN EXISTS (SELECT 1 FROM runs WHERE closed = 1 AND id = NEW.id)
 BEGIN SELECT RAISE(ABORT, 'closed_run_is_frozen: insert into runs refused, a closed run has this id'); END;
 PRAGMA legacy_alter_table = OFF;
+-- ==== schema version 4 ====
+-- Who played, with what, and how it ended (gruesight issue 64). Tables only: no older row changes, and a run
+-- made before this has none of these rows, which reads as "not recorded". Rows are only ever added. A closed
+-- run may still gain them (a call that was refused, a probe asked after the run).
+
+-- Written by: Rust run store. One player session: calls on a run made under one identity (`src/record.rs`).
+CREATE TABLE player_sessions (
+    run_id          TEXT NOT NULL REFERENCES runs(id),
+    n               INTEGER NOT NULL CHECK (n > 0),
+    kind            TEXT NOT NULL CHECK (kind IN ('model', 'person', 'script', 'unknown')),
+    identity_json   TEXT NOT NULL CHECK (json_valid(identity_json)),
+    identity_sha256 TEXT NOT NULL,
+    started_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    PRIMARY KEY (run_id, n)
+) STRICT;
+
+-- Written by: Rust run store. How a session stopped; a session with no row was interrupted or never said.
+CREATE TABLE session_ends (
+    id           INTEGER PRIMARY KEY,
+    run_id       TEXT NOT NULL,
+    session      INTEGER NOT NULL,
+    reason       TEXT NOT NULL,
+    detail_json  TEXT CHECK (detail_json IS NULL OR json_valid(detail_json)),
+    ended_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    FOREIGN KEY (run_id, session) REFERENCES player_sessions(run_id, n)
+) STRICT;
+
+-- Written by: Rust run store, in the transaction that commits the step.
+CREATE TABLE step_sessions (
+    run_id  TEXT NOT NULL REFERENCES runs(id),
+    seq     INTEGER NOT NULL,
+    session INTEGER NOT NULL,
+    PRIMARY KEY (run_id, seq),
+    FOREIGN KEY (run_id, session) REFERENCES player_sessions(run_id, n)
+) STRICT;
+
+-- Written by: Rust run store. A call that ran nothing: what was sent and why it was refused.
+CREATE TABLE refused_calls (
+    id        INTEGER PRIMARY KEY,
+    run_id    TEXT NOT NULL REFERENCES runs(id),
+    session   INTEGER,                      -- NULL: the call carried no session
+    after_seq INTEGER NOT NULL,             -- the last committed step when it was refused
+    text      TEXT NOT NULL,
+    reason    TEXT NOT NULL,
+    at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+) STRICT;
+
+-- Written by: Rust run store. The prompts and tool lists sessions name by hash, kept once each.
+CREATE TABLE texts (
+    sha256 TEXT PRIMARY KEY,
+    body   TEXT NOT NULL
+) STRICT;
+
+-- Written by: Rust run store. One call of a skill: in its step's transaction, or with no step and no ticks
+-- when it was refused.
+CREATE TABLE skill_calls (
+    id                INTEGER PRIMARY KEY,
+    run_id            TEXT NOT NULL REFERENCES runs(id),
+    step_seq          INTEGER,
+    idx               INTEGER NOT NULL DEFAULT 0 CHECK (idx >= 0),
+    session           INTEGER,
+    typed             TEXT NOT NULL,
+    skill             TEXT NOT NULL,
+    args_json         TEXT NOT NULL CHECK (json_valid(args_json)),
+    targets_json      TEXT CHECK (targets_json IS NULL OR json_valid(targets_json)),
+    tick_start        INTEGER,
+    tick_end          INTEGER,
+    result            TEXT NOT NULL,
+    reason            TEXT,
+    controller_sha256 TEXT,
+    -- reserved for learned controllers; nothing writes them yet
+    weights_before    TEXT,
+    weights_after     TEXT,
+    learning          INTEGER,
+    asked_at          TEXT
+) STRICT;
+
+CREATE TRIGGER player_sessions_append_only_update BEFORE UPDATE ON player_sessions
+BEGIN SELECT RAISE(ABORT, 'append_only: player_sessions'); END;
+CREATE TRIGGER player_sessions_append_only_delete BEFORE DELETE ON player_sessions
+BEGIN SELECT RAISE(ABORT, 'append_only: player_sessions'); END;
+CREATE TRIGGER session_ends_append_only_update BEFORE UPDATE ON session_ends
+BEGIN SELECT RAISE(ABORT, 'append_only: session_ends'); END;
+CREATE TRIGGER session_ends_append_only_delete BEFORE DELETE ON session_ends
+BEGIN SELECT RAISE(ABORT, 'append_only: session_ends'); END;
+CREATE TRIGGER step_sessions_append_only_update BEFORE UPDATE ON step_sessions
+BEGIN SELECT RAISE(ABORT, 'append_only: step_sessions'); END;
+CREATE TRIGGER step_sessions_append_only_delete BEFORE DELETE ON step_sessions
+BEGIN SELECT RAISE(ABORT, 'append_only: step_sessions'); END;
+CREATE TRIGGER refused_calls_append_only_update BEFORE UPDATE ON refused_calls
+BEGIN SELECT RAISE(ABORT, 'append_only: refused_calls'); END;
+CREATE TRIGGER refused_calls_append_only_delete BEFORE DELETE ON refused_calls
+BEGIN SELECT RAISE(ABORT, 'append_only: refused_calls'); END;
+CREATE TRIGGER texts_append_only_update BEFORE UPDATE ON texts
+BEGIN SELECT RAISE(ABORT, 'append_only: texts'); END;
+CREATE TRIGGER texts_append_only_delete BEFORE DELETE ON texts
+BEGIN SELECT RAISE(ABORT, 'append_only: texts'); END;
+CREATE TRIGGER skill_calls_append_only_update BEFORE UPDATE ON skill_calls
+BEGIN SELECT RAISE(ABORT, 'append_only: skill_calls'); END;
+CREATE TRIGGER skill_calls_append_only_delete BEFORE DELETE ON skill_calls
+BEGIN SELECT RAISE(ABORT, 'append_only: skill_calls'); END;

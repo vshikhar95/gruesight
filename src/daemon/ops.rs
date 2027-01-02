@@ -152,6 +152,7 @@ pub(super) fn close_op(h: &mut Holder, reason: &str) -> (Value, Next) {
 /// The view options of one call, as the `Show` that builds its text.
 pub(super) fn show_of(run: &mut Run, view: ViewOpts) -> Result<Show, String> {
     run.invocation = view.invocation.unwrap_or_default();
+    run.session = view.session;
     let v = crate::facts::View::of_run(&run.header, view.strict, view.facts.as_deref())
         .map_err(|e| format!("{e:#}"))?;
     let strict = v.strict;
@@ -304,6 +305,12 @@ pub(super) fn step_op(
         }
     };
     if row.closed {
+        let (conn, id) = h.store();
+        if let Err(e) =
+            crate::store::sessions::refused_call(conn, id, view.session, action, "run_closed")
+        {
+            crate::record::warn("a refused call was not recorded", &e);
+        }
         return (run_closed(h, ctx), Next::Go);
     }
     // (3) The caller is ahead of the store (as after a restore or a fork): refused, nothing runs.
@@ -326,7 +333,9 @@ pub(super) fn step_op(
         (_, Some("help")) => player_text::D_HELP_AS_STEP.text(),
         _ => player_text::fill(player_text::D_READ_NOT_AVAILABLE, &[("action", action)]),
     };
+    run.session = view.session;
     if let Err(u) = classify(run, action, LineClass::Step, &wrong) {
+        run.refused(action, u["text"].as_str().unwrap_or_default());
         return (u, Next::Go);
     }
     let show = match show_of(run, view) {
