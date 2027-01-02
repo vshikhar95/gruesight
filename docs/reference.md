@@ -80,7 +80,7 @@ gruesight act <run-dir> look
 gruesight act <run-dir> quit                       # closes the run
 ```
 
-`new --json` prints one line instead, for scripts: `{"run": "<dir>", "settings": {...}}`. `settings` is every value the run resolved to, whatever file, flag or default it came from (goal, lose, budgets, facts, memory, history, what the player sees). A script that meant to set something compares it here before anyone plays: a config that is wrong or cut off but still valid TOML opens a run without complaint. It is refused under `GRUESIGHT_ROLE`.
+`new --json` prints one line instead, for scripts: `{"run": "<dir>", "settings": {...}}`. `settings` is every value the run resolved to, whatever file, flag or default it came from (goal, lose, budgets, facts, memory, history, what the player sees). A script that meant to set something compares it here before anyone plays: a config that is wrong or cut off but still valid TOML opens a run without complaint. It shows nothing and records no opening observation, so the per-call `--notes` flag does nothing with it. It is refused under `GRUESIGHT_ROLE`.
 
 `new --strict` (also `session --strict`) shows the agent only what was read or derived from the game: the adapter's authored lines, fields and `hint:` lines are hidden, and every later `act` on the run is strict too (`act --strict` forces it for one call). It needs an adapter that labels its content (PROTOCOL.md, "Provenance"); otherwise the text gets a note saying it cannot filter.
 

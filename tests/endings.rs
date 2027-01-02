@@ -289,6 +289,8 @@ fn new_json_reports_the_settings_the_run_got() {
     assert_eq!(out["settings"]["tick_budget"], 20);
     assert_eq!(out["settings"]["lose"], Value::Null);
     assert!(Path::new(out["run"].as_str().unwrap()).is_dir());
+    // the run is left open and playable
+    ok(&["act", out["run"].as_str().unwrap(), "hold right 10"]);
 
     let o = Command::new(BIN)
         .args(args)

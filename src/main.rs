@@ -788,27 +788,26 @@ fn run(mut cli: Cli) -> Result<()> {
             );
             let game = Game::load(&a.game)?;
             let mut run = create_for(&a, None, false, json)?;
-            let mut text: Box<dyn std::io::Write> = if json {
-                Box::new(std::io::sink())
-            } else {
-                Box::new(std::io::stdout().lock())
-            };
-            let mut out = lexicon::tee(&mut text);
-            let show = Show {
-                view: facts::View::new(run.header.strict, facts::Facts::of(&run.header)),
-                notes: notes_reader(&game, &run.header, &a.notes),
-                exp_since_fork: settings::RunSettings::of(&run.header).window
-                    == protocol::Window::Fork,
-                lex: lexicon::current(),
-            };
-            exec(
-                &mut run,
-                Command::Look { json: false },
-                &mut out,
-                &show,
-                true,
-                0,
-            )?;
+            // with --json nobody is shown the opening, so the run records none: the player's first look does
+            if !json {
+                let mut out = std::io::stdout().lock();
+                let mut out = lexicon::tee(&mut out);
+                let show = Show {
+                    view: facts::View::new(run.header.strict, facts::Facts::of(&run.header)),
+                    notes: notes_reader(&game, &run.header, &a.notes),
+                    exp_since_fork: settings::RunSettings::of(&run.header).window
+                        == protocol::Window::Fork,
+                    lex: lexicon::current(),
+                };
+                exec(
+                    &mut run,
+                    Command::Look { json: false },
+                    &mut out,
+                    &show,
+                    true,
+                    0,
+                )?;
+            }
             let dir = run.dir.clone();
             run.finish(false)?;
             if json {
