@@ -145,6 +145,12 @@ fn press_counts_and_releases_a_held_button_first() {
     assert_eq!(rows().len(), 10);
     ok(&["act", &run, "press right 2"]);
     assert_eq!(rows().len(), 14);
+    // the release before a press counts against the cap on one action
+    ok(&["act", &run, "hold right 5"]);
+    let rate = 60;
+    let cap = rate * 600;
+    fails(&["act", &run, &format!("press right --release {}", cap - 1)]);
+    assert_eq!(rows().len(), 15);
 }
 
 #[test]

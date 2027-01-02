@@ -168,12 +168,13 @@ impl Command {
                 wait,
                 ..
             } => u64::from(*max) * (u64::from(*wait) + 2 * u64::from(*release) + u64::from(*press)),
+            // One more release first, if the input before still held the button.
             Command::Press {
                 max,
                 press,
                 release,
                 ..
-            } => u64::from(*max) * (u64::from(*press) + u64::from(*release)),
+            } => u64::from(*max) * (u64::from(*press) + u64::from(*release)) + u64::from(*release),
             _ => 0,
         }
     }
