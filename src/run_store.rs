@@ -482,7 +482,7 @@ impl Run {
             return;
         };
         if let Err(e) =
-            crate::store::sessions::refused_call(&mut st.conn, &st.id, session, line, reason)
+            crate::store::sessions::refused_call(&st.conn, &st.id, session, line, reason)
         {
             crate::record::warn("a refused call was not recorded", &e);
         }

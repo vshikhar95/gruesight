@@ -1583,6 +1583,10 @@ fn autoplay_session<'a>(game: &'a Game, o: &autoplay::Opts) -> record::Who<'a> {
             "exclude_buttons": o.exclude_buttons,
             "allow_menu_buttons": o.allow_menu_buttons,
             "combo": o.combo,
+            "planner_on": o.planner_on.iter().map(|t| format!("{t:?}").to_lowercase()).collect::<Vec<_>>(),
+            "facts": o.facts.map(|f| f.names()),
+            "notes": format!("{:?}", o.notes).to_lowercase(),
+            "keep_invalid_raw": o.keep_invalid_raw,
             "strict": o.strict,
             "auto_advance": o.auto_advance,
         })),
@@ -1728,7 +1732,14 @@ fn act_call(
     if let Some(c) = &notes_cfg {
         lexicon::add_path(&c.path, "<notebook>");
     }
-    let session = record::open(dir, &record::Who::declared("act", who.as_ref(), game));
+    let mut caller = record::Who::declared("act", who.as_ref(), game);
+    // what this call asks to be shown: a run without the new settings takes it from these flags alone
+    caller.limits = Some(serde_json::json!({"call": {
+        "strict": strict, "facts": facts_flag, "notes": na.notes.on(),
+        "notebook": na.notebook.as_deref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy()),
+        "experience_since_fork": since_fork,
+    }}));
+    let session = record::open(dir, &caller);
     let view = daemon::ViewOpts {
         session,
         strict,
@@ -1761,7 +1772,13 @@ fn act_call(
         ));
     }
     // The engine holder: the run lock, the sidecar check, the projection rebuilt from the database, a replay.
-    let mut run = Run::acquire(dir, game, Some(run_store::LOCK_WAIT)).map_err(|e| Fail::of(&e))?;
+    let mut run = Run::acquire(dir, game, Some(run_store::LOCK_WAIT)).map_err(|e| {
+        let f = Fail::of(&e);
+        if f.code == "run_closed" {
+            record::refused(dir, game, session, line, "run_closed");
+        }
+        f
+    })?;
     run.session = session;
     // A lost reply: look the step up again now that the lock is ours (the daemon may have committed it after the
     // first lookup and before it let go), so nothing here depends on the daemon being dead.

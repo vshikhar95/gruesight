@@ -305,6 +305,12 @@ pub(super) fn step_op(
         }
     };
     if row.closed {
+        let (conn, id) = h.store();
+        if let Err(e) =
+            crate::store::sessions::refused_call(conn, id, view.session, action, "run_closed")
+        {
+            crate::record::warn("a refused call was not recorded", &e);
+        }
         return (run_closed(h, ctx), Next::Go);
     }
     // (3) The caller is ahead of the store (as after a restore or a fork): refused, nothing runs.
