@@ -973,7 +973,8 @@ fn told_run(name: &str, cfg: &str) -> (PathBuf, String) {
     )
     .unwrap();
     let (c, t) = (dir.join("runs/cfg/run.toml"), dir.join("runs/cfg/told.txt"));
-    fs::write(&c, cfg).unwrap();
+    // a config that sets nothing is refused, so "no settings" is an empty `[store]` table
+    fs::write(&c, if cfg.is_empty() { "[store]\n" } else { cfg }).unwrap();
     fs::write(&t, "the hero jumps 5 units high\nthe wall is at 40\n").unwrap();
     let out = pt(&[
         "new",

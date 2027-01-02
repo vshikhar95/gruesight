@@ -1650,7 +1650,8 @@ fn run_cfg(name: &str, toml: &str) -> (PathBuf, String) {
 fn run_cfg_with(name: &str, toml: &str, extra: &[&str]) -> (PathBuf, String) {
     let g = game(name);
     let cfg = g.join("run.toml");
-    fs::write(&cfg, toml).unwrap();
+    // a config that sets nothing is refused, so "no settings" is an empty `[store]` table
+    fs::write(&cfg, if toml.is_empty() { "[store]\n" } else { toml }).unwrap();
     let out = pt(&[
         &[
             "new",
