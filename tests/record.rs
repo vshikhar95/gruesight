@@ -152,3 +152,32 @@ fn an_export_says_who_played_and_keeps_the_run_files_as_they_were() {
     assert_eq!(calls[1]["text"], "dance");
     assert!(jsonl(&a.join("observations.jsonl")).len() >= 2);
 }
+
+#[test]
+fn an_export_has_the_notes_written_from_the_run() {
+    let g = game_with_toml("record_notes", &[], "");
+    let run = new_run(&g, &[]);
+    ok(&["act", &run, "hold", "right", "5"]);
+    let nb = g.join("runs/notebook.jsonl");
+    ok(&[
+        "save-note",
+        "--run",
+        &run,
+        "--notebook",
+        nb.to_str().unwrap(),
+        "the pit is at 12",
+    ]);
+    let out = tempfile::tempdir().unwrap();
+    let dir = out.path().join("e");
+    let ws = Path::new(&run).parent().unwrap().to_str().unwrap();
+    let o = pt_env(
+        &["export", &run, dir.to_str().unwrap()],
+        &[("GRUESIGHT_WORKSPACE", ws)],
+        "",
+    );
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let notes = jsonl(&dir.join("notes.jsonl"));
+    assert_eq!(notes.len(), 1);
+    assert_eq!(notes[0]["fact"], "the pit is at 12");
+    assert!(notes[0].get("created").is_none());
+}
