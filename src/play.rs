@@ -1120,10 +1120,26 @@ pub fn run(a: PlayArgs) -> Result<()> {
         }
     }
     if pinned.is_some() {
-        texts.push(("tools", crate::player::tools_text(&tools)));
+        // the definitions the requests carry (`why = true` adds a field to `step`)
+        let sent: Vec<crate::player::ToolDef> = tools
+            .iter()
+            .map(|t| crate::player::ToolDef {
+                name: t.name,
+                description: t.description.clone(),
+                schema: specs
+                    .iter()
+                    .find(|s| s.name.as_str() == t.name)
+                    .map_or_else(|| t.schema.clone(), |s| s.parameters.clone()),
+            })
+            .collect();
+        texts.push(("tools", crate::player::tools_text(&sent)));
     }
     texts.extend(help.map(|h| ("help", h)));
-    let game_dir = a.bind.game.clone();
+    let game_dir = pinned
+        .as_ref()
+        .and_then(Pinned::game)
+        .map(Path::to_path_buf)
+        .or_else(|| a.bind.game.clone());
     let recorded = crate::record::open(
         &run_dir,
         &crate::record::Who {

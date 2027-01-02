@@ -434,6 +434,11 @@ impl Pinned {
         self.conn.as_ref().and_then(Connector::session)
     }
 
+    /// The game directory the binding resolved, when it was given one or the run fixes one.
+    pub fn game(&self) -> Option<&std::path::Path> {
+        self.game.as_deref()
+    }
+
     /// A call this binding refused before it reached the run.
     pub fn record_refused(&self, text: &str, reason: &str) {
         crate::record::refused(
