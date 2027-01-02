@@ -622,7 +622,13 @@ static void perceive_json(int assisted) {
 	pf("{\"tick\":%ld,\"t_ms\":%ld,\"mode\":\"%s\",\"text\":", tick, tick * 1000 / TICK_RATE, assisted ? "assisted" : "blind");
 	perceive_text(assisted);
 	{ static char text[64 * 1101]; size_t n = 0; text[0] = 0;
-	  for (int i = 0; i < obs_lines; i++) n += snprintf(text + n, sizeof text - n, "%s%s", i ? "\n" : "", obs_line[i].text);
+	  /* 64 lines of at most 1099 bytes and their newlines always fit */
+	  for (int i = 0; i < obs_lines; i++) {
+		size_t len = strlen(obs_line[i].text);
+		if (n + len + 2 > sizeof text) break;
+		if (i) text[n++] = '\n';
+		memcpy(text + n, obs_line[i].text, len + 1); n += len;
+	  }
 	  pjs(text); }
 	ps(",\"lines\":[");
 	for (int i = 0; i < obs_lines; i++) {
