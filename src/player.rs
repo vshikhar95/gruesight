@@ -4,6 +4,7 @@
 
 use crate::connector::{Connector, Req};
 use crate::player_text::{self as text, Knobs, PlayerText, Tpl};
+use crate::store::commit::normalise_action;
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -83,6 +84,8 @@ pub struct Pinned {
     /// The pinned note source (`BindArgs::note_source`), handed to the note path with every note written: the CLI under a player role never reads it from the environment.
     note_source: Option<String>,
     note_lock: Mutex<()>,
+    /// The player session (`record::open`), 0 until set; the reflect role has one and no connector.
+    session: AtomicU64,
 }
 
 pub struct ToolDef {
@@ -328,6 +331,7 @@ impl Pinned {
             knobs,
             conn,
             note_lock: Mutex::new(()),
+            session: AtomicU64::new(0),
         })
         .and_then(|p| {
             if p.reflect() && !p.can_write() {
@@ -425,13 +429,16 @@ impl Pinned {
 
     /// The player session this binding's calls belong to.
     pub fn set_session(&self, n: Option<u64>) {
-        if let (Some(c), Some(n)) = (&self.conn, n) {
-            c.set_session(n);
+        if let Some(n) = n {
+            self.session.store(n, Ordering::Relaxed);
+            if let Some(c) = &self.conn {
+                c.set_session(n);
+            }
         }
     }
 
     pub fn session(&self) -> Option<u64> {
-        self.conn.as_ref().and_then(Connector::session)
+        Some(self.session.load(Ordering::Relaxed)).filter(|n| *n > 0)
     }
 
     /// The game directory the binding resolved, when it was given one or the run fixes one.
@@ -478,7 +485,16 @@ impl Pinned {
         match name {
             "step" if self.conn.is_some() => {
                 match parse::<StepArgs>(&args, "step", &["action"], &["action"], text::STEP_HINT) {
-                    Ok(a) => self.conn().step(&a.action, req),
+                    Ok(a) => {
+                        // the connector refuses these itself, so the run never hears of them
+                        let empty = normalise_action(&a.action).is_empty();
+                        if empty {
+                            self.record_refused(&a.action, "empty action");
+                        } else if a.action.chars().count() > 2000 {
+                            self.record_refused(&a.action, "action too long");
+                        }
+                        self.conn().step(&a.action, req)
+                    }
                     Err((m, f)) => {
                         self.record_refused(&args.to_string(), m.as_str());
                         self.fail("step", "usage", &m, f)
@@ -490,18 +506,24 @@ impl Pinned {
                     Ok(NoArgs {}) if name == "look" => self.conn().look(req),
                     Ok(NoArgs {}) => self.conn().help(req),
                     Err((m, f)) => {
+                        self.record_refused(&format!("{name} {args}"), m.as_str());
                         self.fail(if name == "look" { "look" } else { "help" }, "usage", &m, f)
                     }
                 }
             }
-            "save_note" if self.can_write() => self.note_tool("save_note", &args),
-            "replace_note" if self.can_write() => self.note_tool("replace_note", &args),
+            "save_note" if self.can_write() => {
+                self.kept(name, &args, self.note_tool("save_note", &args))
+            }
+            "replace_note" if self.can_write() => {
+                self.kept(name, &args, self.note_tool("replace_note", &args))
+            }
             "list_notes" if self.can_read() => {
                 let _g = self.note_lock.lock().unwrap_or_else(|e| e.into_inner());
-                self.notes(&args)
+                self.kept(name, &args, self.notes(&args))
             }
             _ => {
                 let names: Vec<_> = self.tools().iter().map(|t| t.name).collect();
+                self.record_refused(&format!("{name} {args}"), "unknown tool");
                 self.fail(
                     name,
                     "usage",
@@ -510,6 +532,14 @@ impl Pinned {
                 )
             }
         }
+    }
+
+    /// A note tool's result, recorded when it refused the call.
+    fn kept(&self, tool: &str, args: &Value, out: ToolOut) -> ToolOut {
+        if out.is_error {
+            self.record_refused(&format!("{tool} {args}"), out.text.as_str());
+        }
+        out
     }
 
     /// A three-line error: `error[code]: msg`, what ran, `fix: ...`.
@@ -802,6 +832,7 @@ mod tests {
             fresh: None,
             knobs: Knobs::default(),
             note_lock: Mutex::new(()),
+            session: AtomicU64::new(0),
         }
     }
 

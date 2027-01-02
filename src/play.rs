@@ -1110,7 +1110,13 @@ pub fn run(a: PlayArgs) -> Result<()> {
     let client = Client::new(ep, Opts::default())?;
     let tools = pinned.as_ref().map(Pinned::tools).unwrap_or_default();
     let mut texts = vec![];
-    for m in history.iter().chain(&new) {
+    // what the first request carries: old steps dropped, the told lines appended
+    let first = request_msgs(
+        &history.iter().chain(&new).cloned().collect::<Vec<_>>(),
+        (told_placement == "every_turn").then_some(told.as_str()),
+        ps.history_steps,
+    );
+    for m in &first {
         match m {
             Msg::System(t) => texts.push(("system", t.clone())),
             Msg::User(t) if !texts.iter().any(|(k, _)| *k == "user") => {
@@ -1118,6 +1124,10 @@ pub fn run(a: PlayArgs) -> Result<()> {
             }
             _ => {}
         }
+    }
+    // a resumed run's first user message is the inherited one: its own question is the last
+    if a.after_run() {
+        texts.extend(a.prompt.clone().map(|p| ("prompt", p)));
     }
     if pinned.is_some() {
         // the definitions the requests carry (`why = true` adds a field to `step`)
