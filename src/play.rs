@@ -1172,7 +1172,7 @@ pub fn run(a: PlayArgs) -> Result<()> {
                 "max_turns": a.max_turns, "max_acts": a.max_acts, "max_tool_errors": a.max_tool_errors,
                 "max_tokens": a.max_tokens, "max_cost_usd": a.max_cost_usd, "stop_on": a.stop_on,
                 "allow_unknown_cost": a.allow_unknown_cost, "allow_paid": a.allow_paid,
-                "ask": a.ask, "resume": a.resume.is_some(),
+                "ask": a.ask, "resume": a.resume.is_some(), "binding": a.bind.record_json(),
             })),
             game: game_dir.as_deref(),
             ..Default::default()

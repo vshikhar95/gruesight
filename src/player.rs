@@ -64,6 +64,17 @@ pub struct BindArgs {
     pub note_source: Option<String>,
 }
 
+impl BindArgs {
+    /// The binding flags that shape what a player is shown or offered, for the session record. A run with the
+    /// new header fields fixes most of these itself; an older run takes them from here alone.
+    pub fn record_json(&self) -> Value {
+        json!({
+            "role": self.role, "memory_write": self.memory_write, "notes_mode": self.notes_mode,
+            "experience_since_fork": self.experience_since_fork, "strict": self.strict, "facts": self.facts,
+        })
+    }
+}
+
 pub struct Pinned {
     bin: PathBuf,
     run: PathBuf,

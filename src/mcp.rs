@@ -34,6 +34,7 @@ struct Meta {
     model: Option<String>,
     flags: Option<String>,
     prompt: Option<serde_json::Value>,
+    binding: serde_json::Value,
 }
 
 /// The third field is true once surface.json has been attempted. It is written lazily by whichever comes first: `initialized` (legacy
@@ -78,6 +79,7 @@ fn open_session(p: &Pinned, m: &Meta, client: &serde_json::Value, help: Option<S
         },
         texts,
         game: p.game(),
+        limits: Some(serde_json::json!({"binding": m.binding})),
         ..Default::default()
     };
     p.set_session(crate::record::open(&m.run, &who));
@@ -296,6 +298,7 @@ pub fn serve(bin: PathBuf, a: McpArgs) -> Result<()> {
         })
         .transpose()?;
     let meta = Meta {
+        binding: a.bind.record_json(),
         run: a
             .bind
             .run
