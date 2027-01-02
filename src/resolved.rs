@@ -2,7 +2,7 @@
 //! from. Two runs that differ in what a player could do or read differ here. The goal, loss and budgets are
 //! the run row's; the rest is the header's and the config copy's, with each default filled in.
 
-use crate::protocol::{MemWrite, Mode, Window};
+use crate::protocol::{MemWrite, Mode, NoteFilter, Window};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -25,6 +25,11 @@ pub struct ResolvedSettings {
     pub memory_read: bool,
     pub memory_write: MemWrite,
     pub notes_shown: usize,
+    /// The notebook the run fixes: relative to the runs folder as configured, or to the workspace. `None` is
+    /// the game's own notebook.
+    pub notebook: Option<String>,
+    /// Which notes of that notebook a player is shown.
+    pub note_filter: Option<NoteFilter>,
     pub preset: Option<String>,
     pub told_placement: String,
     pub why: bool,
@@ -64,6 +69,11 @@ pub fn resolved_settings(dir: &Path, game: Option<&Path>) -> Result<ResolvedSett
         memory_read: s.read,
         memory_write: s.write,
         notes_shown: s.shown,
+        notebook: s
+            .notebook
+            .as_deref()
+            .map(|n| portable(&workspace, Path::new(n))),
+        note_filter: s.filter,
         preset: header.preset.clone(),
         told_placement: play.told_placement,
         why: play.why,
@@ -76,10 +86,33 @@ pub fn resolved_settings(dir: &Path, game: Option<&Path>) -> Result<ResolvedSett
     })
 }
 
+/// A notebook's name without this machine's folders: a relative path as it is, an absolute one from the
+/// workspace, else the file's own name.
+fn portable(workspace: &Path, notebook: &Path) -> String {
+    let short = match notebook.strip_prefix(workspace) {
+        Ok(inside) => inside,
+        Err(_) if notebook.is_relative() => notebook,
+        Err(_) => Path::new(notebook.file_name().unwrap_or_default()),
+    };
+    short.to_string_lossy().into_owned()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::store::real_run::{fresh, game};
+
+    #[test]
+    fn a_notebook_name_keeps_its_folder_inside_the_workspace_and_no_other_path() {
+        let ws = Path::new("/home/u/ws");
+        let name = |p: &str| portable(ws, Path::new(p));
+        assert_eq!(
+            name("/home/u/ws/experiments/g/e/n.jsonl"),
+            "experiments/g/e/n.jsonl"
+        );
+        assert_eq!(name("arm-a.jsonl"), "arm-a.jsonl");
+        assert_eq!(name("/elsewhere/private/n.jsonl"), "n.jsonl");
+    }
 
     #[test]
     fn a_run_made_with_no_settings_resolves_to_every_default() {
