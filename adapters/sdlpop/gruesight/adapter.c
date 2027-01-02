@@ -281,6 +281,14 @@ static void one_frame(int *reason, int *prev_level) {
 	}
 }
 
+/* Whether the message under the room is the level's name. show_level() and show_time() leave the same
+ * timers; only is_show_time tells them apart, and only while the message is new: later it also marks a
+ * time that is still waiting to be shown. */
+static int message_is_level;
+static void note_message(void) {
+	if (text_time_remaining > 0 && text_time_remaining >= text_time_total - 1) message_is_level = is_show_time;
+}
+
 /* Advance one tick with the given held buttons. */
 static void do_tick(unsigned held) {
 	long t = tick + 1;
@@ -312,6 +320,7 @@ static void do_tick(unsigned held) {
 			reason = 3;
 		}
 	}
+	note_message();
 	/* held_prev updates only after the tick so presses are edges */
 	held_prev = held;
 	tick = t;
@@ -380,6 +389,12 @@ static void state_dump_op(void) {
 static int tt(int room, int row, int col) { return level.fg[(room - 1) * 30 + row * 10 + col] & 0x1f; }
 static int tm(int room, int row, int col) { return level.bg[(room - 1) * 30 + row * 10 + col]; }
 
+/* What is drawn, not what is there (seg008.c get_tile_to_draw, get_loose_frame): a pressed opener
+ * is drawn as plain floor while its door is held, and a loose floor moves only on some of its
+ * modifier bits. */
+static int opener_down(int t, int m) { return t == tiles_15_opener && get_doorlink_timer(m) > 1; }
+static int loose_shaking(int m) { return get_loose_frame((byte)m) != 0; }
+
 /* The game opens and then shuts every level door in the start room when a level loads (find_start_level_door),
  * so a level door there is the way the Prince came in, not an exit. Read from the level's own start room. */
 static int is_entry_door(int room, int t) { return t == tiles_16_level_door_left && room == level.start_room; }
@@ -390,8 +405,8 @@ static char cell_char(int room, int t, int m) {
 		case tiles_26_lattice_down: case tiles_27_lattice_small: case tiles_28_lattice_left: case tiles_29_lattice_right: return '.';
 		case tiles_2_spike: return '^'; case tiles_3_pillar: case tiles_8_bigpillar_bottom: case tiles_25_lattice_pillar: return 'p';
 		case tiles_4_gate: return m == 0 ? 'g' : m >= 188 ? 'G' : '/';
-		case tiles_15_opener: return 'x'; case tiles_6_closer: return 'v';
-		case tiles_10_potion: return 'P'; case tiles_11_loose: return m ? 'L' : '_'; case tiles_13_mirror: return 'm';
+		case tiles_15_opener: return opener_down(t, m) ? '_' : 'x'; case tiles_6_closer: return 'v';
+		case tiles_10_potion: return 'P'; case tiles_11_loose: return loose_shaking(m) ? 'L' : '_'; case tiles_13_mirror: return 'm';
 		case tiles_16_level_door_left: case tiles_17_level_door_right: return room == level.start_room ? 'D' : 'E';
 		case tiles_18_chomper: return 'C'; case tiles_20_wall: return '#'; case tiles_21_skeleton: return 'k'; case tiles_22_sword: return 'S';
 		default: return '_';
@@ -408,10 +423,10 @@ static const char *tile_noun(int room, int t, int m) {
 		case tiles_2_spike: return "spikes";
 		case tiles_4_gate: return m == 0 ? "closed gate" : m >= 188 ? "open gate" : "moving gate";
 		/* the two plates are drawn differently; what each does has to be found out */
-		case tiles_6_closer: return "flat pressure plate"; case tiles_15_opener: return "raised pressure plate";
+		case tiles_6_closer: return "flat pressure plate"; case tiles_15_opener: return opener_down(t, m) ? NULL : "raised pressure plate";
 		case tiles_10_potion: return NULL; /* handled by caller */
 		/* a loose floor is drawn exactly like any floor until it starts to shake */
-		case tiles_11_loose: return m ? "shaking floor" : NULL; case tiles_13_mirror: return "mirror";
+		case tiles_11_loose: return loose_shaking(m) ? "shaking floor" : NULL; case tiles_13_mirror: return "mirror";
 		case tiles_16_level_door_left:
 			if (is_entry_door(room, t)) return m >= 43 ? "entry door (open, it shuts behind you)" : "entry door (shut)";
 			return m >= 43 ? "open level exit door" : "closed level exit door";
@@ -464,7 +479,7 @@ static const char *bottom_message(void) {
 	if (text_time_remaining <= 0) return NULL;
 	if (text_time_total == 288 || text_time_total == 36) return "Press Button to Continue";
 	if (text_time_total != 24 && text_time_total != 12) return NULL;
-	if (is_show_time) { /* show_level(): the time comes after it */
+	if (message_is_level) { /* the time comes after it */
 		int n = current_level == 13 ? custom->level_13_level_number : current_level;
 		snprintf(b, sizeof b, "LEVEL %d", n);
 	} else if (rem_min > 1) snprintf(b, sizeof b, "%d MINUTES LEFT", rem_min);
@@ -770,6 +785,7 @@ static void handle(jv *req) {
 		if (n < 1 || n > 14) { send_err(cur_id, "bad_request", "start must be a level number 1..14"); return; }
 		start_n = n;
 		start_run();
+		note_message();
 		ob_reset(); ps("{\"tick\":0,\"events\":[");
 		for (int i = 0; i < nev; i++) { pf("%s{\"tick\":0,\"kind\":", i ? "," : ""); pjs(evs[i].kind); pf(",\"data\":%s}", evs[i].data); }
 		ps("]}"); reply(); return;

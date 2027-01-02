@@ -1,7 +1,7 @@
 # `gruesight adapter fetch sdlpop`: SDLPoP at this commit, plus the files beside this one.
 upstream = "https://github.com/NagyD/SDLPoP"
 commit = "f7be2e939375d369d26e1d10bcdd5ca74d3002a2"
-tree = "e1fbe5b32bb5d9fb51333879dd02ad2eb68a2904"
+tree = "18f1410512c1ccfc188a5a6ad20aa913f694fd31"
 
 [needs]   # on the machine that builds and plays it; `gruesight doctor` checks this
 programs = ["cc", "pkg-config"]
