@@ -56,7 +56,12 @@ fn open_session(p: &Pinned, m: &Meta, client: &serde_json::Value, help: Option<S
     }
     let name = client["name"].as_str();
     let who = crate::record::Who {
-        kind: crate::record::Kind::Model,
+        // any program can speak MCP: only a declared model makes the player one
+        kind: if m.model.is_some() {
+            crate::record::Kind::Model
+        } else {
+            crate::record::Kind::Unknown
+        },
         driver: "mcp",
         client: name.map(|n| crate::record::Client {
             name: n.into(),
@@ -212,6 +217,7 @@ impl ServerHandler for Server {
         tokio::task::yield_now().await;
         let names: Vec<&str> = self.0.tools().iter().map(|t| t.name).collect();
         if !names.contains(&&*req.name) {
+            self.0.record_refused(&req.name, "unknown tool");
             return Err(protocol_error(crate::player_text::unknown_tool(
                 &req.name, &names,
             )));

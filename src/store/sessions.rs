@@ -78,21 +78,20 @@ pub fn end_session(
     })
 }
 
-/// A call that ran nothing. `after_seq` is read here: the run's last committed step.
+/// A call that ran nothing. `after_seq` is read here: the run's last committed step. One statement, so it needs
+/// no transaction of its own.
 pub fn refused_call(
-    c: &mut Connection,
+    c: &Connection,
     run: &str,
     session: Option<u64>,
     text: &str,
     reason: &str,
 ) -> Result<()> {
-    write_tx(c, |tx| {
-        tx.execute(
-            "INSERT INTO refused_calls (run_id, session, after_seq, text, reason) SELECT id, ?2, head_seq, ?3, ?4 FROM runs WHERE id = ?1",
-            params![run, session, text, reason],
-        )?;
-        Ok(())
-    })
+    c.execute(
+        "INSERT INTO refused_calls (run_id, session, after_seq, text, reason) SELECT id, ?2, head_seq, ?3, ?4 FROM runs WHERE id = ?1",
+        params![run, session, text, reason],
+    )?;
+    Ok(())
 }
 
 pub(super) fn insert_skill_call(

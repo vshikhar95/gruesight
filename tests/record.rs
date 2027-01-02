@@ -181,3 +181,17 @@ fn an_export_has_the_notes_written_from_the_run() {
     assert_eq!(notes[0]["fact"], "the pit is at 12");
     assert!(notes[0].get("created").is_none());
 }
+
+#[test]
+fn a_step_on_a_closed_run_is_kept_and_asking_to_see_more_is_another_session() {
+    let g = game_with_toml("record_closed", &[], "");
+    let run = new_run(&g, &[]);
+    ok(&["act", &run, "hold", "right", "5"]);
+    ok(&["act", "--strict", &run, "hold", "right", "5"]);
+    assert_eq!(rows(&run, SESSIONS).len(), 2);
+    ok(&["close", "--reason", "quit", &run]);
+    err(&["act", &run, "hold", "right", "9"]);
+    let refused = rows(&run, REFUSED);
+    assert_eq!(refused.len(), 1);
+    assert_eq!(refused[0][2], "hold right 9");
+}

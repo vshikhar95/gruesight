@@ -119,6 +119,9 @@ fn binary_sha(workspace: &Path) -> Option<String> {
     if let Ok(text) = std::fs::read_to_string(&cache)
         && let Some((have, sha)) = text.trim_end().rsplit_once(' ')
         && have == key
+        // a file another process is still writing holds part of a hash
+        && sha.len() == 64
+        && sha.bytes().all(|b| b.is_ascii_hexdigit())
     {
         return Some(sha.to_owned());
     }
@@ -226,9 +229,8 @@ pub fn end(
 
 /// A call that ran nothing.
 pub fn refused(dir: &Path, game: Option<&Path>, session: Option<u64>, text: &str, reason: &str) {
-    let res = database(dir, game).and_then(|(mut c, id)| {
-        crate::store::sessions::refused_call(&mut c, &id, session, text, reason)
-    });
+    let res = database(dir, game)
+        .and_then(|(c, id)| crate::store::sessions::refused_call(&c, &id, session, text, reason));
     if let Err(e) = res {
         warn("a refused call was not recorded", &e);
     }
