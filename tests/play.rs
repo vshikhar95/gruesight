@@ -2234,3 +2234,31 @@ fn play_records_who_played_and_how_it_ended() {
         "1"
     );
 }
+
+#[test]
+fn the_recorded_tool_list_is_the_one_the_model_got() {
+    let dir = told_run("record_why", "[store]\nwhy = true\n");
+    let _stop = Stop(dir.1.clone());
+    let (base, seen) = mock(vec![]);
+    let out = play(&dir.1, &dir.0, &base, &[]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let c = rusqlite::Connection::open(Path::new(&dir.1).parent().unwrap().join("gruesight.db"))
+        .unwrap();
+    let tools: String = c
+        .query_row(
+            "SELECT body FROM texts WHERE sha256 = (SELECT json_extract(identity_json, '$.prompts.tools') FROM player_sessions)",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(tools.contains("why this action"), "{tools}");
+    assert!(
+        seen.lock().unwrap()[0]
+            .to_string()
+            .contains("why this action")
+    );
+}

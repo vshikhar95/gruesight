@@ -72,6 +72,7 @@ fn open_session(p: &Pinned, m: &Meta, client: &serde_json::Value, help: Option<S
             "unknown"
         },
         texts,
+        game: p.game(),
         ..Default::default()
     };
     p.set_session(crate::record::open(&m.run, &who));
@@ -316,7 +317,7 @@ pub fn serve(bin: PathBuf, a: McpArgs) -> Result<()> {
             .serve(rmcp::transport::io::stdio())
             .await?;
         running.waiting().await?;
-        crate::record::end(&meta.run, None, p.session(), "client_closed", None);
+        crate::record::end(&meta.run, p.game(), p.session(), "client_closed", None);
         Ok(())
     })
 }
