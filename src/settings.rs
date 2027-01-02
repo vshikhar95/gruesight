@@ -951,6 +951,18 @@ pub fn parse_config(raw: &[u8], what: &str) -> Result<RunConfig> {
 pub fn load_config(path: &Path) -> Result<LoadedConfig> {
     let raw = std::fs::read(path).with_context(|| format!("reading config {}", path.display()))?;
     let cfg = parse_config(&raw, &path.display().to_string())?;
+    // A config that sets nothing is a file that was cut short or not yet written (another process replacing
+    // it), and a run made from it would silently play with no goal, budget or rules.
+    if std::str::from_utf8(&raw)
+        .ok()
+        .and_then(|t| t.parse::<toml::Table>().ok())
+        .is_some_and(|t| t.is_empty())
+    {
+        bail!(
+            "{}: the config sets nothing (an empty or half-written file); leave --config out to run without one",
+            path.display()
+        );
+    }
     if cfg.data_policy.values().any(|p| !p.view || !p.store) {
         eprintln!(
             "note: {}: [data_policy] `view` and `store` are no longer settings: the run keeps and shows what the model writes",
@@ -1831,8 +1843,8 @@ mod tests {
     #[test]
     fn check_config_defaults_match_runtime_paths() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("empty.toml");
-        std::fs::write(&path, "").unwrap();
+        let path = dir.path().join("defaults.toml");
+        std::fs::write(&path, "[store]\n").unwrap();
         let checked = check_config(&path).unwrap().store;
 
         let new_run = crate::store::runs::NewRun::default();

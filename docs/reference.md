@@ -98,7 +98,7 @@ Runs are pinned to the game commit they were created on. `new`/`session` refuse 
 
 ### A goal, a loss and limits
 
-A run can be told what ends it. The settings go in the `[store]` table of its config (`new`, `session`, `fork` and `autoplay` take `--config FILE`):
+A run can be told what ends it. The settings go in the `[store]` table of its config (`new`, `session`, `fork` and `autoplay` take `--config FILE`; a file that sets nothing, such as an empty or half-written one, is refused):
 
 ```toml
 [store]

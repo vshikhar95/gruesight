@@ -285,6 +285,8 @@ fn precedence_is_flag_over_config_over_preset_over_default_and_the_config_is_has
             "[limits]\nexperience_window_flights = 6\n",
             "never had an effect",
         ),
+        ("empty.toml", "", "sets nothing"),
+        ("comments.toml", "# goal to come\n\n", "sets nothing"),
     ] {
         let p = write(&c, name, text);
         let e = err(&["new", g.to_str().unwrap(), "--config", p.to_str().unwrap()]);

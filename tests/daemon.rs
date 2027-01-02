@@ -320,6 +320,12 @@ fn set_flags(g: &Path, flags: &[&str]) {
 /// A run created with a config holding `store_toml` (a `[store]` table).
 fn new_run_cfg(g: &Path, store_toml: &str) -> String {
     let cfg = g.join("run.toml");
+    // a config that sets nothing is refused, so "no store settings" is an empty table
+    let store_toml = if store_toml.is_empty() {
+        "[store]\n"
+    } else {
+        store_toml
+    };
     fs::write(&cfg, store_toml).unwrap();
     ok(&[
         "new",
