@@ -2,7 +2,7 @@
 //! from. Two runs that differ in what a player could do or read differ here. The goal, loss and budgets are
 //! the run row's; the rest is the header's and the config copy's, with each default filled in.
 
-use crate::protocol::{MemWrite, Mode, NoteFilter, Window};
+use crate::protocol::{MemWrite, Mode, NoteFilter, Who, Window};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -31,6 +31,14 @@ pub struct ResolvedSettings {
     /// Which notes of that notebook a player is shown.
     pub note_filter: Option<NoteFilter>,
     pub preset: Option<String>,
+    /// The models the run declares: who plays and who writes notes.
+    pub who: Option<Who>,
+    /// The hash of the told lines the run was given in place of the adapter's.
+    pub told_override_sha256: Option<String>,
+    /// `mcp`, `cli`, `tool_loop` or `none`.
+    pub transport: String,
+    pub step_deadline_secs: u64,
+    pub rebuild_secs: u64,
     pub told_placement: String,
     pub why: bool,
     pub history_steps: Option<usize>,
@@ -52,6 +60,7 @@ pub fn resolved_settings(dir: &Path, game: Option<&Path>) -> Result<ResolvedSett
     let s = crate::settings::RunSettings::of(&header);
     let play = crate::settings::play_settings(dir)?;
     let (continue_until_budget, max_resumes) = crate::settings::resume_settings(dir)?;
+    let (step_deadline_secs, rebuild_secs) = crate::settings::daemon_timing(dir);
     Ok(ResolvedSettings {
         goal: row.ends.goal,
         goal_text: row.ends.goal_text,
@@ -75,6 +84,15 @@ pub fn resolved_settings(dir: &Path, game: Option<&Path>) -> Result<ResolvedSett
             .map(|n| portable(&workspace, Path::new(n))),
         note_filter: s.filter,
         preset: header.preset.clone(),
+        who: header.who.clone(),
+        told_override_sha256: header
+            .told_override
+            .as_ref()
+            .map(|t| serde_json::to_vec(t).map(|b| crate::notebook::sha_hex(&b)))
+            .transpose()?,
+        transport: row.transport,
+        step_deadline_secs,
+        rebuild_secs,
         told_placement: play.told_placement,
         why: play.why,
         history_steps: play.history_steps,
