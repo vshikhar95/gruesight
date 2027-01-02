@@ -17,6 +17,7 @@
       "minimum": 1
     }
   },
+  "additionalProperties": false,
   "required": [
     "frames"
   ]

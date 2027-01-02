@@ -106,3 +106,49 @@ fn a_session_command_records_one_session_and_its_refused_line() {
     assert_eq!(rows(&run, STEPS), [["1", "1"], ["2", "1"]]);
     assert_eq!(rows(&run, REFUSED), [["1", "1", "dance"]]);
 }
+
+#[test]
+fn an_export_says_who_played_and_keeps_the_run_files_as_they_were() {
+    let g = game_with_toml("record_export", &[], "");
+    let run = new_run(&g, &[]);
+    ok(&["act", "--as", "person", &run, "hold", "right", "5"]);
+    err(&["act", &run, "dance"]);
+    let out = tempfile::tempdir().unwrap();
+    let export = |name: &str| {
+        let dir = out.path().join(name);
+        let ws = Path::new(&run).parent().unwrap().to_str().unwrap();
+        let o = pt_env(
+            &["export", &run, dir.to_str().unwrap()],
+            &[("GRUESIGHT_WORKSPACE", ws)],
+            "",
+        );
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        (dir, String::from_utf8(o.stdout).unwrap().trim().to_owned())
+    };
+    let (a, sha) = export("a");
+    let (b, _) = export("b");
+    let manifest: Value =
+        serde_json::from_str(&std::fs::read_to_string(a.join("export.json")).unwrap()).unwrap();
+    assert_eq!(
+        (manifest["format"].as_u64(), manifest["run_sha256"].as_str()),
+        (Some(2), Some(sha.as_str()))
+    );
+    for f in manifest["files"].as_array().unwrap() {
+        let name = f["name"].as_str().unwrap();
+        assert_eq!(
+            std::fs::read(a.join(name)).unwrap(),
+            std::fs::read(b.join(name)).unwrap(),
+            "{name}"
+        );
+    }
+    assert_eq!(manifest["files"].as_array().unwrap().len(), 11);
+    let sessions = jsonl(&a.join("sessions.jsonl"));
+    assert_eq!(sessions[0]["kind"], "person");
+    let calls = jsonl(&a.join("calls.jsonl"));
+    assert_eq!(
+        (calls[0]["type"].as_str(), calls[0]["session"].as_u64()),
+        (Some("step"), Some(1))
+    );
+    assert_eq!(calls[1]["text"], "dance");
+    assert!(jsonl(&a.join("observations.jsonl")).len() >= 2);
+}
