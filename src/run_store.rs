@@ -461,6 +461,20 @@ impl Run {
         }
     }
 
+    /// A skill call that ran nothing: stored now, with no step. A failure is a warning.
+    #[allow(dead_code)] // the first skill is `do` (issue 51)
+    pub fn refused_skill(&mut self, call: &crate::store::sessions::SkillCall) {
+        let session = self.session;
+        let Some(st) = self.store.as_mut() else {
+            return;
+        };
+        if let Err(e) =
+            crate::store::sessions::refused_skill_call(&mut st.conn, &st.id, session, call)
+        {
+            crate::record::warn("a refused skill call was not recorded", &e);
+        }
+    }
+
     /// Record a call that ran nothing. A failure is a warning.
     pub fn refused(&mut self, line: &str, reason: &str) {
         let session = self.session;

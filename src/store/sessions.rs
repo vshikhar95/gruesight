@@ -111,6 +111,20 @@ pub(super) fn insert_skill_call(
     Ok(())
 }
 
+/// A skill call that ran nothing and made no step: an unknown skill, a missing target, a stop before its
+/// first input.
+#[allow(dead_code)] // the first skill is `do` (issue 51)
+pub fn refused_skill_call(
+    c: &mut Connection,
+    run: &str,
+    session: Option<u64>,
+    call: &SkillCall,
+) -> Result<()> {
+    write_tx(c, |tx| {
+        Ok(insert_skill_call(tx, run, None, 0, session, call)?)
+    })
+}
+
 /// A fork keeps who made the steps it inherits: the parent's sessions up to the latest of them, and their steps.
 pub(super) fn copy_for_fork(
     tx: &Transaction,
