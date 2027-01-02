@@ -659,7 +659,8 @@ fn exec(pinned: &Pinned, c: &ToolCall) -> ToolOut {
     let name = c.function.name.as_str();
     match &c.function.invalid_arguments {
         None => pinned.call(name, &Value::Object(c.function.arguments.clone())),
-        Some(_) => {
+        Some(raw) => {
+            pinned.record_refused(&format!("{name} {raw}"), "the arguments are not JSON");
             let t = pinned.tick().ok();
             let ts = t.map_or("?".into(), |t| t.to_string());
             ToolOut {
@@ -707,6 +708,8 @@ struct Session<'a> {
     exhausted: bool,
     specs: &'a [ToolDefinition],
     model_reported: Option<String>,
+    /// The host that served the last reply, where the provider names it (OpenRouter's `provider`).
+    host_reported: Option<String>,
     totals: Totals,
     /// The reminders sent (`remind`).
     resumes: u64,
@@ -783,6 +786,9 @@ fn run_loop(
         let model = reply.origin.response_model.clone();
         if model.is_some() {
             s.model_reported = model.clone();
+        }
+        if let Some(h) = reply.raw.get("provider").and_then(Value::as_str) {
+            s.host_reported = Some(h.into());
         }
         let finish = reply.finish_reason().map(finish_name);
         let reasoning = reasoning_of(&reply.choice);
@@ -1051,6 +1057,7 @@ pub fn run(a: PlayArgs) -> Result<()> {
     let mut why = ps.why;
     let (mut told_placement, mut told, history_steps) =
         (ps.told_placement, String::new(), ps.history_steps);
+    let mut help = None;
     let new = if let (Some(pinned), false) = (&pinned, a.after_run()) {
         let (system, user) = prompts(&a, &specs, pinned.knobs())?;
         if told_placement != "help" && specs.iter().any(|t| t.name == "help") {
@@ -1062,8 +1069,9 @@ pub fn run(a: PlayArgs) -> Result<()> {
         if why {
             add_why_field(&mut specs);
         }
-        if let Err(e) = write_surface(pinned, &a, &model, &specs, &system, &user) {
-            eprintln!("gruesight play: surface.json not written: {e:#}");
+        match write_surface(pinned, &a, &model, &specs, &system, &user) {
+            Ok(h) => help = Some(h).filter(|h| !h.is_empty()),
+            Err(e) => eprintln!("gruesight play: surface.json not written: {e:#}"),
         }
         vec![Msg::System(system), Msg::User(user)]
     } else {
@@ -1100,6 +1108,53 @@ pub fn run(a: PlayArgs) -> Result<()> {
     };
     let stop_on = stop_events(&run_dir, &a.stop_on)?;
     let client = Client::new(ep, Opts::default())?;
+    let tools = pinned.as_ref().map(Pinned::tools).unwrap_or_default();
+    let mut texts = vec![];
+    for m in history.iter().chain(&new) {
+        match m {
+            Msg::System(t) => texts.push(("system", t.clone())),
+            Msg::User(t) if !texts.iter().any(|(k, _)| *k == "user") => {
+                texts.push(("user", t.clone()))
+            }
+            _ => {}
+        }
+    }
+    if pinned.is_some() {
+        texts.push(("tools", crate::player::tools_text(&tools)));
+    }
+    texts.extend(help.map(|h| ("help", h)));
+    let game_dir = a.bind.game.clone();
+    let recorded = crate::record::open(
+        &run_dir,
+        &crate::record::Who {
+            kind: crate::record::Kind::Model,
+            driver: "play",
+            client: Some(crate::record::Client {
+                name: "gruesight-play".into(),
+                version: Some(env!("CARGO_PKG_VERSION").into()),
+            }),
+            model: Some(crate::record::Model {
+                asked: model.clone(),
+                provider: Some(a.provider.clone()),
+                server: url_host(&client.endpoint.base_url),
+                host_pinned: a.host.clone(),
+                reasoning: a.reasoning.clone(),
+            }),
+            source: "observed",
+            texts,
+            limits: Some(json!({
+                "max_turns": a.max_turns, "max_acts": a.max_acts, "max_tool_errors": a.max_tool_errors,
+                "max_tokens": a.max_tokens, "max_cost_usd": a.max_cost_usd, "stop_on": a.stop_on,
+                "allow_unknown_cost": a.allow_unknown_cost, "allow_paid": a.allow_paid,
+                "ask": a.ask, "resume": a.resume.is_some(),
+            })),
+            game: game_dir.as_deref(),
+            ..Default::default()
+        },
+    );
+    if let Some(p) = &pinned {
+        p.set_session(recorded);
+    }
     let mut s = Session {
         a: &a,
         pinned: pinned.as_ref(),
@@ -1111,6 +1166,7 @@ pub fn run(a: PlayArgs) -> Result<()> {
         exhausted: false,
         specs: &specs,
         model_reported: None,
+        host_reported: None,
         totals: Totals::default(),
         resumes: 0,
         told_every_turn: (told_placement == "every_turn").then_some(told.clone()),
@@ -1126,6 +1182,27 @@ pub fn run(a: PlayArgs) -> Result<()> {
         Err(e) => format!("error: {e:#}"),
     };
     let end_tick = tick();
+    // the reason only: an error's text can hold a URL or a path
+    let (ended, status) = match &res {
+        Ok(r) => (r.as_str(), None),
+        Err(e) => (
+            "error",
+            match e.downcast_ref::<LlmError>() {
+                Some(LlmError::Status { status, .. }) => Some(*status),
+                _ => None,
+            },
+        ),
+    };
+    crate::record::end(
+        &s.run_dir,
+        a.bind.game.as_deref(),
+        recorded,
+        ended,
+        Some(json!({
+            "model_used": s.model, "model_served": s.model_reported, "host_served": s.host_reported,
+            "provider_status": status, "requests": s.totals.requests,
+        })),
+    );
     let t = &s.totals;
     let mut seg = json!({
         "from_tick": from_tick, "provider": a.provider, "base_url": client.endpoint.base_url, "api_key_env": client.endpoint.key_env, "reasoning": a.reasoning, "host": a.host, "model_requested": a.model, "model_used": s.model, "models_skipped": s.skipped.iter().map(|(m, r)| json!({"model": m, "reason": r})).collect::<Vec<_>>(), "model_reported": s.model_reported,
@@ -1223,7 +1300,7 @@ fn write_surface(
     specs: &[ToolDefinition],
     system: &str,
     user: &str,
-) -> Result<()> {
+) -> Result<String> {
     let tools = pinned.tools();
     let mut help = String::new();
     if tools.iter().any(|t| t.name == "help") {
@@ -1259,7 +1336,7 @@ fn write_surface(
     v["isolation"] = json!(if seen == expected { "pass" } else { "fail" });
     v["tool_names_seen"] = surface::field(json!(seen));
     surface::write(&a.bind.run, &v)?;
-    Ok(())
+    Ok(help)
 }
 
 fn clone_bind(b: &BindArgs) -> BindArgs {

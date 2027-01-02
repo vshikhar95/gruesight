@@ -116,6 +116,9 @@ pub struct ViewOpts {
     /// The client's command line and agent session (the call runs in this process).
     #[serde(default)]
     pub invocation: Option<Invocation>,
+    /// The caller's player session (`player_sessions.n`).
+    #[serde(default)]
+    pub session: Option<u64>,
 }
 
 fn default_read() -> String {

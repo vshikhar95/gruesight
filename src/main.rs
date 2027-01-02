@@ -41,9 +41,9 @@ mod prompt;
 mod protocol;
 mod provenance;
 mod recap;
+mod record;
 mod remind;
 mod render;
-#[allow(dead_code)] // until the session record reads it (issue 64)
 mod resolved;
 mod run;
 mod run_store;
@@ -341,7 +341,13 @@ enum Cmd {
     /// An LLM plays one run through a tool loop (see PROTOCOL.md).
     Play(play::PlayArgs),
     /// Start a run and read commands from stdin (EOF detaches, `quit` closes the run).
-    Session(NewArgs),
+    Session {
+        #[command(flatten)]
+        new: NewArgs,
+        /// Who is playing, for the record: `person`, `script` or `model:<id>` (default: unknown).
+        #[arg(long = "as", value_name = "WHO")]
+        who: Option<record::Declared>,
+    },
     /// Start a run, print it and its first perception, and detach (continue with `act`).
     New(NewArgs),
     /// Resume a run by replaying it, apply one command, print the result, detach.
@@ -362,6 +368,9 @@ enum Cmd {
         /// EXPERIENCE lines use only this fork's own flights (takeoff after the fork tick). Perception otherwise unchanged.
         #[arg(long)]
         experience_since_fork: bool,
+        /// Who is calling, for the record: `person`, `script` or `model:<id>` (default: unknown).
+        #[arg(long = "as", value_name = "WHO")]
+        who: Option<record::Declared>,
         /// Write the call's outcome (ran, of, ticks, error code) as one JSON object to this file; for connectors.
         #[arg(long, hide = true)]
         envelope: Option<PathBuf>,
@@ -748,7 +757,7 @@ fn run(mut cli: Cli) -> Result<()> {
             progress.as_deref(),
             budget_ticks,
         ),
-        Cmd::Session(a) => session(a),
+        Cmd::Session { new, who } => session(new, who),
         // the one place the process environment is written: single-threaded here, before any client or runtime
         Cmd::Play(a) => {
             player::reject_stale_role_env()?;
@@ -803,6 +812,7 @@ fn run(mut cli: Cli) -> Result<()> {
             facts,
             notes,
             experience_since_fork,
+            who,
             envelope,
             require_daemon,
             command,
@@ -817,6 +827,7 @@ fn run(mut cli: Cli) -> Result<()> {
                 facts,
                 &notes,
                 experience_since_fork,
+                who,
                 envelope.as_deref(),
                 require_daemon,
             )?;
@@ -1514,18 +1525,80 @@ fn autoplay_cmd(a: AutoplayArgs) -> Result<()> {
         };
         o.notebook = plan.notebook;
     }
+    run.session = record::open(&run.dir, &autoplay_session(&game, &o));
+    let session = run.session;
     let res = autoplay::run(&mut run, &game, &o);
     // A decision or goal recorded after the last step has no step to ride with.
     run.discard_pending("autoplay ended after a record with no step after it");
     let dir = run.dir.clone();
     run.finish(false)?;
+    record::end(
+        &dir,
+        Some(&game.dir),
+        session,
+        if res.is_ok() { "done" } else { "error" },
+        None,
+    );
     turns::ingest_own(&dir);
     res
 }
 
-fn session(a: NewArgs) -> Result<()> {
+/// Who autoplay is: a model when its policy plugin names one, else a script.
+fn autoplay_session<'a>(game: &'a Game, o: &autoplay::Opts) -> record::Who<'a> {
+    let named = |m: &Option<String>| {
+        m.clone().map(|asked| record::Model {
+            asked,
+            ..Default::default()
+        })
+    };
+    let policy = game.cfg.policies.get(&o.policy);
+    let planner = o.planner.as_ref().and_then(|n| game.cfg.planners.get(n));
+    let model = policy.and_then(|p| named(&p.model));
+    record::Who {
+        kind: if model.is_some() {
+            record::Kind::Model
+        } else {
+            record::Kind::Script
+        },
+        driver: "autoplay",
+        source: if model.is_some() {
+            "declared"
+        } else {
+            "unknown"
+        },
+        model,
+        controller: Some(serde_json::json!({
+            "name": "autoplay",
+            "policy": o.policy,
+            "planner": o.planner,
+            "planner_model": planner.and_then(|p| p.model.clone()),
+            "interval_s": o.interval_s,
+            "reaction_s": o.reaction_s,
+            "window": o.window,
+            "summarize_at": o.summarize_at,
+            "planner_every_s": o.planner_every_s,
+            "planner_min_gap_s": o.planner_min_gap_s,
+            "max_time_s": o.max_time_s,
+            "action_space": o.space.name(),
+            "exclude_buttons": o.exclude_buttons,
+            "allow_menu_buttons": o.allow_menu_buttons,
+            "combo": o.combo,
+            "strict": o.strict,
+            "auto_advance": o.auto_advance,
+        })),
+        game: Some(&game.dir),
+        ..Default::default()
+    }
+}
+
+fn session(a: NewArgs, who: Option<record::Declared>) -> Result<()> {
     let game = Game::load(&a.game)?;
     let mut run = create_for(&a, None, true)?;
+    let dir = run.dir.clone();
+    run.session = record::open(
+        &dir,
+        &record::Who::declared("session", who.as_ref(), Some(&game.dir)),
+    );
     let mut out = std::io::stdout().lock();
     let show = Show {
         view: facts::View::new(run.header.strict, facts::Facts::of(&run.header)),
@@ -1542,10 +1615,12 @@ fn session(a: NewArgs) -> Result<()> {
         0,
     )?;
     for line in std::io::stdin().lock().lines() {
-        match run_line(&mut run, &line?, &mut out, &show)? {
+        let line = line?;
+        match run_line(&mut run, &line, &mut out, &show)? {
             Flow::Done if run.closed => return run.finish(false), // the run's goal, loss or limit ended it: the rest of the input is not played
             Flow::Empty | Flow::Done => {}
             Flow::Usage(e, _) => {
+                run.refused(&line, e.as_ref());
                 writeln!(out, "{}\n", lexicon::player_text(&format!("error: {e}")))?
             }
             Flow::Quit => {
@@ -1572,6 +1647,7 @@ fn act(
     facts_flag: Option<String>,
     na: &NotesArgs,
     since_fork: bool,
+    who: Option<record::Declared>,
     envelope: Option<&Path>,
     require_daemon: bool,
 ) -> Result<()> {
@@ -1592,6 +1668,7 @@ fn act(
         facts_flag,
         na,
         since_fork,
+        who,
         require_daemon,
         &mut st,
     );
@@ -1608,6 +1685,7 @@ fn act_call(
     facts_flag: Option<String>,
     na: &NotesArgs,
     since_fork: bool,
+    who: Option<record::Declared>,
     require_daemon: bool,
     st: &mut outcome::Stats,
 ) -> Result<(), outcome::Fail> {
@@ -1650,7 +1728,9 @@ fn act_call(
     if let Some(c) = &notes_cfg {
         lexicon::add_path(&c.path, "<notebook>");
     }
+    let session = record::open(dir, &record::Who::declared("act", who.as_ref(), game));
     let view = daemon::ViewOpts {
+        session,
         strict,
         facts: facts_flag.clone(),
         notes: notes_cfg.as_ref().map(|c| daemon::NotesCfg {
@@ -1682,6 +1762,7 @@ fn act_call(
     }
     // The engine holder: the run lock, the sidecar check, the projection rebuilt from the database, a replay.
     let mut run = Run::acquire(dir, game, Some(run_store::LOCK_WAIT)).map_err(|e| Fail::of(&e))?;
+    run.session = session;
     // A lost reply: look the step up again now that the lock is ours (the daemon may have committed it after the
     // first lookup and before it let go), so nothing here depends on the daemon being dead.
     if let Some(prior) = lost
@@ -1725,6 +1806,7 @@ fn act_call(
             if outcome::role() { 2 } else { 1 },
         )),
         Ok(Flow::Usage(e, code)) => {
+            run.refused(line, e.as_ref());
             run.abandon();
             Err(Fail::new(code, e, 2))
         }

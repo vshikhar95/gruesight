@@ -148,6 +148,12 @@ A run's record is its rows in one SQLite file, `<workspace>/gruesight.db`. The r
 | `gruesight turns import <run-dir>...` | The same for runs recorded before turns were stored. Give it a whole runs folder: it skips folders that are not in the database and runs that already have turns. |
 | `gruesight schema-sha` | Print the hash of the embedded workspace schema; the experiment freeze records it. |
 
+### Who played
+
+The database keeps, beside each run, who made its calls. A **session** is calls made under one identity: the kind of player (`model`, `person`, `script` or `unknown`), the client and model, the hashes of the prompts, help and tool list (the texts are kept once each), every resolved setting, the play limits, the build of gruesight, and what the notebook showed. `play`, `mcp` and `autoplay` fill it themselves. `act` and `session` cannot know who is typing: pass `--as person`, `--as script` or `--as model:<id>`, or the session is `unknown`. A `play` run also records why it stopped and which model and host answered. Calls that ran nothing are kept with their reason. A fork keeps the sessions of the steps it inherits.
+
+A run made before this has none of these rows: read that as not recorded. `export` does not include them yet.
+
 ### Legacy runs
 
 A run directory with no `run.id` was recorded before the run store. It is **read-only**: `replay`, `recap`, `bundle`, `judge` and the other readers work on it, while `act`, `daemon`, `autoplay` and `fork` refuse it and name `gruesight import`. A refused command writes nothing into the directory.

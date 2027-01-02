@@ -301,6 +301,7 @@ pub fn stored_run(tag: &str, evs: &[Ev]) -> (Ctx, rusqlite::Connection) {
                     tick_after: tick + ticks,
                     text: (*text).into(),
                     dropped_inputs: 0,
+                    skills: vec![],
                 };
                 commit_step(
                     &mut c,

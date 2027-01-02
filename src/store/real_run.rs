@@ -123,6 +123,7 @@ pub fn import(c: &mut Connection, dir: &Path, groups: &[usize]) -> String {
             tick_after: at,
             text: format!("observation {}", n + 1),
             dropped_inputs: 0,
+            skills: vec![],
         };
         for s in part {
             o.inputs.push(s.input.clone());
@@ -134,6 +135,7 @@ pub fn import(c: &mut Connection, dir: &Path, groups: &[usize]) -> String {
             start: part[0].wall.start.clone(),
             end: part[size - 1].wall.end.clone(),
             invocation: part[0].wall.invocation.clone(),
+            session: None,
         };
         at = o.tick_after;
         first += size;

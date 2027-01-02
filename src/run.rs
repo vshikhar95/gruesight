@@ -32,6 +32,8 @@ pub struct Run {
     pub closed: bool,
     /// Who is driving this process; stamped into wall.jsonl with every step.
     pub invocation: Invocation,
+    /// The player session the next step belongs to (`record::open`).
+    pub session: Option<u64>,
     /// The harness, not the agent or policy, is pressing buttons (`autoplay --auto-advance`): acts are tagged `source: harness`.
     pub harness: bool,
     /// Each `step` commits itself as its own step (autoplay, for now); otherwise the caller commits a call with `commit_call`.
@@ -352,6 +354,7 @@ impl Run {
             closed: false,
             invocation: Invocation::from_env(),
             harness: false,
+            session: None,
             autocommit: false,
             died: false,
             over: false,

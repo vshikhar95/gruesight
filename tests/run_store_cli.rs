@@ -201,6 +201,9 @@ fn a_foreign_database_refusal_shows_a_player_no_path_and_no_advice() {
     );
 }
 
+/// What version 4 added, dropped so that the database passes for an older one.
+const DROP_V4: &str = "DROP TABLE skill_calls; DROP TABLE refused_calls; DROP TABLE step_sessions; DROP TABLE session_ends; DROP TABLE player_sessions; DROP TABLE texts;";
+
 /// A workspace of the version before: refused with the command that updates it, updated once, with the old file kept.
 #[test]
 fn an_older_workspace_is_migrated_by_command_only() {
@@ -209,7 +212,7 @@ fn an_older_workspace_is_migrated_by_command_only() {
     // this build's database under the older number is enough here: the store's unit tests migrate the real old schemas
     Connection::open(&db)
         .unwrap()
-        .execute_batch("PRAGMA user_version = 2; INSERT INTO experiments VALUES ('g/e', 'm', 'p', NULL, 'c', 1)")
+        .execute_batch(&format!("{DROP_V4} PRAGMA user_version = 2; INSERT INTO experiments VALUES ('g/e', 'm', 'p', NULL, 'c', 1)"))
         .unwrap();
     let err = |o: &Output| String::from_utf8_lossy(&o.stderr).into_owned();
     let out = cli(ws.path(), &["run-counts", CLOSED, "--json"]);
@@ -255,9 +258,9 @@ fn workspace_migrate_works_without_experiment_tables() {
     let db = ws.path().join("gruesight.db");
     Connection::open(&db)
         .unwrap()
-        .execute_batch(
-            "DROP TABLE seal_events; DROP TABLE experiment_runs; DROP TABLE experiments; PRAGMA user_version = 2;",
-        )
+        .execute_batch(&format!(
+            "{DROP_V4} DROP TABLE seal_events; DROP TABLE experiment_runs; DROP TABLE experiments; PRAGMA user_version = 2;"
+        ))
         .unwrap();
     let out = cli(ws.path(), &["workspace", "migrate"]);
     assert!(

@@ -2181,3 +2181,56 @@ fn allow_unknown_cost_is_refused_before_any_request_unless_tokens_cap_an_openai_
     }
     assert!(seen.lock().unwrap().is_empty());
 }
+
+#[test]
+fn play_records_who_played_and_how_it_ended() {
+    let (dir, run) = new_run("play_record");
+    let _stop = Stop(run.clone());
+    let (base, _) = mock(vec![
+        call_reply("c1", "step", r#"{"action":"dance"}"#),
+        call_reply("c2", "step", r#"{"action":"hold right 5"}"#),
+    ]);
+    let out = play(&run, &dir, &base, &[]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let id = fs::read_to_string(Path::new(&run).join("run.id")).unwrap();
+    let c =
+        rusqlite::Connection::open(Path::new(&run).parent().unwrap().join("gruesight.db")).unwrap();
+    let one = |sql: &str| -> String { c.query_row(sql, [id.trim()], |r| r.get(0)).unwrap() };
+    let identity: Value = serde_json::from_str(&one(
+        "SELECT identity_json FROM player_sessions WHERE run_id = ?1",
+    ))
+    .unwrap();
+    assert_eq!(identity["kind"], "model");
+    assert_eq!(identity["model"]["provider"], "local");
+    assert_eq!(identity["model"]["server"], "127.0.0.1");
+    for slot in ["system", "user", "tools", "help"] {
+        let sha = identity["prompts"][slot]
+            .as_str()
+            .unwrap_or_else(|| panic!("no {slot}"));
+        let kept: i64 = c
+            .query_row("SELECT count(*) FROM texts WHERE sha256 = ?1", [sha], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(kept, 1, "{slot}");
+    }
+    assert_eq!(
+        one("SELECT reason FROM session_ends WHERE run_id = ?1"),
+        "model_done"
+    );
+    assert!(
+        one("SELECT detail_json FROM session_ends WHERE run_id = ?1").contains("mock-reported")
+    );
+    assert_eq!(
+        one("SELECT text FROM refused_calls WHERE run_id = ?1"),
+        "dance"
+    );
+    assert_eq!(
+        one("SELECT cast(session AS TEXT) FROM step_sessions WHERE run_id = ?1"),
+        "1"
+    );
+}

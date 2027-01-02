@@ -31,6 +31,8 @@ pub(crate) struct Pending {
     pub events: Vec<EventRow>,
     pub hashes: Vec<(u64, String)>,
     pub dropped: u32,
+    /// Skill calls the step ran (`Run::ran_skill`).
+    pub skills: Vec<crate::store::sessions::SkillCall>,
     pub wall_start: Option<String>,
     pub wall_end: Option<String>,
 }
@@ -358,6 +360,7 @@ impl Run {
             std::thread::sleep(Duration::from_millis(6000))
         );
         let tick_after = self.tick;
+        let session = self.session;
         let (head, id) = {
             let st = self.store_mut()?;
             (st.head_seq, st.id.clone())
@@ -375,6 +378,7 @@ impl Run {
             start: p.wall_start.unwrap_or_else(|| now.clone()),
             end: p.wall_end.unwrap_or(now),
             invocation,
+            session,
         };
         let outcome = StepOutcome {
             inputs: p.inputs,
@@ -383,6 +387,7 @@ impl Run {
             tick_after,
             text: text.to_owned(),
             dropped_inputs: p.dropped,
+            skills: p.skills,
         };
         let committed = if failpoint_is("commit_error") {
             Err(CommitError::Database(anyhow!("failpoint commit_error")))
@@ -446,6 +451,27 @@ impl Run {
             Ok(()) => anyhow!("{why}; run closed at tick {}", self.tick),
             Err(w) => anyhow!("{why}; also failed to record the close: {w:#}"),
         })
+    }
+
+    /// A skill ran inside this call: stored with the step, in its transaction.
+    #[allow(dead_code)] // the first skill is `do` (issue 51)
+    pub fn ran_skill(&mut self, call: crate::store::sessions::SkillCall) {
+        if let Some(st) = self.store.as_mut() {
+            st.pending.skills.push(call);
+        }
+    }
+
+    /// Record a call that ran nothing. A failure is a warning.
+    pub fn refused(&mut self, line: &str, reason: &str) {
+        let session = self.session;
+        let Some(st) = self.store.as_mut() else {
+            return;
+        };
+        if let Err(e) =
+            crate::store::sessions::refused_call(&mut st.conn, &st.id, session, line, reason)
+        {
+            crate::record::warn("a refused call was not recorded", &e);
+        }
     }
 
     pub fn record_look(&mut self, text: &str) -> Result<()> {

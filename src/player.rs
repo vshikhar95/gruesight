@@ -91,6 +91,16 @@ pub struct ToolDef {
     pub schema: Value,
 }
 
+/// The tool list as a player is given it, in one canonical spelling.
+pub fn tools_text(tools: &[ToolDef]) -> String {
+    let mut v: Vec<&ToolDef> = tools.iter().collect();
+    v.sort_by_key(|t| t.name);
+    v.iter()
+        .map(|t| json!({"name": t.name, "description": t.description, "inputSchema": t.schema}))
+        .collect::<Value>()
+        .to_string()
+}
+
 pub struct ToolOut {
     /// Model-visible text: the CLI's stdout on success, a three-line error otherwise. Built only from `player_text`.
     pub text: PlayerText,
@@ -280,6 +290,7 @@ impl Pinned {
                 None
             };
             let view = crate::daemon::ViewOpts {
+                session: None,
                 strict: flags.strict,
                 facts: flags.facts.map(str::to_owned),
                 notes,
@@ -412,6 +423,28 @@ impl Pinned {
         v
     }
 
+    /// The player session this binding's calls belong to.
+    pub fn set_session(&self, n: Option<u64>) {
+        if let (Some(c), Some(n)) = (&self.conn, n) {
+            c.set_session(n);
+        }
+    }
+
+    pub fn session(&self) -> Option<u64> {
+        self.conn.as_ref().and_then(Connector::session)
+    }
+
+    /// A call this binding refused before it reached the run.
+    pub fn record_refused(&self, text: &str, reason: &str) {
+        crate::record::refused(
+            &self.run,
+            self.game.as_deref(),
+            self.session(),
+            text,
+            reason,
+        );
+    }
+
     /// The run's tick: the sum of `frames` over inputs.jsonl.
     pub fn tick(&self) -> Result<u64> {
         let inputs: Vec<crate::protocol::InputRecord> =
@@ -441,7 +474,10 @@ impl Pinned {
             "step" if self.conn.is_some() => {
                 match parse::<StepArgs>(&args, "step", &["action"], &["action"], text::STEP_HINT) {
                     Ok(a) => self.conn().step(&a.action, req),
-                    Err((m, f)) => self.fail("step", "usage", &m, f),
+                    Err((m, f)) => {
+                        self.record_refused(&args.to_string(), m.as_str());
+                        self.fail("step", "usage", &m, f)
+                    }
                 }
             }
             "look" | "help" if self.conn.is_some() => {
