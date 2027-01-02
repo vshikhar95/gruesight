@@ -43,6 +43,8 @@ mod provenance;
 mod recap;
 mod remind;
 mod render;
+#[allow(dead_code)] // until the session record reads it (issue 64)
+mod resolved;
 mod run;
 mod run_store;
 mod score;
