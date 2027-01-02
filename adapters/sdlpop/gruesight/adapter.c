@@ -281,6 +281,14 @@ static void one_frame(int *reason, int *prev_level) {
 	}
 }
 
+/* Whether the message under the room is the level's name. show_level() and show_time() leave the same
+ * timers; only is_show_time tells them apart, and only while the message is new: later it also marks a
+ * time that is still waiting to be shown. */
+static int message_is_level;
+static void note_message(void) {
+	if (text_time_remaining > 0 && text_time_remaining >= text_time_total - 1) message_is_level = is_show_time;
+}
+
 /* Advance one tick with the given held buttons. */
 static void do_tick(unsigned held) {
 	long t = tick + 1;
@@ -312,6 +320,7 @@ static void do_tick(unsigned held) {
 			reason = 3;
 		}
 	}
+	note_message();
 	/* held_prev updates only after the tick so presses are edges */
 	held_prev = held;
 	tick = t;
@@ -380,6 +389,12 @@ static void state_dump_op(void) {
 static int tt(int room, int row, int col) { return level.fg[(room - 1) * 30 + row * 10 + col] & 0x1f; }
 static int tm(int room, int row, int col) { return level.bg[(room - 1) * 30 + row * 10 + col]; }
 
+/* What is drawn, not what is there (seg008.c get_tile_to_draw, get_loose_frame): a pressed opener
+ * is drawn as plain floor while its door is held, and a loose floor moves only on some of its
+ * modifier bits. */
+static int opener_down(int t, int m) { return t == tiles_15_opener && get_doorlink_timer(m) > 1; }
+static int loose_shaking(int m) { return get_loose_frame((byte)m) != 0; }
+
 /* The game opens and then shuts every level door in the start room when a level loads (find_start_level_door),
  * so a level door there is the way the Prince came in, not an exit. Read from the level's own start room. */
 static int is_entry_door(int room, int t) { return t == tiles_16_level_door_left && room == level.start_room; }
@@ -390,8 +405,8 @@ static char cell_char(int room, int t, int m) {
 		case tiles_26_lattice_down: case tiles_27_lattice_small: case tiles_28_lattice_left: case tiles_29_lattice_right: return '.';
 		case tiles_2_spike: return '^'; case tiles_3_pillar: case tiles_8_bigpillar_bottom: case tiles_25_lattice_pillar: return 'p';
 		case tiles_4_gate: return m == 0 ? 'g' : m >= 188 ? 'G' : '/';
-		case tiles_6_closer: case tiles_15_opener: return 'x';
-		case tiles_10_potion: return 'P'; case tiles_11_loose: return 'L'; case tiles_13_mirror: return 'm';
+		case tiles_15_opener: return opener_down(t, m) ? '_' : 'x'; case tiles_6_closer: return 'v';
+		case tiles_10_potion: return 'P'; case tiles_11_loose: return loose_shaking(m) ? 'L' : '_'; case tiles_13_mirror: return 'm';
 		case tiles_16_level_door_left: case tiles_17_level_door_right: return room == level.start_room ? 'D' : 'E';
 		case tiles_18_chomper: return 'C'; case tiles_20_wall: return '#'; case tiles_21_skeleton: return 'k'; case tiles_22_sword: return 'S';
 		default: return '_';
@@ -407,12 +422,14 @@ static const char *tile_noun(int room, int t, int m) {
 	switch (t) {
 		case tiles_2_spike: return "spikes";
 		case tiles_4_gate: return m == 0 ? "closed gate" : m >= 188 ? "open gate" : "moving gate";
-		case tiles_6_closer: return "pressure plate (closes a gate)"; case tiles_15_opener: return "pressure plate (opens a gate)";
+		/* the two plates are drawn differently; what each does has to be found out */
+		case tiles_6_closer: return "flat pressure plate"; case tiles_15_opener: return opener_down(t, m) ? NULL : "raised pressure plate";
 		case tiles_10_potion: return NULL; /* handled by caller */
-		case tiles_11_loose: return "loose floor"; case tiles_13_mirror: return "mirror";
+		/* a loose floor is drawn exactly like any floor until it starts to shake */
+		case tiles_11_loose: return loose_shaking(m) ? "shaking floor" : NULL; case tiles_13_mirror: return "mirror";
 		case tiles_16_level_door_left:
 			if (is_entry_door(room, t)) return m >= 43 ? "entry door (open, it shuts behind you)" : "entry door (shut)";
-			return m >= 43 ? "open level exit door (press up to leave)" : "closed level exit door";
+			return m >= 43 ? "open level exit door" : "closed level exit door";
 		case tiles_18_chomper: return "chomper"; case tiles_20_wall: return "wall"; case tiles_21_skeleton: return "skeleton lying on the floor"; case tiles_22_sword: return "sword on the floor";
 		default: return NULL;
 	}
@@ -441,6 +458,39 @@ static const char *pose(void) {
 	return "standing";
 }
 
+/* The observation, line by line, each with where it comes from (PROTOCOL.md, Provenance). */
+static struct { char text[1100]; const char *source, *rule; } obs_line[64];
+static int obs_lines;
+static void line_add(const char *source, const char *rule, const char *fmt, ...) {
+	if (obs_lines >= 64) return;
+	va_list ap; va_start(ap, fmt);
+	vsnprintf(obs_line[obs_lines].text, sizeof obs_line[0].text, fmt, ap);
+	va_end(ap);
+	obs_line[obs_lines].source = source; obs_line[obs_lines].rule = rule; obs_lines++;
+}
+#define DERIVED(rule, ...) line_add("derived", rule, __VA_ARGS__)
+#define GAME(...) line_add("game", NULL, __VA_ARGS__)
+#define AUTHORED(...) line_add("authored", NULL, __VA_ARGS__)
+
+/* The message the game is showing under the room, or NULL. Worked out from the same state seg008.c
+ * and seg006.c draw it from: the level number at the start, the time left now and then, and after a death. */
+static const char *bottom_message(void) {
+	static char b[48];
+	if (text_time_remaining <= 0) return NULL;
+	if (text_time_total == 288 || text_time_total == 36) return "Press Button to Continue";
+	if (text_time_total != 24 && text_time_total != 12) return NULL;
+	if (message_is_level) { /* the time comes after it */
+		int n = current_level == 13 ? custom->level_13_level_number : current_level;
+		snprintf(b, sizeof b, "LEVEL %d", n);
+	} else if (rem_min > 1) snprintf(b, sizeof b, "%d MINUTES LEFT", rem_min);
+	else if (rem_min == 1) {
+		int sec = (rem_tick + (text_time_total - text_time_remaining) + 1) / 12;
+		snprintf(b, sizeof b, "%d SECOND%s LEFT", sec, sec == 1 ? "" : "S");
+	} else if (rem_min == 0) return "TIME HAS EXPIRED!";
+	else return NULL;
+	return b;
+}
+
 static const char *dirword(int d, int n) { static char b[48]; snprintf(b, sizeof b, "%d column%s %s", n, n == 1 ? "" : "s", d < 0 ? "left" : "right"); return b; }
 
 static void sx(int col, int row, int *x, int *y, int *w, int *h) { /* screen box of a tile */
@@ -456,7 +506,7 @@ static void describe_row(int room, int row, int col, int facing) {
 			int t = tt(room, row, c), m = tm(room, row, c); char one[120] = "";
 			if (!tile_is_floor(t) && t != tiles_20_wall) {
 				int run = 1; while (c + d * run >= 0 && c + d * run <= 9 && !tile_is_floor(tt(room, row, c + d * run)) && tt(room, row, c + d * run) != tiles_20_wall) run++;
-				snprintf(one, sizeof one, "gap (no floor) %s, %d wide, falls to %s", dirword(d, k), run, row == 2 ? "the room below" : "the row below");
+				snprintf(one, sizeof one, "gap (no floor) %s, %d wide, falls to %s", dirword(d, k), run, row == 2 ? "off the bottom of the screen" : "the row below");
 				k += run - 1;
 			} else if (t == tiles_10_potion) snprintf(one, sizeof one, "potion (%s) %s", potion_name(m), dirword(d, k));
 			/* adjacent only: a distant pillar gets read as the next tile */
@@ -465,30 +515,31 @@ static void describe_row(int room, int row, int col, int facing) {
 			if (one[0]) { if (line[0]) strcat(line, "; "); strcat(line, one); if (!is_pillar(t)) items++; }
 			if (t == tiles_20_wall) break;
 		}
-		if (line[0]) pf("%s of you (%s): %s\n", d > 0 ? "Right" : "Left", pass == 0 ? "ahead" : "behind", line);
-		else pf("%s of you (%s): plain floor to the room edge\n", d > 0 ? "Right" : "Left", pass == 0 ? "ahead" : "behind");
+		if (line[0]) DERIVED("tiles along the Prince's row, nearest first", "%s of you (%s): %s", d > 0 ? "Right" : "Left", pass == 0 ? "ahead" : "behind", line);
+		else DERIVED("tiles along the Prince's row, nearest first", "%s of you (%s): plain floor to the edge of the screen", d > 0 ? "Right" : "Left", pass == 0 ? "ahead" : "behind");
 	}
 }
 
 static void perceive_text(int assisted) {
 	int room = Kid.room, kc = Kid.curr_col, kr = Kid.curr_row;
-	if (finished) { ps("The game is over: the Prince reached the princess. THE END.\n"); return; }
-	if (room < 1 || room > 24) { pf("Level %d. The Prince has fallen out of the level (room %d).\n", current_level, room); return; }
+	obs_lines = 0;
+	if (finished) { DERIVED("the game was won", "The game is over: the Prince reached the princess. THE END."); return; }
+	if (room < 1 || room > 24) { DERIVED("no room under the Prince", "Level %d. The Prince has fallen out of the level.", current_level); return; }
 	if (kc < 0) kc = 0; if (kc > 9) kc = 9; if (kr < 0) kr = 0; if (kr > 2) kr = 2;
 	int facing = Kid.direction == dir_FF_left ? -1 : 1;
-	int mins = rem_min > 0 ? rem_min - 1 : 0, secs = rem_min > 0 ? rem_tick / 12 : 0;
-	pf("Level %d, room %d. Time left %d min %d s. Prince HP %d/%d.\n", current_level, room, mins, secs, hitp_curr, hitp_max);
-	pf("Prince: column %d (0 = left edge, 9 = right edge), row %d (0 = top, 2 = bottom), facing %s, %s%s.\n", kc, kr,
+	/* the room number is the level file's: it only names the screen, so a player can tell screens apart */
+	DERIVED("the level file's room number names this screen; HP is the row of triangles", "Level %d, room %d. Prince HP %d/%d.", current_level, room, hitp_curr, hitp_max);
+	DERIVED("the Prince's tile, direction and animation frame", "Prince: column %d (0 = left edge, 9 = right edge), row %d (0 = top, 2 = bottom), facing %s, %s%s.", kc, kr,
 	   facing < 0 ? "left" : "right", pose(), have_sword ? ", has a sword" : "");
-	if (Kid.alive > 6) ps("The Prince is dead. Hold SHIFT to restart the level.\n");
+	if (Kid.alive > 6) { DERIVED("the Prince has no hit points left", "The Prince is dead."); AUTHORED("Hold SHIFT to restart the level."); }
 	{ int t = tt(room, kr, kc), m = tm(room, kr, kc);
 	  const char *n = t == tiles_10_potion ? NULL : tile_noun(room, t, m);
 	  if (is_pillar(t)) n = "pillar";
-	  if (t == tiles_10_potion) pf("Standing at: potion (%s).\n", potion_name(m)); else if (n && t != tiles_20_wall) pf("Standing at: %s.\n", n); }
+	  if (t == tiles_10_potion) DERIVED("the tile the Prince is on", "Standing at: potion (%s).", potion_name(m)); else if (n && t != tiles_20_wall) DERIVED("the tile the Prince is on", "Standing at: %s.", n); }
 	describe_row(room, kr, kc, facing);
 	if (kr > 0) { /* ledges one row up */
 		char line[300] = ""; int items = 0;
-		if (tile_is_floor(tt(room, kr - 1, kc))) strcat(line, "floor directly above you (jumping up bumps your head)");
+		if (tile_is_floor(tt(room, kr - 1, kc))) strcat(line, "floor directly above you");
 		for (int k = 1; k <= 4; k++) for (int s = -1; s <= 1; s += 2) {
 			int c = kc + s * k; if (c < 0 || c > 9) continue;
 			int t = tt(room, kr - 1, c); int tn = tt(room, kr - 1, c - s);
@@ -497,7 +548,7 @@ static void perceive_text(int assisted) {
 			}
 		}
 		if (items) { strcat(line, "; Prince faces "); strcat(line, facing < 0 ? "left" : "right"); } /* climbing needs facing the ledge */
-		if (line[0]) pf("Above: %s\n", line);
+		if (line[0]) DERIVED("tiles one row up", "Above: %s", line);
 	}
 	/* guard */
 	if (guard_present()) {
@@ -506,14 +557,10 @@ static void perceive_text(int assisted) {
 		int gf = Guard.frame;
 		const char *act = gf == frame_153_strike_3 || gf == frame_154_poking ? ", striking" :
 			gf == frame_168_back || gf == frame_151_strike_1 || gf == frame_152_strike_2 || gf == frame_162_block_to_strike ? ", winding up a strike" : "";
-		pf("%s: %s, %s, %s, HP %d/%d%s%s.\n", charname(Guard.charid), d == 0 ? "same column" : dirword(d < 0 ? -1 : 1, d < 0 ? -d : d),
+		DERIVED("the other character on this screen: distance in tiles, direction and animation frame", "%s: %s, %s, %s, HP %d/%d%s%s.", charname(Guard.charid), d == 0 ? "same column" : dirword(d < 0 ? -1 : 1, d < 0 ? -d : d),
 		   gr == kr ? "same row" : (gr < kr ? "1 row up" : "1 row down"), Guard.direction == dir_FF_left ? "facing left" : "facing right",
 		   guardhp_curr, guardhp_max, Guard.sword == sword_2_drawn ? ", sword drawn" : "", act);
 	}
-	link_type lk = level.roomlinks[room - 1];
-	{ char e[160] = ""; const char *nm[4] = {"left", "right", "up", "down"}; int rr[4] = {lk.left, lk.right, lk.up, lk.down};
-	  for (int i = 0; i < 4; i++) { char one[40]; if (rr[i]) snprintf(one, sizeof one, "%s%s edge -> room %d", e[0] ? ", " : "", nm[i], rr[i]); else snprintf(one, sizeof one, "%s%s: none", e[0] ? ", " : "", nm[i]); strcat(e, one); }
-	  pf("Screen edges: %s.\n", e); }
 	/* map */
 	char map[3][11], drawn[31] = "";
 	for (int r = 0; r < 3; r++) {
@@ -523,27 +570,30 @@ static void perceive_text(int assisted) {
 		if (guard_present() && Guard.curr_row == r && Guard.curr_col >= 0 && Guard.curr_col <= 9 && !(r == kr && Guard.curr_col == kc)) line[Guard.curr_col] = 'M';
 		strcat(drawn, line);
 	}
-	pf("Map (row 0 top; @ you%s):\n  0123456789\n", strchr(drawn, 'M') ? ", M guard" : "");
-	for (int r = 0; r < 3; r++) pf("%d %s\n", r, map[r]);
+	DERIVED("map header", "Map (row 0 top; @ you%s):", strchr(drawn, 'M') ? ", M guard" : "");
+	DERIVED("column numbers", "  0123456789");
+	for (int r = 0; r < 3; r++) DERIVED("one character per tile", "%d %s", r, map[r]);
 	/* only the symbols drawn above: players read a listed symbol as something on screen */
-	static const char *const legend[] = {"_ floor", ". empty (fall)", "# wall", "^ spikes", "L loose floor", "g closed gate", "G open gate", "/ moving gate",
-		"x pressure plate", "P potion", "C chomper", "E exit door", "D entry door", "p pillar", "S sword", "m mirror", "k skeleton"};
-	ps("Legend: ");
-	for (int i = 0, n = 0; i < (int)(sizeof legend / sizeof *legend); i++) if (strchr(drawn, legend[i][0])) pf("%s%s", n++ ? ", " : "", legend[i]);
-	ps("\n");
+	static const char *const legend[] = {"_ floor", ". empty (fall)", "# wall", "^ spikes", "L shaking floor", "g closed gate", "G open gate", "/ moving gate",
+		"x raised pressure plate", "v flat pressure plate", "P potion", "C chomper", "E exit door", "D entry door", "p pillar", "S sword", "m mirror", "k skeleton"};
+	{ char l[600] = "Legend: ";
+	  for (int i = 0, n = 0; i < (int)(sizeof legend / sizeof *legend); i++) if (strchr(drawn, legend[i][0])) { if (n++) strcat(l, ", "); strcat(l, legend[i]); }
+	  DERIVED("the symbols drawn in this map", "%s", l); }
+	{ const char *msg = bottom_message(); if (msg) GAME("Message: \"%s\"", msg); }
 	if (assisted) {
-		pf("[assisted] x=%d y=%d frame=%d action=%d seq=%d sword=%d alive=%d fall_y=%d fall_x=%d tick=%ld\n", Kid.x, Kid.y, Kid.frame, Kid.action, Kid.curr_seq,
+		GAME("[assisted] x=%d y=%d frame=%d action=%d seq=%d sword=%d alive=%d fall_y=%d fall_x=%d tick=%ld", Kid.x, Kid.y, Kid.frame, Kid.action, Kid.curr_seq,
 		   Kid.sword, Kid.alive, Kid.fall_y, Kid.fall_x, tick);
-		pf("[assisted] rem_min=%d rem_tick=%d feather=%d inverted=%d resurrect=%d grab_timer=%d trobs=%d mobs=%d random_seed=%u\n", rem_min, rem_tick, is_feather_fall, upside_down,
+		GAME("[assisted] rem_min=%d rem_tick=%d feather=%d inverted=%d resurrect=%d grab_timer=%d trobs=%d mobs=%d random_seed=%u", rem_min, rem_tick, is_feather_fall, upside_down,
 		   resurrect_time, grab_timer, trobs_count, mobs_count, (unsigned)random_seed);
-		pf("[assisted] room links L%d R%d U%d D%d\n", lk.left, lk.right, lk.up, lk.down);
+		link_type lk = level.roomlinks[room - 1];
+		GAME("[assisted] room links L%d R%d U%d D%d", lk.left, lk.right, lk.up, lk.down);
 		if (guard_present())
-			pf("[assisted] guard x=%d y=%d frame=%d action=%d seq=%d skill=%d refrac=%d notice=%d alive=%d\n", Guard.x, Guard.y, Guard.frame, Guard.action, Guard.curr_seq,
+			GAME("[assisted] guard x=%d y=%d frame=%d action=%d seq=%d skill=%d refrac=%d notice=%d alive=%d", Guard.x, Guard.y, Guard.frame, Guard.action, Guard.curr_seq,
 			   guard_skill, guard_refrac, guard_notice_timer, Guard.alive);
 		for (int i = 0; i < 30; i++) {
 			int t = level.fg[(room - 1) * 30 + i] & 0x1f, m = level.bg[(room - 1) * 30 + i];
-			if (t == tiles_10_potion) pf("[assisted] potion at row %d col %d: %s\n", i / 10, i % 10, potion_effect(m));
-			if (t == tiles_4_gate) pf("[assisted] gate at row %d col %d: open amount %d\n", i / 10, i % 10, m);
+			if (t == tiles_10_potion) GAME("[assisted] potion at row %d col %d: %s", i / 10, i % 10, potion_effect(m));
+			if (t == tiles_4_gate) GAME("[assisted] gate at row %d col %d: open amount %d", i / 10, i % 10, m);
 		}
 	}
 }
@@ -570,16 +620,25 @@ static int sy(int y) { return y >= 224 ? y - 256 : y; }
 static void perceive_json(int assisted) {
 	ob_reset();
 	pf("{\"tick\":%ld,\"t_ms\":%ld,\"mode\":\"%s\",\"text\":", tick, tick * 1000 / TICK_RATE, assisted ? "assisted" : "blind");
-	/* text built in a scratch buffer so we can embed it */
-	size_t save = on; (void)save;
-	char *saved = ob; size_t savedn = on, savedc = ocap;
-	ob = NULL; ocap = 0; on = 0; ob_reset();
 	perceive_text(assisted);
-	char *text = strdup(ob); free(ob);
-	ob = saved; on = savedn; ocap = savedc;
-	pjs(text); free(text);
+	{ static char text[64 * 1101]; size_t n = 0; text[0] = 0;
+	  /* 64 lines of at most 1099 bytes and their newlines always fit */
+	  for (int i = 0; i < obs_lines; i++) {
+		size_t len = strlen(obs_line[i].text);
+		if (n + len + 2 > sizeof text) break;
+		if (i) text[n++] = '\n';
+		memcpy(text + n, obs_line[i].text, len + 1); n += len;
+	  }
+	  pjs(text); }
+	ps(",\"lines\":[");
+	for (int i = 0; i < obs_lines; i++) {
+		pf("%s{\"source\":\"%s\",\"text\":", i ? "," : "", obs_line[i].source); pjs(obs_line[i].text);
+		if (obs_line[i].rule) { ps(",\"rule\":"); pjs(obs_line[i].rule); }
+		ps("}");
+	}
+	ps("]");
 	ps(",\"ui\":{\"prompts\":[]");
-	if (Kid.alive > 6) ps(",\"objective\":\"Press shift to restart\"");
+	if (Kid.alive > 6) ps(",\"objective\":\"Press shift to restart\",\"sources\":{\"objective\":\"authored\"}");
 	ps("}");
 	/* entities */
 	ps(",\"entities\":[");
@@ -589,23 +648,25 @@ static void perceive_json(int assisted) {
 	if (!finished) {
 		room_grid(); int wx = room_gx[last_room] * 320, wy = room_gy[last_room] * 189;
 		int kx = (Kid.x - 58) * 320 / 140, ky = sy(Kid.y) - 45;
-		pf("{\"id\":\"prince\",\"kind\":\"player\",\"name\":\"Prince\",\"world\":{\"x\":%d,\"y\":%d,\"w\":22,\"h\":45},\"screen\":{\"x\":%d,\"y\":%d,\"w\":22,\"h\":45},\"drawn\":true,\"scale\":1,\"facing\":\"%s\"",
+		pf("{\"id\":\"prince\",\"kind\":\"player\",\"source\":\"derived\",\"name\":\"Prince\",\"world\":{\"x\":%d,\"y\":%d,\"w\":22,\"h\":45},\"screen\":{\"x\":%d,\"y\":%d,\"w\":22,\"h\":45},\"drawn\":true,\"scale\":1,\"facing\":\"%s\"",
 		   wx + kx - 11, wy + ky, kx - 11, ky, Kid.direction == dir_FF_left ? "left" : "right");
-		if (assisted) pf(",\"state\":{\"col\":%d,\"row\":%d,\"x\":%d,\"y\":%d,\"frame\":%d,\"action\":%d,\"seq\":%d,\"alive\":%d,\"hp\":%d}", Kid.curr_col, Kid.curr_row, Kid.x, Kid.y, Kid.frame, Kid.action, Kid.curr_seq, Kid.alive, hitp_curr);
-		ps("}"); first = 0;
+		pf(",\"state\":{\"col\":%d,\"row\":%d,\"pose\":\"%s\"", Kid.curr_col, Kid.curr_row, pose());
+		if (assisted) pf(",\"x\":%d,\"y\":%d,\"frame\":%d,\"action\":%d,\"seq\":%d,\"alive\":%d,\"hp\":%d", Kid.x, Kid.y, Kid.frame, Kid.action, Kid.curr_seq, Kid.alive, hitp_curr);
+		ps("}}"); first = 0;
 		if (guard_present()) {
 			int gx = (Guard.x - 58) * 320 / 140, gy = sy(Guard.y) - 45;
-			pf(",{\"id\":\"guard\",\"kind\":\"enemy\",\"name\":\"%s\",\"world\":{\"x\":%d,\"y\":%d,\"w\":22,\"h\":45},\"screen\":{\"x\":%d,\"y\":%d,\"w\":22,\"h\":45},\"drawn\":true,\"scale\":1,\"facing\":\"%s\"",
+			pf(",{\"id\":\"guard\",\"kind\":\"character\",\"source\":\"derived\",\"name\":\"%s\",\"world\":{\"x\":%d,\"y\":%d,\"w\":22,\"h\":45},\"screen\":{\"x\":%d,\"y\":%d,\"w\":22,\"h\":45},\"drawn\":true,\"scale\":1,\"facing\":\"%s\"",
 			   charname(Guard.charid), wx + gx - 11, wy + gy, gx - 11, gy, Guard.direction == dir_FF_left ? "left" : "right");
-			if (assisted) pf(",\"state\":{\"hp\":%d,\"max\":%d,\"x\":%d,\"y\":%d,\"frame\":%d,\"action\":%d,\"skill\":%d}", guardhp_curr, guardhp_max, Guard.x, Guard.y, Guard.frame, Guard.action, guard_skill);
-			ps("}");
+			pf(",\"state\":{\"col\":%d,\"row\":%d,\"hp\":%d,\"max\":%d,\"sword_drawn\":%s", Guard.curr_col, Guard.curr_row, guardhp_curr, guardhp_max, Guard.sword == sword_2_drawn ? "true" : "false");
+			if (assisted) pf(",\"x\":%d,\"y\":%d,\"frame\":%d,\"action\":%d,\"skill\":%d", Guard.x, Guard.y, Guard.frame, Guard.action, guard_skill);
+			ps("}}");
 		}
 		for (int i = 0; i < 30 && room >= 1 && room <= 24; i++) {
 			int t = level.fg[(room - 1) * 30 + i] & 0x1f, m = level.bg[(room - 1) * 30 + i];
 			const char *n = t == tiles_10_potion ? "potion" : tile_noun(room, t, m);
 			if (!n || t == tiles_20_wall) continue;
 			int x, y, w, h; sx(i % 10, i / 10, &x, &y, &w, &h);
-			pf("%s{\"id\":\"tile_r%dc%d\",\"kind\":\"prop\",\"name\":", first ? "" : ",", i / 10, i % 10); pjs(n);
+			pf("%s{\"id\":\"tile_r%dc%d\",\"kind\":\"prop\",\"source\":\"derived\",\"name\":", first ? "" : ",", i / 10, i % 10); pjs(n);
 			pf(",\"world\":{\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d},\"screen\":{\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d},\"drawn\":true,\"scale\":1}", wx + x, wy + y, w, h, x, y, w, h);
 			first = 0;
 		}
@@ -683,7 +744,7 @@ static void hello_build(void) {
 	ps("{\"protocol\":\"gruesight/1\",\"game\":\"sdlpop\",\"game_version\":"); pjs(SDLPOP_VERSION);
 	pf(",\"tick_rate\":%d,\"screen\":{\"w\":320,\"h\":200},\"buttons\":[\"left\",\"right\",\"up\",\"down\",\"shift\"]", TICK_RATE);
 	ps(",\"capabilities\":[\"blind\",\"assisted\",\"state_dump\"]");
-	ps(",\"hints\":[\"One tick is one game frame, 12 per second; the Prince moves in animation steps that take several ticks, so give 4..12 ticks per command rather than 1, e.g. `hold right 8` or `wait 8`.\",\"Hold SHIFT while jumping (up) toward a ledge to grab it; while hanging press up to climb, release shift to drop. Shift plus a direction is a careful single step; shift next to a potion or sword picks it up.\",\"After dying hold shift to restart the level.\"]");
+	ps(",\"hints\":[\"One tick is one game frame, 12 per second; the Prince moves in animation steps that take several ticks, so give 4..12 ticks per command rather than 1, e.g. `hold right 8` or `wait 8`.\",\"Hold SHIFT while jumping (up) toward a ledge to grab it; while hanging press up to climb, release shift to drop. Shift plus a direction is a careful single step; shift next to a potion or sword picks it up. Press up at an open exit door to leave the level.\",\"After dying hold shift to restart the level.\"]");
 	ps(",\"starts\":[\"1\",\"2\",\"3\",\"4\",\"5\",\"6\",\"7\",\"8\",\"9\",\"10\",\"11\",\"12\",\"13\",\"14\"],\"continuous_starts\":[\"1\"]");
 	ps(",\"event_kinds\":[");
 #define K(kind, desc, fields, std) do { pf("%s{\"kind\":\"%s\",\"description\":\"%s\",\"fields\":{%s}%s}", nk++ ? "," : "", kind, desc, fields, std); } while (0)
@@ -730,6 +791,7 @@ static void handle(jv *req) {
 		if (n < 1 || n > 14) { send_err(cur_id, "bad_request", "start must be a level number 1..14"); return; }
 		start_n = n;
 		start_run();
+		note_message();
 		ob_reset(); ps("{\"tick\":0,\"events\":[");
 		for (int i = 0; i < nev; i++) { pf("%s{\"tick\":0,\"kind\":", i ? "," : ""); pjs(evs[i].kind); pf(",\"data\":%s}", evs[i].data); }
 		ps("]}"); reply(); return;
