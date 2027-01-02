@@ -616,6 +616,7 @@ pub enum LayoutKind {
 
 /// One line of `inputs.jsonl`: `buttons` held for `frames` ticks.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct InputRecord {
     #[serde(default, deserialize_with = "lenient")]
     pub buttons: Vec<String>,

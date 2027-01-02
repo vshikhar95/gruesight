@@ -9,6 +9,7 @@ pub mod lock;
 pub mod notes;
 #[cfg(test)]
 pub(crate) mod real_run;
+mod record_export;
 pub mod runs;
 pub mod sessions;
 pub mod turns;

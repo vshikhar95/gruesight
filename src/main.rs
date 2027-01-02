@@ -510,7 +510,7 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
-    /// Write a run from the run store as files (header.json, inputs.jsonl, trace.jsonl, hashes.jsonl, steps.jsonl)
+    /// Write a run from the run store as files (header.json, inputs.jsonl, trace.jsonl, hashes.jsonl, steps.jsonl, then who played and what they saw; see export.json)
     /// and print `run_sha256`. Refuses a target inside a git work tree or one that already holds an export.
     Export {
         /// The run id (32 hex characters; the workspace is `GRUESIGHT_WORKSPACE`), or the run's directory.

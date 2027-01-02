@@ -26,6 +26,10 @@
 //! its step's wall interval and invocation, for the steps that have wall times (a fork's inherited steps
 //! have none). Nothing else in the directory is touched.
 //!
+//! **Format 2.** `gruesight export` also writes what `record_export.rs` reads: who played, what they were
+//! shown, what was refused, and `export.json` with each file's hash. The five files above and `run_sha256`
+//! are as they were, and the projection does not write the rest.
+//!
 //! **`run_sha256`** is the sha256 of, for each of the five files in order: the file name, `\n`, the file's
 //! length in decimal, `\n`, then the file's bytes. The name and length keep two different splits of the same
 //! bytes from colliding. Anyone can recompute it from the written files with that rule.
@@ -120,7 +124,12 @@ pub fn export_run(c: &Connection, run: &str, out: &Path) -> Result<String> {
         );
     }
     let tx = c.unchecked_transaction()?;
-    let export = read_export_in(&tx, run)?;
+    let mut export = read_export_in(&tx, run)?;
+    export.files.extend(super::record_export::files(&tx, run)?);
+    let manifest = super::record_export::manifest(&tx, run, &export.run_sha256, &export.files)?;
+    export
+        .files
+        .push((super::record_export::MANIFEST, manifest));
     drop(tx);
     export.write_to(out)?;
     Ok(export.run_sha256)
