@@ -77,6 +77,10 @@
       "type": "integer",
       "format": "uint32",
       "minimum": 1
+    },
+    "turn_based": {
+      "description": "Each held tick is one separate key press and no time passes without one. Players then use `press`.",
+      "type": "boolean"
     }
   },
   "required": [

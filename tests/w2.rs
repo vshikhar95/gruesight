@@ -167,7 +167,7 @@ fn tap_never_picks_a_choice_and_max_bounds_it() {
         &r,
         "tap jump --until music_cue --max 2 --press 2 --release 3 --mash",
     ]);
-    assert!(out.contains("no music_cue within 2 taps"), "{out}");
+    assert!(out.contains("no music_cue within 2 presses"), "{out}");
     assert_eq!(file(&r, "inputs.jsonl").lines().count(), 4);
     let o = pt(&["act", &r, "tap jump --until nope"]);
     assert_eq!(o.status.code(), Some(2));

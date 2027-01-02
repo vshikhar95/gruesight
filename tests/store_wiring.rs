@@ -305,8 +305,8 @@ fn death_stops_a_tap_too() {
     let g = game("sw-death-tap", &[]);
     let dir = new_run(&g, &["--start", "story"]);
     ok(&["act", &dir, "hold right 15"]); // x = 30, ten pixels from the wall
-    // A mashed tap (press 1 tick, release 1) walks into the wall on its fifth press, at tick 24; the tap stops
-    // there, and the `wait` after it is not run.
+    // `right` is still held, so the tap releases it first. Its presses (1 tick, release 1) then walk into the wall on the
+    // fifth, at tick 25; the tap stops there, and the `wait` after it is not run.
     let out = ok(&[
         "act",
         &dir,
@@ -318,7 +318,7 @@ fn death_stops_a_tap_too() {
     );
     assert_eq!(
         head(&g, &dir),
-        (2, 24, false),
+        (2, 25, false),
         "the tap ended the step at the death, the wait never ran"
     );
     let dropped: u32 = db(&g)

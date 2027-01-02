@@ -262,6 +262,7 @@ impl Run {
             created,
             event_kinds: hello.event_kinds.clone(),
             hints,
+            turn_based: hello.turn_based,
             build,
             core: Some(CoreStamp::current()),
             agent: agent_ref(),
@@ -642,6 +643,14 @@ impl Run {
             .rev()
             .take_while(|i| i.buttons.is_empty() && i.frames <= 2)
             .count())
+    }
+
+    /// Whether the last recorded input held `button`, so that holding it now would not be a new press.
+    pub fn holds(&self, button: &str) -> Result<bool> {
+        let inputs: Vec<InputRecord> = read_jsonl(&self.dir.join(INPUTS))?;
+        Ok(inputs
+            .last()
+            .is_some_and(|i| i.buttons.iter().any(|b| b == button)))
     }
 
     /// Nothing more of the call may run: the player died, the run met its end, the call's own `stop-if` was met, or the run is closed.

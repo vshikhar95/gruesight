@@ -121,6 +121,63 @@ fn session_round_trip() {
 }
 
 #[test]
+fn press_counts_and_releases_a_held_button_first() {
+    let g = game("press_counts", &[]);
+    let run = run_dir(&ok(&["new", g.to_str().unwrap(), "--start", "level1"]));
+    let rows = || {
+        lines(&run, "inputs.jsonl")
+            .iter()
+            .map(|i| {
+                (
+                    i["buttons"].as_array().map_or(0, Vec::len),
+                    i["frames"].as_u64().unwrap(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    ok(&["act", &run, "hold right 5"]);
+    // still held: release before the press, or the first tick would be more of the hold
+    let out = ok(&["act", &run, "press right"]);
+    assert!(out.contains("pressed right"), "{out}");
+    assert_eq!(rows(), [(1, 5), (0, 1), (1, 1), (0, 1)]);
+    // `tap --max` without `--until` used to press once
+    ok(&["act", &run, "tap right --max 3"]);
+    assert_eq!(rows().len(), 10);
+    ok(&["act", &run, "press right 2"]);
+    assert_eq!(rows().len(), 14);
+}
+
+#[test]
+fn a_turn_based_game_takes_presses() {
+    let g = game("turn_based", &["--turn-based"]);
+    let out = ok(&["new", g.to_str().unwrap(), "--start", "level1"]);
+    assert!(out.contains("the game is turn-based"), "{out}");
+    let run = run_dir(&out);
+    let help = ok(&["act", &run, "help"]);
+    assert!(
+        help.contains("press <button> [times]") && !help.contains("hold <button>"),
+        "{help}"
+    );
+    ok(&["act", &run, "press right 3; press jump"]);
+    ok(&["act", &run, "hold right 1"]);
+    let rows: Vec<_> = lines(&run, "inputs.jsonl")
+        .iter()
+        .map(|i| i["frames"].as_u64().unwrap())
+        .collect();
+    assert_eq!(rows, [3, 1, 1], "one held tick per press, no releases");
+    for (cmd, want) in [
+        ("hold right 3", "use `press right 3`"),
+        ("hold right jump 1", "one button at a time"),
+        ("press right --release 2", "takes no --press"),
+    ] {
+        let (code, err) = fails(&["act", &run, cmd]);
+        assert_eq!(code, 2, "{cmd}: {err}");
+        assert!(err.contains(want), "{cmd}: {err}");
+    }
+    ok(&["replay", &run]);
+}
+
+#[test]
 fn wait_counts_ticks() {
     let g = game("wait_counts_ticks", &[]);
     let run = run_dir(&ok(&["new", g.to_str().unwrap(), "--start", "level1"]));
@@ -147,8 +204,11 @@ fn removed_words_and_non_inputs_in_an_action_are_usage_errors_before_anything_ru
         fs::read_to_string(Path::new(&run).join("trace.jsonl")).unwrap(),
     );
     for (cmd, want) in [
-        ("press right", "use `hold <button>... <ticks>`"),
-        ("step 5", "use `hold <button>... <ticks>`"),
+        ("press nosuch", "unknown button"),
+        (
+            "step 5",
+            "use `press <button>` or `hold <button>... <ticks>`",
+        ),
         ("hold right", "usage: hold <button>... <ticks>"),
         ("hold 5", "usage: hold <button>... <ticks>"),
         ("hold right 2; look", "`look` is not an input"),
@@ -193,7 +253,7 @@ fn help_states_ticks_per_second() {
     );
     assert!(
         out.contains("hold <button>... <ticks>")
-            && !out.contains("press <button>")
+            && out.contains("press <button> [times]")
             && !out.contains("step <frames>"),
         "{out}"
     );

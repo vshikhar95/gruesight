@@ -176,8 +176,8 @@ macro_rules! player_text {
 
 player_text! {
     // ---- tools: hints and three-line errors
-    STEP_ACTION_PROP = "one input, or several separated by ';', e.g. `hold <button> 10`";
-    STEP_HINT = r#"step takes only {"action": "<game action>"}, e.g. {"action": "hold <button> 30"}. The run is fixed for this session."#;
+    STEP_ACTION_PROP = "one input, or several separated by ';', e.g. `press <button>`";
+    STEP_HINT = r#"step takes only {"action": "<game action>"}, e.g. {"action": "press <button>"}. The run is fixed for this session."#;
     PICTURE_BELOW = "The game's screen at this tick is the picture that follows.";
     NO_ARGS_HINT = "look and help take no arguments. The run is fixed for this session.";
     NOTE_HINT = r#"save_note takes only {"text": "..."}. The run is fixed for this session."#;
@@ -192,7 +192,7 @@ player_text! {
     UNKNOWN_TOOL = "unknown tool `{name}`; the tools are: {names}";
     UNKNOWN_TOOL_FIX = "call one of those tools";
     BAD_JSON = "the arguments for `{tool}` are not valid JSON";
-    BAD_JSON_FIX = r#"send one JSON object, e.g. {"action": "hold <button> 10"}"#;
+    BAD_JSON_FIX = r#"send one JSON object, e.g. {"action": "press <button>"}"#;
     CHECK_ARGS_FIX = "check the arguments and try again";
     TELL_OPERATOR_FIX = "tell the operator";
     /// `gruesight play` asks the model to use its tool when it answers in words only.
@@ -304,7 +304,7 @@ player_text! {
     // ---- one fix line per error code
     FIX_USAGE = "run `help` for the commands and the buttons";
     FIX_UNKNOWN_COMMAND = "run `help` for the commands";
-    FIX_UNKNOWN_BUTTON = "use one of the buttons listed, e.g. `hold right 10`";
+    FIX_UNKNOWN_BUTTON = "use one of the buttons listed, e.g. `press right`";
     FIX_UNKNOWN_KIND = "use one of the event kinds listed";
     FIX_BATCH = "fix the command named, then send the whole line again";
     FIX_RUN_BUSY = "wait a moment and send the command again";
@@ -334,12 +334,15 @@ player_text! {
     G_UNKNOWN_BUTTON = "unknown button {button}; buttons: {buttons}";
     G_TAKES_NO_ARGS = "{verb} takes no arguments";
     G_USAGE_HOLD = "usage: hold <button>... <ticks>";
-    G_STEP_GONE = "`{verb}` is gone: use `hold <button>... <ticks>` (`wait <ticks>` for no buttons)";
+    G_STEP_GONE = "`{verb}` is gone: use `press <button>` or `hold <button>... <ticks>`";
     G_USAGE_WAIT = "usage: wait <ticks>";
     G_USAGE_WAIT_UNTIL = "usage: wait-until <event-kind>[key=value] [--max <ticks>]";
     G_USAGE_STOP_IF = "usage: stop-if <event-kind>[key=value]; <input>; ...";
-    G_STOP_IF_FIRST = "`stop-if` goes at the start of a call, before the inputs it may stop, e.g. `stop-if <event-kind>; hold <button> 10`; nothing ran";
-    G_USAGE_TAP = "usage: tap <button> [--until <event-kind>[key=value]] [--max <taps>] [--press <ticks>] [--release <ticks>] [--wait-max <ticks>] [--mash]";
+    G_STOP_IF_FIRST = "`stop-if` goes at the start of a call, before the inputs it may stop, e.g. `stop-if <event-kind>; press <button> 3`; nothing ran";
+    G_USAGE_PRESS = "usage: press <button> [times] [--until <event-kind>[key=value]] [--max <presses>] [--press <ticks>] [--release <ticks>] [--wait-max <ticks>] [--mash]";
+    G_HOLD_TURNS = "this game is turn-based: to press `{button}` {n} times use `press {button} {n}`";
+    G_ONE_BUTTON = "this game is turn-based and takes one button at a time";
+    G_PRESS_NO_TIMING = "this game is turn-based: `press` takes no --press, --release, --wait-max or --mash";
     G_USAGE_LOOK = "usage: look [json]";
     G_NO_LAYOUT = "adapter lacks the layout capability";
     G_UNKNOWN_COMMAND = "unknown command {verb}; try `help`";

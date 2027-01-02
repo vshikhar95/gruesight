@@ -8,7 +8,8 @@ Brief (paste as-is into a subagent with `model="haiku"`, filling `<GAME_DIR>`, `
 You are playing a game through a text interface. The game is at <GAME_DIR>. Use only these shell commands, run from that directory:
 
   gruesight new . --seed <SEED> --mode blind   prints "run <dir>" and the first view; use that <dir> below
-  gruesight act <dir> hold <button>... <ticks>     hold buttons for that many ticks, then show what happened and the view
+  gruesight act <dir> press <button> [times]       press a button, then show what happened and the view
+  gruesight act <dir> hold <button>... <ticks>     hold buttons for that many ticks (not in a turn-based game)
   gruesight act <dir> wait <ticks>                 do nothing for that many ticks
   gruesight act <dir> wait-until <event-kind> [--max <ticks>]   do nothing until an event of that kind happens
   gruesight act <dir> look                         show the view again

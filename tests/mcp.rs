@@ -497,7 +497,7 @@ async fn served_tools_match_spec() {
     let schema = |n: &str| Value::Object((*by(n).input_schema).clone());
     assert_eq!(
         schema("step"),
-        json!({"type": "object", "properties": {"action": {"type": "string", "description": "one input, or several separated by ';', e.g. `hold <button> 10`"}}, "required": ["action"], "additionalProperties": false})
+        json!({"type": "object", "properties": {"action": {"type": "string", "description": "one input, or several separated by ';', e.g. `press <button>`"}}, "required": ["action"], "additionalProperties": false})
     );
     for n in ["look", "help"] {
         assert_eq!(

@@ -15,21 +15,23 @@ use std::io::Write;
 use std::path::Path;
 
 /// Agents assume games run in real time; they don't here.
-pub(crate) const TIME_NOTE: &str = "The game is frozen between commands. Time advances only through `hold <button>... <ticks>`, \
-`wait <ticks>` and `wait-until <event-kind>` (a tick is one game frame, computed instantly; `help` says how many \
-ticks make a second). Big inputs are a normal frameskip: `hold right 600` or `wait 600` advances 600 ticks at once.";
+pub(crate) const TIME_NOTE: &str = "The game is frozen between commands. Time advances only through inputs: `press <button> [times]`, \
+`hold <button>... <ticks>`, `wait <ticks>` and `wait-until <event-kind>` (a tick is one game frame, computed instantly; `help` says how many \
+ticks make a second and what this game takes). Big inputs are a normal frameskip: `hold right 600` or `wait 600` advances 600 ticks at once. \
+A turn-based game moves only on `press`.";
 
 /// After this many consecutive buttonless steps of 1–2 frames, `act` shows the batching tip.
 const IDLE_TIP_AFTER: usize = 10;
 
 /// `help` text. `{hz}` is filled with the run's ticks per second (`help_text`).
 const HELP: &str = "\
-The game is frozen between commands; only hold/wait advance time, instantly. Big inputs are a normal frameskip.
+The game is frozen between commands; only inputs advance time, instantly. Big inputs are a normal frameskip.
 This game runs at {hz} ticks per second; every duration below is in ticks.
+press <button> [times]       press 1 tick and release 1 tick, once or that many times; it releases first if the button is still held
+      [--until <kind>[key=value]] [--max <presses>] [--press <ticks>] [--release <ticks>] [--wait-max <ticks>] [--mash]
+                             with --until, repeat until an event of that kind (max 50 presses), waiting at most --wait-max ticks
+                             (default {wait_max}, 10 s) for each page
 hold <button>... <ticks>     hold the buttons for that many ticks
-tap <button> [--until <kind>[key=value]] [--max <taps>] [--press <ticks>] [--release <ticks>] [--wait-max <ticks>]
-                             press 1 tick, release 1 tick, repeat until an event of that kind (max 50 taps; without --until, once);
-                             with --until it waits at most --wait-max ticks (default {wait_max}, 10 s) for each page
 wait <ticks>                 do nothing for that many ticks
 wait-until <kind>[key=value] [--max <ticks>]
                              do nothing until an event of that game or standard kind, optionally with data[key] equal to value (--max defaults to {wait_until_max} ticks, 60 s)
@@ -39,20 +41,38 @@ hash                         state hash at the current tick
 layout                       screen layout as JSON (capability `layout`)
 quit                         close the run
 help                         this text
-One action may run at most {max} ticks (600 s) in all, its inputs together (hold, wait, wait-until --max, tap --max; a paced tap counts every wait before each page). Split longer waits into more steps.
+One action may run at most {max} ticks (600 s) in all, its inputs together (press, hold, wait, wait-until --max; a paced press counts every wait before each page). Split longer waits into more steps.
 Separate inputs with `;` to run them in one call (stops at the first error; only the last prints the perception): hold right 10; wait 5
 This game's event kinds: {kinds}
 look, help, hash, layout and quit are not inputs: send each on its own, never inside a `;` list.";
 
+/// `help` text of a turn-based game: no ticks to hold or wait for. Its last lines match `HELP`'s, which `help_for_tools` relies on.
+const HELP_TURNS: &str = "\
+The game is turn-based: it is frozen until you press a button, and each press is one input.
+press <button> [times]       press a button, once or that many times
+press <button> --until <kind>[key=value] [--max <presses>]
+                             press until an event of that kind (max 50 presses)
+stop-if <kind>[key=value]    at the start of a `;` list: the whole call stops at the first such event, and the inputs after it are not run
+look [json]                  perceive (text, or the full perception as JSON)
+hash                         state hash at the current tick
+layout                       screen layout as JSON (capability `layout`)
+quit                         close the run
+help                         this text
+One action may run at most {max} presses in all. Split more into more steps.
+Separate inputs with `;` to run them in one call (stops at the first error; only the last prints the perception): press right 3; press yes
+This game's event kinds: {kinds}
+look, help, hash, layout and quit are not inputs: send each on its own, never inside a `;` list.";
+
 /// `HELP` with this run's ticks per second, per-input cap and event kinds filled in (not the flight kinds: they are shown only as EXPERIENCE lines).
-fn help_text(tick_rate: u32, kinds: &[protocol::EventKindDecl]) -> String {
+fn help_text(tick_rate: u32, kinds: &[protocol::EventKindDecl], turn_based: bool) -> String {
     let kinds: Vec<&str> = kinds
         .iter()
         .map(|k| k.kind.as_str())
         .filter(|k| !facts::is_experience_kind(k))
         .collect();
     let hz = u64::from(tick_rate);
-    HELP.replace("{hz}", &hz.to_string())
+    let help = if turn_based { HELP_TURNS } else { HELP };
+    help.replace("{hz}", &hz.to_string())
         .replace(
             "{kinds}",
             &if kinds.is_empty() {
@@ -92,8 +112,8 @@ pub(crate) fn help_for_tools(full: &str) -> String {
 /// Both `help` variants of a run, as `surface.json` records them next to the one the session was served.
 pub(crate) fn help_variants(run: &Path) -> serde_json::Value {
     let full = settings::header_of(run).map_or_else(
-        || help_text(60, &[]),
-        |h| help_text(h.tick_rate, &h.event_kinds),
+        || help_text(60, &[], false),
+        |h| help_text(h.tick_rate, &h.event_kinds, h.turn_based),
     );
     serde_json::json!({"shell": full, "tools": help_for_tools(&full)})
 }
@@ -124,11 +144,11 @@ impl Show {
 }
 
 impl Command {
-    /// `hold`, `wait`, `wait-until` and `tap` are inputs; `look`, `hash`, `layout`, `help` and `quit` are not.
+    /// `hold`, `wait`, `wait-until` and `press` are inputs; `look`, `hash`, `layout`, `help` and `quit` are not.
     fn is_input(&self) -> bool {
         matches!(
             self,
-            Command::Input { .. } | Command::WaitUntil { .. } | Command::Tap { .. }
+            Command::Input { .. } | Command::WaitUntil { .. } | Command::Press { .. }
         )
     }
 
@@ -139,7 +159,7 @@ impl Command {
             Command::WaitUntil { max, .. } => u64::from(*max),
             // The worst case, read from `tap_loop`. A paced tap (`--until`, not `--mash`) waits up to `wait` ticks before
             // every page, then releases, presses and releases; any other tap is `max` presses and releases.
-            Command::Tap {
+            Command::Press {
                 until: Some(_),
                 mash: false,
                 max,
@@ -148,7 +168,7 @@ impl Command {
                 wait,
                 ..
             } => u64::from(*max) * (u64::from(*wait) + 2 * u64::from(*release) + u64::from(*press)),
-            Command::Tap {
+            Command::Press {
                 max,
                 press,
                 release,
@@ -181,10 +201,10 @@ pub(crate) enum Command {
         until: Until,
         max: u32,
     },
-    /// Press `button` for `press` frames, release for `release`, repeat until `until` fires or `max` taps.
+    /// Press `button` for `press` frames, release for `release`, repeat until `until` fires or `max` presses.
     /// Unless `mash`, it first waits (no buttons, at most `wait` frames) for the next dialogue page,
     /// so each press lands on a fully shown page.
-    Tap {
+    Press {
         button: String,
         until: Option<Until>,
         max: u32,
@@ -253,13 +273,26 @@ fn parse(line: &str, hello: &Hello) -> Result<Option<Command>> {
     };
     let cmd = match verb {
         "hold" => match rest.split_last() {
-            Some((ticks, names)) if !names.is_empty() => Command::Input {
-                buttons: buttons(names)?,
-                frames: frames(Some(ticks))?,
-            },
+            Some((ticks, names)) if !names.is_empty() => {
+                let (buttons, frames) = (buttons(names)?, frames(Some(ticks))?);
+                // A turn-based game presses once per held tick, so a longer hold would be several presses in disguise.
+                if hello.turn_based && buttons.len() > 1 {
+                    bail!(player_text::G_ONE_BUTTON);
+                }
+                if hello.turn_based && frames > 1 {
+                    bail!(
+                        "{}",
+                        player_text::fill(
+                            player_text::G_HOLD_TURNS,
+                            &[("button", &buttons.join(" ")), ("n", &frames.to_string())]
+                        )
+                    );
+                }
+                Command::Input { buttons, frames }
+            }
             _ => bail!(player_text::G_USAGE_HOLD),
         },
-        "step" | "press" => bail!(
+        "step" => bail!(
             "{}",
             player_text::fill(player_text::G_STEP_GONE, &[("verb", verb)])
         ),
@@ -289,20 +322,28 @@ fn parse(line: &str, hello: &Hello) -> Result<Option<Command>> {
             [k] => Command::StopIf(Until::parse(k, hello)?),
             _ => bail!(player_text::G_USAGE_STOP_IF),
         },
-        "tap" => {
-            const USAGE: player_text::Tpl = player_text::G_USAGE_TAP;
+        // `tap` is the old name of `press`.
+        "press" | "tap" => {
+            const USAGE: player_text::Tpl = player_text::G_USAGE_PRESS;
             let (Some(&button), mut flags) = (rest.first(), rest.get(1..).unwrap_or(&[])) else {
                 bail!(USAGE)
             };
             let button = buttons(&[button])?.remove(0);
-            let (mut until, mut max, mut press, mut release, mut mash, mut wait) = (
-                None,
-                None,
-                1,
-                1,
-                false,
-                hello.tick_rate.saturating_mul(10).max(1),
-            );
+            let mut times = None;
+            if let Some((n, tail)) = flags.split_first()
+                && !n.starts_with("--")
+            {
+                times = Some(n.parse::<u32>().ok().filter(|n| *n >= 1).context(USAGE)?);
+                flags = tail;
+            }
+            let (mut until, mut max, mut press, mut release, mut mash, mut wait) =
+                (None, None, None, None, false, None);
+            let number = |flag: &str, val: &&str| {
+                frames(Some(val)).context(player_text::fill(
+                    player_text::G_FLAG_NAME,
+                    &[("flag", flag)],
+                ))
+            };
             while let [flag, tail @ ..] = flags {
                 if *flag == "--mash" {
                     mash = true;
@@ -311,49 +352,50 @@ fn parse(line: &str, hello: &Hello) -> Result<Option<Command>> {
                 }
                 let [val, tail @ ..] = tail else { bail!(USAGE) };
                 match *flag {
-                    "--wait-max" => {
-                        wait = frames(Some(val)).context(player_text::fill(
-                            player_text::G_FLAG_NAME,
-                            &[("flag", "--wait-max")],
-                        ))?
-                    }
+                    "--wait-max" => wait = Some(number(flag, val)?),
                     "--until" => until = Some(Until::parse(val, hello)?),
-                    "--max" => {
-                        max = Some(frames(Some(val)).context(player_text::fill(
-                            player_text::G_FLAG_NAME,
-                            &[("flag", "--max")],
-                        ))?)
-                    }
-                    "--press" => {
-                        press = frames(Some(val)).context(player_text::fill(
-                            player_text::G_FLAG_NAME,
-                            &[("flag", "--press")],
-                        ))?
-                    }
-                    "--release" => {
-                        release = frames(Some(val)).context(player_text::fill(
-                            player_text::G_FLAG_NAME,
-                            &[("flag", "--release")],
-                        ))?
-                    }
+                    "--max" => max = Some(number(flag, val)?),
+                    "--press" => press = Some(number(flag, val)?),
+                    "--release" => release = Some(number(flag, val)?),
                     _ => bail!(USAGE),
                 }
                 flags = tail;
             }
-            // Without --until a tap is one press and one release.
-            let max = if until.is_some() {
-                max.unwrap_or(50)
+            if times.is_some() && max.is_some() {
+                bail!(USAGE);
+            }
+            if hello.turn_based {
+                if mash || press.is_some() || release.is_some() || wait.is_some() {
+                    bail!(player_text::G_PRESS_NO_TIMING);
+                }
+                // Without --until it is exactly what `hold <button> <times>` records.
+                if until.is_none() {
+                    Command::Input {
+                        buttons: vec![button],
+                        frames: times.or(max).unwrap_or(1),
+                    }
+                } else {
+                    Command::Press {
+                        button,
+                        until,
+                        max: times.or(max).unwrap_or(50),
+                        press: 1,
+                        release: 0,
+                        mash: true,
+                        wait: 0,
+                    }
+                }
             } else {
-                1
-            };
-            Command::Tap {
-                button,
-                until,
-                max,
-                press,
-                release,
-                mash,
-                wait,
+                let default = if until.is_some() { 50 } else { 1 };
+                Command::Press {
+                    button,
+                    until,
+                    max: times.or(max).unwrap_or(default),
+                    press: press.unwrap_or(1),
+                    release: release.unwrap_or(1),
+                    mash,
+                    wait: wait.unwrap_or_else(|| hello.tick_rate.saturating_mul(10).max(1)),
+                }
             }
         }
         "look" => match rest {
@@ -400,7 +442,7 @@ fn over_cap(cap: u64, asked: u64) -> player_text::PlayerText {
     )
 }
 
-/// A tap loop: press, release, repeat. See `Command::Tap`.
+/// A tap loop: press, release, repeat. See `Command::Press`.
 pub(crate) struct TapSpec<'a> {
     pub button: &'a str,
     pub until: Option<&'a Until>,
@@ -432,7 +474,17 @@ pub(crate) fn tap_loop(run: &mut Run, spec: &TapSpec) -> Result<TapOut> {
     let is_page = |e: &protocol::Event| e.kind == "dialogue_line" || dialogue.contains(&e.kind);
     let (mut events, mut taps, mut hit, mut shown) = (vec![], 0, None, false);
     let button = spec.button.to_string();
+    // A button still held from the input before would make the first tick more of that hold, not a press.
+    let mut held_before = !spec.paced && spec.release > 0 && run.holds(spec.button)?;
     'taps: while taps < spec.max {
+        if std::mem::take(&mut held_before) {
+            let got = run.step(&[], spec.release, None)?;
+            hit = got.iter().find(|e| matches(e)).cloned();
+            events.extend(got);
+            if hit.is_some() || run.halted() {
+                break 'taps;
+            }
+        }
         if spec.paced && !shown {
             let got = run.step_until(
                 &[],
@@ -461,6 +513,9 @@ pub(crate) fn tap_loop(run: &mut Run, spec: &TapSpec) -> Result<TapOut> {
         taps += 1;
         shown = false;
         for (held, frames) in [(Some(&button), spec.press), (None, spec.release)] {
+            if frames == 0 {
+                continue;
+            }
             let buttons: Vec<String> = held.cloned().into_iter().collect();
             let got = run.step(&buttons, frames, None)?;
             hit = got.iter().find(|e| matches(e)).cloned();
@@ -632,7 +687,7 @@ pub(crate) fn exec(
                 )?,
             }
         }
-        Command::Tap {
+        Command::Press {
             button,
             until,
             max,
@@ -702,7 +757,7 @@ pub(crate) fn exec(
                     out,
                     "{}",
                     show.map(format!(
-                        "stopped at a choice ({}) at tick {} after {taps} taps; pick it yourself",
+                        "stopped at a choice ({}) at tick {} after {taps} presses; pick it yourself",
                         e.kind, e.tick
                     ))
                 )?,
@@ -710,7 +765,7 @@ pub(crate) fn exec(
                     out,
                     "{}",
                     show.map(format!(
-                        "stopped by {} at tick {} after {taps} taps",
+                        "stopped by {} at tick {} after {taps} presses",
                         e.kind, e.tick
                     ))
                 )?,
@@ -718,11 +773,14 @@ pub(crate) fn exec(
                     out,
                     "{}",
                     show.map(format!(
-                        "no {} within {taps} taps (stopped at tick {})",
+                        "no {} within {taps} presses (stopped at tick {})",
                         u.raw, run.tick
                     ))
                 )?,
-                (None, _) => writeln!(out, "{}", show.map(format!("tapped {button}")))?,
+                (None, _) if taps > 1 => {
+                    writeln!(out, "{}", show.map(format!("pressed {button} {taps} times")))?
+                }
+                (None, _) => writeln!(out, "{}", show.map(format!("pressed {button}")))?,
             }
         }
         // A look is an observation, never a step: it is recorded in its own short transaction, then shown.
@@ -760,7 +818,11 @@ pub(crate) fn exec(
             writeln!(
                 out,
                 "{}",
-                show.map(help_text(run.header.tick_rate, &run.header.event_kinds))
+                show.map(help_text(
+                    run.header.tick_rate,
+                    &run.header.event_kinds,
+                    run.header.turn_based
+                ))
             )?;
             // a run that did not start in this process (a fork, a resume) never printed the `new` hints: show them here
             for l in facts::preamble(&run.header, &run.hello, &show.view) {

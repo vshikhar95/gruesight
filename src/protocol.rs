@@ -153,6 +153,9 @@ pub struct Hello {
     /// and recorded in the trace header.
     #[serde(default, deserialize_with = "lenient")]
     pub hints: Vec<String>,
+    /// Each held tick is one separate key press and no time passes without one. Players then use `press`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub turn_based: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -670,6 +673,9 @@ pub struct Header {
         skip_serializing_if = "Vec::is_empty"
     )]
     pub hints: Vec<String>,
+    /// `hello.turn_based`; absent means false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub turn_based: bool,
     /// The game code the run is pinned to; absent in runs recorded before pinning (and non-git games).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub build: Option<Build>,
